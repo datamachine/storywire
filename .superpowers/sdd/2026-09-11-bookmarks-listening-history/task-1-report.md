@@ -14,9 +14,14 @@
   required by Task 2, including generation-aware event writes and bookmark
   flows. `HistorySession.sessionOrdinal` defaults to `0L` for newly-created
   sessions.
+- Added `MediaLayout.fromParts(...)` and `MediaLayout.revisionFor(...)`. The
+  canonical SHA-256 revision encodes ordered stable part IDs and known versus
+  unknown durations, so reordering parts or changing a known duration changes
+  identity without incorporating URLs.
 - Added focused resolver tests covering same-layout resolution, missing parts,
   unknown whole-book/preceding durations, invalid offsets, changed duration,
-  reordered parts, and incompatible editions.
+  reordered parts, incompatible editions, matched unknown duration, and
+  canonical revision changes.
 - Added the coroutines core dependency to `core:model` because the shared
   repository contract exposes `kotlinx.coroutines.flow.Flow`.
 
