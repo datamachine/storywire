@@ -51,6 +51,19 @@ class ServerAddress private constructor(
         return pathIsWithinPrefix(normalizedPath)
     }
 
+    /** Resolves an ABS server-returned path beneath this configured prefix. */
+    fun resolveServerPath(path: String): String {
+        require(path.isNotBlank()) { "Server media path must not be blank" }
+        val candidate = if (SCHEME_PATTERN.containsMatchIn(path)) {
+            path
+        } else {
+            require(path.startsWith('/')) { "Server media path must be absolute" }
+            baseUrl + path.removePrefix("/")
+        }
+        require(allows(candidate)) { "Server media path left the configured endpoint" }
+        return candidate
+    }
+
     /** Fails fast before any credential-bearing HTTP request is made. */
     fun requireCleartextAcknowledgement(acknowledged: Boolean) {
         require(!isCleartext || acknowledged) {

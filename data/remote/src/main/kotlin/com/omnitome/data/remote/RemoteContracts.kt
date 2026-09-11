@@ -88,3 +88,5 @@ class RemoteProtocolException(message: String, cause: Throwable? = null) :
     IOException(message, cause)
 
 class RemoteSecurityException(message: String) : IOException(message)
+
+class RemoteUnsupportedPlaybackException(message: String) : IOException(message)

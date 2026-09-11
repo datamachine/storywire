@@ -6,6 +6,7 @@ import com.omnitome.data.local.createLocalLibraryRepository
 import com.omnitome.model.PlaybackProgress
 import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.PlaybackPolicy
+import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.playback.SleepTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,10 @@ class AppContainer(context: Context) {
     val libraryRepository = createLocalLibraryRepository(appContext)
 
     val playbackController = PlaybackController(appContext, applicationScope)
+
+    /** Set by the connection coordinator once a remote account is authenticated. */
+    @Volatile
+    var remotePlaybackResolver: RemotePlaybackResolver? = null
 
     val sleepTimer = SleepTimer(applicationScope)
     val skipIntervalMs = preferencesStore.skipIntervalMs.stateIn(applicationScope, SharingStarted.Eagerly, 30_000L)

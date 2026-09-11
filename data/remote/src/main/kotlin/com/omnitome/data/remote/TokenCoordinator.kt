@@ -9,15 +9,20 @@ class TokenCoordinator(
     private val tokenStore: TokenStore,
 ) {
     private val refreshMutex = Mutex()
+    @Volatile private var cachedPair: TokenPair? = null
 
     suspend fun login(username: String, password: String): AuthenticatedSession {
         require(username.isNotBlank()) { "Username must not be blank" }
         require(password.isNotEmpty()) { "Password must not be empty" }
-        return transport.login(username, password).also { tokenStore.write(it.tokens) }
+        return transport.login(username, password).also {
+            tokenStore.write(it.tokens)
+            cachedPair = it.tokens
+        }
     }
 
     suspend fun authorizedRequest(request: RemoteRequest): RemoteResponse {
         var initial = tokenStore.read() ?: throw NotAuthenticatedException()
+        cachedPair = initial
         if (initial.expiresSoon()) {
             initial = refresh(initial)
         }
@@ -36,7 +41,10 @@ class TokenCoordinator(
             } else {
                 // TokenStore.write is reached only after a complete refresh
                 // response, so a failed/partial refresh preserves old tokens.
-                transport.refresh(latest.refreshToken).also { tokenStore.write(it) }
+                transport.refresh(latest.refreshToken).also {
+                    tokenStore.write(it)
+                    cachedPair = it
+                }
             }
     }
 
@@ -53,6 +61,9 @@ class TokenCoordinator(
             if (current != null) transport.logout(current.refreshToken)
         } finally {
             tokenStore.clear()
+            cachedPair = null
         }
     }
+
+    internal fun accessTokenSnapshot(): String? = cachedPair?.accessToken
 }

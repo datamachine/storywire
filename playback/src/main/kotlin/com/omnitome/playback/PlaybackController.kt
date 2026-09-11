@@ -2,10 +2,13 @@ package com.omnitome.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
@@ -77,6 +80,21 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         val c = controller ?: return
         if (book.parts.isEmpty()) return
         _currentBook.value = book
+        val sourceRef = book.sourceRef
+        if (sourceRef != null) {
+            val partIndex = resumePartIndex?.coerceIn(0, book.parts.lastIndex) ?: book.partIndexForPosition(startPositionMs)
+            val offset = resumePartPositionMs?.coerceAtLeast(0L) ?: book.offsetInPart(startPositionMs)
+            scope.launch {
+                val result = c.sendCustomCommand(
+                    SessionCommand(RemotePlaybackCommands.PLAY_SOURCE, Bundle.EMPTY),
+                    RemotePlaybackCommands.fromBook(book, partIndex, offset, speed, startPlaying),
+                ).await()
+                if (result.resultCode != SessionResult.RESULT_SUCCESS) {
+                    updateState()
+                }
+            }
+            return
+        }
         c.setMediaItems(MediaItems.forBook(book))
         val partIndex = resumePartIndex?.coerceIn(0, book.parts.lastIndex) ?: book.partIndexForPosition(startPositionMs)
         val offset = resumePartPositionMs?.coerceAtLeast(0L) ?: book.offsetInPart(startPositionMs)

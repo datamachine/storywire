@@ -71,6 +71,19 @@ class ServerAddressTest {
     }
 
     @Test
+    fun `server relative media route is resolved under configured prefix`() {
+        val address = ServerAddress.parse("https://books.example/abs")
+
+        assertEquals(
+            "https://books.example/abs/api/items/item/file/audio",
+            address.resolveServerPath("/api/items/item/file/audio"),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            address.resolveServerPath("https://evil.example/audio")
+        }
+    }
+
+    @Test
     fun `cleartext requires explicit acknowledgement`() {
         val address = ServerAddress.parse("http://books.example")
 

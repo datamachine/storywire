@@ -14,6 +14,26 @@ import com.omnitome.model.Book
  */
 object MediaItems {
 
+    fun forResolvedSession(
+        title: String,
+        author: String?,
+        session: ResolvedPlaybackSession,
+    ): List<MediaItem> = session.parts.mapIndexed { index, part ->
+        val metadata = MediaMetadata.Builder()
+            .setTitle(part.title)
+            .setArtist(author)
+            .setAlbumTitle(title)
+            .setTrackNumber(index + 1)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .build()
+        MediaItem.Builder()
+            .setMediaId(part.ref.audioFileId)
+            .setUri(part.uri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
     fun forBook(book: Book): List<MediaItem> = book.parts.mapIndexed { index, part ->
         val metadata = MediaMetadata.Builder()
             .setTitle(part.title)

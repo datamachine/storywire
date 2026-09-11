@@ -86,6 +86,11 @@ Files: create `SourceContracts.kt`, `AudiobookshelfSource.kt`, `AudiobookshelfMa
 
 Files: create `RemotePlaybackDependencies.kt` and `RemotePlaybackResolver.kt`; modify `PlaybackService.kt`, `MediaItems.kt`, `PlaybackController.kt`, `OmnitomeApplication.kt`, `AppContainer.kt`, and app/playback module dependencies. Add `RemotePlaybackResolverTest.kt` and Android playback integration tests.
 
+Implementation checkpoint: direct-play session negotiation, explicit transcode rejection,
+origin/prefix-checked media routes, service custom-command handoff, and an OkHttp-backed Media3
+data-source seam are implemented. Account-driven resolver assignment, expiry recovery, and device
+streaming validation remain open below.
+
 - [ ] Add tests for direct-play session mapping, unsupported transcode responses, byte ranges, malicious media URLs/redirects, missing files, token expiry, session-resource expiry, account mismatch, and bounded recovery. Assert captured requests never send Authorization to a second origin.
 - [ ] Implement session open/close and source-reference byte resolution. Configure Media3 with a request-scoped transport that applies URL policy and refreshed credentials at open time. Keep local content URI data sources working. Marshal required service dependencies through the Application contract, never a ViewModel.
 - [ ] Preserve part/offset, pause/play intent and speed when rebuilding an expired resource. Stop retrying after one recovery cycle and expose actionable Retry/login state. Close sessions best-effort on replacement/stop/disconnect; do not send progress sync.
