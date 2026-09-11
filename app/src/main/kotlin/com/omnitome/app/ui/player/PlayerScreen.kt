@@ -100,7 +100,7 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
                 skipIntervalMs = skipIntervalMs,
                 onRetry = container.playbackController::retry,
                 onPlayPause = container.playbackController::playPause,
-                onSeek = container.playbackController::seekTo,
+                onSeek = { position -> container.playbackController.seekTo(position, "scrub") },
                 onSkip = container.playbackController::skip,
                 onSpeed = container.playbackController::setSpeed,
                 onShowChapters = { showChapters = true },
@@ -113,8 +113,8 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
 
     if (showChapters && b != null) {
         ChaptersDialog(book = b, currentIndex = state.currentChapterIndex, currentPartIndex = state.currentPartIndex,
-            onPart = { index -> container.playbackController.seekToPart(index); showChapters = false }, onSeek = { ms ->
-            container.playbackController.seekTo(ms)
+            onPart = { index -> container.playbackController.seekToPart(index, cause = "part"); showChapters = false }, onSeek = { ms ->
+            container.playbackController.seekTo(ms, "chapter")
             showChapters = false
         }, onDismiss = { showChapters = false })
     }

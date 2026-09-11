@@ -32,7 +32,3 @@ fun createLocalData(context: Context): LocalData {
         records = RoomRecordsRepository(database),
     )
 }
-
-/** Temporary compatibility entry point until all callers consume the shared [LocalData]. */
-fun createLocalLibraryRepository(context: Context): LocalLibraryRepository =
-    createLocalData(context).library

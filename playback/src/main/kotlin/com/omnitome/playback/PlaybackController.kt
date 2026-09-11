@@ -2,7 +2,6 @@ package com.omnitome.playback
 
 import android.content.ComponentName
 import android.content.Context
-import android.os.Bundle
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -12,29 +11,34 @@ import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
+import com.omnitome.model.records.Bookmark
+import com.omnitome.model.records.SavedPosition
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * The UI's client to the playback service. Wraps a [MediaController] and exposes a whole-book
- * [PlaybackState] flow plus commands. All book-relative math is computed here from the current
- * [Book]; the ExoPlayer/controller only ever sees part indices and offsets.
- */
+/** UI client for the service-owned player and recording command boundary. */
 @UnstableApi
 class PlaybackController(context: Context, private val scope: CoroutineScope) {
 
     private val appContext = context.applicationContext
+    private val recordDependencies = appContext as? PlaybackRecordDependencies
     private var controller: MediaController? = null
     private val connectionMutex = Mutex()
     private var pollingJob: Job? = null
+    private var bookResolutionJob: Job? = null
+    private var resolvingBookId: String? = null
     private val _currentBook = MutableStateFlow<Book?>(null)
     val currentBook: StateFlow<Book?> = _currentBook.asStateFlow()
 
@@ -44,9 +48,9 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
     suspend fun connect() = connectionMutex.withLock {
         if (controller != null) return@withLock
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-        val controller = MediaController.Builder(appContext, token).buildAsync().await()
-        this.controller = controller
-        controller.addListener(object : Player.Listener {
+        val connected = MediaController.Builder(appContext, token).buildAsync().await()
+        controller = connected
+        connected.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = updateState()
             override fun onPlaybackStateChanged(playbackState: Int) = updateState()
             override fun onIsPlayingChanged(isPlaying: Boolean) = updateState()
@@ -54,12 +58,11 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
             override fun onPlayerError(error: PlaybackException) = updateState()
             override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) = updateState()
         })
+        synchronizeBookFromServiceState()
         updateState()
-        // Media3 only fires onEvents on discrete state changes, not on continuous position
-        // ticks, so poll the current position to keep the scrubber/elapsed time fresh.
         pollingJob = scope.launch {
             while (true) {
-                delay(500)
+                delay(500L)
                 updateState()
             }
         }
@@ -68,41 +71,45 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
     fun release() {
         pollingJob?.cancel()
         pollingJob = null
+        bookResolutionJob?.cancel()
+        bookResolutionJob = null
+        resolvingBookId = null
         controller?.release()
         controller = null
         _currentBook.value = null
         _state.value = PlaybackState.Idle
     }
 
-    /** Loads [book] and seeks to [startPositionMs] (whole-book-relative). */
-    fun play(book: Book, startPositionMs: Long = 0L, startPlaying: Boolean = true,
-             resumePartIndex: Int? = null, resumePartPositionMs: Long? = null, speed: Float = 1f) {
-        val c = controller ?: return
-        if (book.parts.isEmpty()) return
-        _currentBook.value = book
-        val sourceRef = book.sourceRef
-        if (sourceRef != null) {
-            val partIndex = resumePartIndex?.coerceIn(0, book.parts.lastIndex) ?: book.partIndexForPosition(startPositionMs)
-            val offset = resumePartPositionMs?.coerceAtLeast(0L) ?: book.offsetInPart(startPositionMs)
-            scope.launch {
-                val result = c.sendCustomCommand(
-                    SessionCommand(RemotePlaybackCommands.PLAY_SOURCE, Bundle.EMPTY),
-                    RemotePlaybackCommands.fromBook(book, partIndex, offset, speed, startPlaying),
-                ).await()
-                if (result.resultCode != SessionResult.RESULT_SUCCESS) {
-                    updateState()
-                }
-            }
-            return
+    /** Loads a local or remote book through the service and applies a non-recorded initial resume. */
+    suspend fun play(
+        book: Book,
+        startPositionMs: Long = 0L,
+        startPlaying: Boolean = true,
+        resumePartIndex: Int? = null,
+        resumePartPositionMs: Long? = null,
+        speed: Float = 1f,
+    ): Result<Unit> {
+        val c = controller ?: return Result.failure(IllegalStateException("Playback is not connected"))
+        if (book.parts.isEmpty()) return Result.failure(IllegalArgumentException("Book has no playable parts"))
+        val partIndex = resumePartIndex?.coerceIn(0, book.parts.lastIndex)
+            ?: book.partIndexForPosition(startPositionMs)
+        val offset = resumePartPositionMs?.coerceAtLeast(0L)
+            ?: book.offsetInPart(startPositionMs)
+        return send(
+            c,
+            RecordingCommands.LOAD_BOOK,
+            RecordingCommands.loadBook(
+                catalogBookId = book.id,
+                operationId = UUID.randomUUID().toString(),
+                partIndex = partIndex,
+                partOffsetMs = offset,
+                speed = speed,
+                startPlaying = startPlaying,
+            ),
+        ).map {
+            _currentBook.value = book
+            updateState()
         }
-        c.setMediaItems(MediaItems.forBook(book))
-        val partIndex = resumePartIndex?.coerceIn(0, book.parts.lastIndex) ?: book.partIndexForPosition(startPositionMs)
-        val offset = resumePartPositionMs?.coerceAtLeast(0L) ?: book.offsetInPart(startPositionMs)
-        c.setPlaybackSpeed(speed)
-        c.prepare()
-        c.seekTo(partIndex, offset)
-        c.playWhenReady = startPlaying
-        updateState()
     }
 
     fun playPause() {
@@ -114,63 +121,112 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
 
     fun play() = controller?.play()
 
-    fun stop() {
-        _currentBook.value = null
-        controller?.stop()
-        controller?.clearMediaItems()
-        _state.value = PlaybackState.Idle
+    suspend fun stopAndFlush() {
+        if (controller == null) connect()
+        val c = requireNotNull(controller) { "Playback is not connected" }
+        send(
+            c,
+            RecordingCommands.STOP_AND_FLUSH,
+            RecordingCommands.operation(UUID.randomUUID().toString()),
+        ).getOrThrow()
+        clearClientState()
     }
 
     fun retry() {
         val c = controller ?: return
-        val book = _currentBook.value
-        val sourceRef = book?.sourceRef
-        if (book == null || sourceRef == null) {
-            c.prepare()
-            c.play()
-            return
-        }
+        val book = _currentBook.value ?: return
         val partIndex = c.currentMediaItemIndex.coerceIn(0, book.parts.lastIndex)
+        val partPosition = c.currentPosition.coerceAtLeast(0L)
+        val speed = c.playbackParameters.speed
         scope.launch {
-            val result = c.sendCustomCommand(
-                SessionCommand(RemotePlaybackCommands.PLAY_SOURCE, Bundle.EMPTY),
-                RemotePlaybackCommands.fromBook(
-                    book = book,
-                    partIndex = partIndex,
-                    partOffsetMs = c.currentPosition.coerceAtLeast(0L),
-                    speed = c.playbackParameters.speed,
-                    startPlaying = true,
-                ),
-            ).await()
-            if (result.resultCode != SessionResult.RESULT_SUCCESS) updateState()
+            play(
+                book = book,
+                startPlaying = true,
+                resumePartIndex = partIndex,
+                resumePartPositionMs = partPosition,
+                speed = speed,
+            )
         }
     }
 
-    fun seekToPart(index: Int, offsetMs: Long = 0L) {
+    fun seekToPart(index: Int, offsetMs: Long = 0L, cause: String = "part") {
         val book = _currentBook.value ?: return
-        controller?.seekTo(index.coerceIn(0, book.parts.lastIndex), offsetMs.coerceAtLeast(0L))
+        enqueueSeek(index.coerceIn(0, book.parts.lastIndex), offsetMs.coerceAtLeast(0L), cause)
     }
 
-    fun seekTo(wholeBookPositionMs: Long) {
+    fun seekTo(wholeBookPositionMs: Long, cause: String = "scrub") {
         val book = _currentBook.value ?: return
-        val c = controller ?: return
-        c.seekTo(book.partIndexForPosition(wholeBookPositionMs), book.offsetInPart(wholeBookPositionMs))
+        enqueueSeek(
+            book.partIndexForPosition(wholeBookPositionMs),
+            book.offsetInPart(wholeBookPositionMs),
+            cause,
+        )
     }
 
     fun skip(deltaMs: Long) {
         val book = _currentBook.value ?: return
         if (book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) {
             val c = controller ?: return
-            c.seekTo((c.currentPosition + deltaMs).coerceAtLeast(0L))
+            enqueueSeek(
+                c.currentMediaItemIndex.coerceIn(0, book.parts.lastIndex),
+                (c.currentPosition + deltaMs).coerceAtLeast(0L),
+                "skip",
+            )
             return
         }
-        val total = book.totalDurationMs
-        val ceiling = if (total == BookMath.UNKNOWN_DURATION_MS) Long.MAX_VALUE else total
-        seekTo((currentWholeBookPosition() + deltaMs).coerceIn(0L, ceiling))
+        seekTo(
+            (currentWholeBookPosition() + deltaMs).coerceIn(0L, book.totalDurationMs),
+            cause = "skip",
+        )
     }
 
     fun setSpeed(speed: Float) {
         controller?.setPlaybackSpeed(speed)
+    }
+
+    suspend fun captureBookmark(operationId: String): Bookmark {
+        require(operationId.isNotBlank()) { "Bookmark operation ID must not be blank" }
+        if (controller == null) connect()
+        val c = controller ?: throw IllegalStateException("Playback is not connected")
+        val book = _currentBook.value ?: throw IllegalStateException("No book is loaded")
+        val records = recordDependencies?.recordsRepository()
+            ?: throw IllegalStateException("Record storage is unavailable")
+        val recordBook = records.attach(book)
+        val response = send(
+            c,
+            RecordingCommands.CAPTURE_BOOKMARK,
+            RecordingCommands.captureBookmark(operationId),
+        ).getOrThrow()
+        val bookmarkId = RecordingCommands.bookmarkId(response.extras)
+        return records.bookmarks(recordBook.id).first { bookmarks ->
+            bookmarks.any { it.id == bookmarkId }
+        }.first { it.id == bookmarkId }
+    }
+
+    suspend fun restore(position: SavedPosition): Result<Unit> {
+        if (controller == null) connect()
+        val c = controller ?: return Result.failure(IllegalStateException("Playback is not connected"))
+        return send(
+            c,
+            RecordingCommands.RESTORE,
+            RecordingCommands.restore(UUID.randomUUID().toString(), position),
+        ).fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    suspend fun clearHistory(recordBookId: String): Result<Unit> {
+        if (controller == null) connect()
+        val c = controller ?: return Result.failure(IllegalStateException("Playback is not connected"))
+        return send(
+            c,
+            RecordingCommands.CLEAR_HISTORY,
+            RecordingCommands.clearHistory(recordBookId),
+        ).fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { Result.failure(it) },
+        )
     }
 
     fun currentWholeBookPosition(): Long {
@@ -180,32 +236,110 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         return book.wholeBookPosition(partIndex, c.currentPosition.coerceAtLeast(0L))
     }
 
-    fun currentBookId(): String? = _currentBook.value?.id
+    fun currentBookId(): String? = controller?.currentMediaItem?.let(MediaItems::catalogBookId)
+
+    private fun enqueueSeek(partIndex: Int, partOffsetMs: Long, cause: String) {
+        val c = controller ?: return
+        scope.launch {
+            send(
+                c,
+                RecordingCommands.SEEK,
+                RecordingCommands.seek(
+                    operationId = UUID.randomUUID().toString(),
+                    partIndex = partIndex,
+                    partOffsetMs = partOffsetMs,
+                    cause = cause,
+                ),
+            )
+            updateState()
+        }
+    }
+
+    private suspend fun send(
+        controller: MediaController,
+        action: String,
+        args: android.os.Bundle,
+    ): Result<SessionResult> = try {
+        val response = controller.sendCustomCommand(SessionCommand(action, android.os.Bundle.EMPTY), args).await()
+        if (response.resultCode == SessionResult.RESULT_SUCCESS) {
+            Result.success(response)
+        } else {
+            Result.failure(IOException("Playback command failed (${response.resultCode})"))
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
 
     private fun updateState() {
         val c = controller
-        val book = _currentBook.value
-        val newState = if (c == null || book == null || c.mediaItemCount == 0) {
-            PlaybackState.Idle
-        } else {
-            val partIndex = c.currentMediaItemIndex.coerceIn(0, book.parts.lastIndex)
-            val partOffset = c.currentPosition.coerceAtLeast(0L)
-            val wholePosition = book.wholeBookPosition(partIndex, partOffset)
-            PlaybackState(
-                isActive = true,
-                isPlaying = c.isPlaying,
-                isBuffering = c.playbackState == Player.STATE_BUFFERING,
-                wholeBookPositionMs = wholePosition,
-                wholeBookDurationMs = book.totalDurationMs,
-                currentPartIndex = partIndex,
-                currentPartPositionMs = partOffset,
-                currentChapterIndex = currentChapterIndex(book, wholePosition),
-                playbackSpeed = c.playbackParameters.speed,
-                hasError = c.playerError != null,
-                errorMessage = c.playerError?.let { "Playback failed. Check file access and retry." },
-            )
+        if (c == null || c.mediaItemCount == 0) {
+            clearClientState()
+            return
         }
-        _state.value = newState
+        val serviceBookId = c.currentMediaItem?.let(MediaItems::catalogBookId)
+        var book = _currentBook.value?.takeIf { it.id == serviceBookId }
+        if (book == null && serviceBookId != null) {
+            resolveBookFromServiceState(serviceBookId)
+            book = _currentBook.value?.takeIf { it.id == serviceBookId }
+        }
+        if (book == null) {
+            _state.value = PlaybackState.Idle
+            return
+        }
+        val partIndex = c.currentMediaItemIndex.coerceIn(0, book.parts.lastIndex)
+        val partOffset = c.currentPosition.coerceAtLeast(0L)
+        val wholePosition = book.wholeBookPosition(partIndex, partOffset)
+        _state.value = PlaybackState(
+            isActive = true,
+            isPlaying = c.isPlaying,
+            isBuffering = c.playbackState == Player.STATE_BUFFERING,
+            wholeBookPositionMs = wholePosition,
+            wholeBookDurationMs = book.totalDurationMs,
+            currentPartIndex = partIndex,
+            currentPartPositionMs = partOffset,
+            currentChapterIndex = currentChapterIndex(book, wholePosition),
+            playbackSpeed = c.playbackParameters.speed,
+            hasError = c.playerError != null,
+            errorMessage = c.playerError?.let { "Playback failed. Check file access and retry." },
+        )
+    }
+
+    private fun resolveBookFromServiceState(catalogBookId: String) {
+        if (bookResolutionJob?.isActive == true && resolvingBookId == catalogBookId) return
+        val dependencies = recordDependencies ?: return
+        bookResolutionJob?.cancel()
+        resolvingBookId = catalogBookId
+        bookResolutionJob = scope.launch {
+            try {
+                val resolved = dependencies.recordingBook(catalogBookId)
+                val activeId = controller?.currentMediaItem?.let(MediaItems::catalogBookId)
+                if (resolved != null && activeId == catalogBookId) {
+                    _currentBook.value = resolved
+                    updateState()
+                }
+            } finally {
+                if (resolvingBookId == catalogBookId) resolvingBookId = null
+            }
+        }
+    }
+
+    private suspend fun synchronizeBookFromServiceState() {
+        val c = controller ?: return
+        val catalogBookId = c.currentMediaItem?.let(MediaItems::catalogBookId) ?: return
+        val resolved = recordDependencies?.recordingBook(catalogBookId) ?: return
+        if (c.currentMediaItem?.let(MediaItems::catalogBookId) == catalogBookId) {
+            _currentBook.value = resolved
+        }
+    }
+
+    private fun clearClientState() {
+        bookResolutionJob?.cancel()
+        bookResolutionJob = null
+        resolvingBookId = null
+        _currentBook.value = null
+        _state.value = PlaybackState.Idle
     }
 
     private fun currentChapterIndex(book: Book, wholePositionMs: Long): Int? {

@@ -57,10 +57,7 @@ class RecordingCoordinator(
             for (command in commands) {
                 try {
                     when (command) {
-                        is Command.Load -> {
-                            handleLoad(command.book)
-                            command.result.complete(Unit)
-                        }
+                        is Command.Load -> command.result.complete(handleLoad(command.book))
                         is Command.Observe -> {
                             handleObservation(command.observation)
                             command.result.complete(Unit)
@@ -76,10 +73,7 @@ class RecordingCoordinator(
                             }
                         }
                         is Command.PrepareSeek -> command.result.complete(handlePrepareSeek(command))
-                        is Command.CompleteSeek -> {
-                            handleCompleteSeek(command)
-                            command.result.complete(Unit)
-                        }
+                        is Command.CompleteSeek -> command.result.complete(handleCompleteSeek(command))
                         is Command.FailSeek -> {
                             handleFailSeek(command)
                             command.result.complete(Unit)
@@ -99,9 +93,7 @@ class RecordingCoordinator(
         }
     }
 
-    suspend fun load(book: Book) {
-        submit(Command.Load(book))
-    }
+    suspend fun load(book: Book): RecordBook = submit(Command.Load(book))
 
     suspend fun observe(observation: PlaybackObservation) {
         submit(Command.Observe(observation))
@@ -117,13 +109,13 @@ class RecordingCoordinator(
         reason: String,
         relatedEventId: String? = null,
         recovery: Boolean = false,
+        operationId: String? = null,
     ): HistoryEvent = submit(
-        Command.PrepareSeek(origin, requested, reason, relatedEventId, recovery),
+        Command.PrepareSeek(origin, requested, reason, relatedEventId, recovery, operationId),
     )
 
-    suspend fun completeSeek(id: String, actual: SavedPosition, progress: PlaybackProgress) {
+    suspend fun completeSeek(id: String, actual: SavedPosition, progress: PlaybackProgress): Boolean =
         submit(Command.CompleteSeek(id, actual, progress))
-    }
 
     suspend fun failSeek(id: String, reason: String) {
         submit(Command.FailSeek(id, reason))
@@ -133,7 +125,7 @@ class RecordingCoordinator(
         submit(Command.ClearHistory(recordBookId))
     }
 
-    private suspend fun handleLoad(book: Book) {
+    private suspend fun handleLoad(book: Book): RecordBook {
         val attached = retryValue { repository.attach(book) }
         val previous = loaded
         if (previous != null && previous.record.id != attached.id) {
@@ -142,6 +134,7 @@ class RecordingCoordinator(
             lastObservation = null
         }
         loaded = LoadedBook(book, attached)
+        return attached
     }
 
     private suspend fun closeForReplacement() {
@@ -234,7 +227,7 @@ class RecordingCoordinator(
             status = OperationStatus.COMPLETED,
             reason = null,
         )
-        if (append(event, session.generation, null)) {
+        if (append(event, session.generation, progressFor(position))) {
             session.lastCheckpointElapsedMs = elapsed
             session.lastCheckpointPosition = position
         }
@@ -262,10 +255,11 @@ class RecordingCoordinator(
                 status = OperationStatus.PENDING,
                 reason = command.reason,
                 relatedEventId = command.relatedEventId,
+                id = command.operationId,
             )
         } else {
             HistoryEvent(
-                id = idSupplier(),
+                id = command.operationId ?: idSupplier(),
                 sessionId = idSupplier(),
                 sequence = 1L,
                 atMs = clock.nowMs(),
@@ -287,14 +281,14 @@ class RecordingCoordinator(
         return event
     }
 
-    private suspend fun handleCompleteSeek(command: Command.CompleteSeek) {
-        val pending = pendingSeeks[command.id] ?: return
-        if (pending.epoch != operationEpoch) return
+    private suspend fun handleCompleteSeek(command: Command.CompleteSeek): Boolean {
+        val pending = pendingSeeks[command.id] ?: return false
+        if (pending.epoch != operationEpoch) return false
         requireLoadedPosition(command.actual)
-        if (lastObservation?.position != command.actual || !progressMatches(command.actual, command.progress)) return
-        val generation = pending.generation ?: return
+        if (lastObservation?.position != command.actual || !progressMatches(command.actual, command.progress)) return false
+        val generation = pending.generation ?: return false
 
-        if (!pending.durable && !append(pending.event, generation, null)) return
+        if (!pending.durable && !append(pending.event, generation, null)) return false
         pending.durable = true
         val completed = pending.event.copy(
             actual = command.actual,
@@ -304,7 +298,9 @@ class RecordingCoordinator(
             pendingSeeks.remove(command.id)
             operationEpoch++
             lastObservation = lastObservation?.copy(position = command.actual)
+            return true
         }
+        return false
     }
 
     private suspend fun handleFailSeek(command: Command.FailSeek) {
@@ -372,7 +368,7 @@ class RecordingCoordinator(
             status = OperationStatus.COMPLETED,
             reason = reason,
         )
-        append(event, session.generation, null)
+        append(event, session.generation, progressFor(position))
     }
 
     private fun event(
@@ -384,8 +380,9 @@ class RecordingCoordinator(
         status: OperationStatus,
         reason: String?,
         relatedEventId: String? = null,
+        id: String? = null,
     ): HistoryEvent = HistoryEvent(
-        id = idSupplier(),
+        id = id ?: idSupplier(),
         sessionId = session.session.id,
         sequence = session.nextSequence++,
         atMs = clock.nowMs(),
@@ -446,6 +443,23 @@ class RecordingCoordinator(
         if (progress.partIndex != null && progress.partIndex != partIndex) return false
         if (progress.partPositionMs != null && progress.partPositionMs != actual.offsetMs) return false
         return true
+    }
+
+    private fun progressFor(position: SavedPosition): PlaybackProgress {
+        val book = requireNotNull(loaded).book
+        val partIndex = book.parts.indexOfFirst { it.id == position.partId }
+        require(partIndex >= 0) { "Position uses an unknown part" }
+        val wholeBookMs = position.wholeBookMs
+            ?: book.wholeBookPosition(partIndex, position.offsetMs)
+        return PlaybackProgress(
+            bookId = book.id,
+            positionMs = wholeBookMs,
+            durationMs = book.totalDurationMs,
+            isComplete = PlaybackPolicy.isComplete(book, wholeBookMs),
+            updatedAtMs = clock.nowMs(),
+            partIndex = partIndex,
+            partPositionMs = position.offsetMs,
+        )
     }
 
     private fun requireLoadedPosition(position: SavedPosition) {
@@ -547,7 +561,10 @@ class RecordingCoordinator(
             val result: CompletableDeferred<T>
         }
 
-        data class Load(val book: Book, override val result: CompletableDeferred<Unit> = CompletableDeferred()) : WithResult<Unit>
+        data class Load(
+            val book: Book,
+            override val result: CompletableDeferred<RecordBook> = CompletableDeferred(),
+        ) : WithResult<RecordBook>
         data class Observe(
             val observation: PlaybackObservation,
             override val result: CompletableDeferred<Unit> = CompletableDeferred(),
@@ -562,14 +579,15 @@ class RecordingCoordinator(
             val reason: String,
             val relatedEventId: String?,
             val recovery: Boolean,
+            val operationId: String?,
             override val result: CompletableDeferred<HistoryEvent> = CompletableDeferred(),
         ) : WithResult<HistoryEvent>
         data class CompleteSeek(
             val id: String,
             val actual: SavedPosition,
             val progress: PlaybackProgress,
-            override val result: CompletableDeferred<Unit> = CompletableDeferred(),
-        ) : WithResult<Unit>
+            override val result: CompletableDeferred<Boolean> = CompletableDeferred(),
+        ) : WithResult<Boolean>
         data class FailSeek(
             val id: String,
             val reason: String,

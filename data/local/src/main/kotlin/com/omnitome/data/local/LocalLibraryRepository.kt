@@ -9,7 +9,6 @@ import com.omnitome.data.local.mapping.ImportedFile
 import com.omnitome.data.local.metadata.ChapterExtractor
 import com.omnitome.data.local.saf.SafBookImporter
 import com.omnitome.model.Book
-import com.omnitome.model.PlaybackProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -53,10 +52,6 @@ class LocalLibraryRepository(
             if (imported.files.isEmpty()) error("No supported audio files in this folder")
             buildAndPersist(imported.files, imported.containerName)
         }
-    }
-
-    suspend fun updateProgress(progress: PlaybackProgress) {
-        dao.saveProgressIfPresent(CatalogMapper.run { progress.toEntity() })
     }
 
     suspend fun touchLastPlayed(bookId: String, timestampMs: Long) {

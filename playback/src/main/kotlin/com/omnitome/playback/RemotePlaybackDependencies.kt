@@ -25,7 +25,7 @@ data class ResolvedPlaybackPart(
     val durationMs: Long,
 )
 
-/** Application-to-service dependency seam; the service remains usable without a remote setup. */
-interface PlaybackServiceDependencies {
+/** Application-to-service dependency seam; remote playback remains optional. */
+interface PlaybackServiceDependencies : PlaybackRecordDependencies {
     fun remotePlaybackResolver(): RemotePlaybackResolver?
 }

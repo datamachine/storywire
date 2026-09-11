@@ -113,6 +113,19 @@ class RecordingCoordinatorTest {
     }
 
     @Test
+    fun recoveryCheckpointPersistsResumeProgressInTheSameWrite() = runTest {
+        val fixture = fixture()
+        fixture.coordinator.load(fixture.book)
+        fixture.coordinator.observe(playing(fixture.position(0L)))
+        fixture.clock.elapsed = 10_000L
+
+        fixture.coordinator.checkpoint(fixture.position(10_000L))
+
+        val checkpointIndex = fixture.repository.events.indexOfLast { it.kind == EventKind.CHECKPOINT }
+        assertEquals(fixture.progress(10_000L), fixture.repository.appendProgress[checkpointIndex])
+    }
+
+    @Test
     fun cadenceEnqueuesCheckpointWithoutManualSubmission() = runTest {
         val fixture = fixture()
         fixture.coordinator.load(fixture.book)
@@ -440,6 +453,7 @@ class RecordingCoordinatorTest {
     private class InMemoryRecordsRepository : RecordsRepository {
         val sessions = mutableListOf<HistorySession>()
         val events = mutableListOf<HistoryEvent>()
+        val appendProgress = mutableListOf<PlaybackProgress?>()
         val finishProgress = mutableListOf<PlaybackProgress?>()
         var generation = 0L
         var failAppendWrites = 0
@@ -503,7 +517,10 @@ class RecordingCoordinatorTest {
                 throw IOException("append unavailable")
             }
             if (generation != this.generation) return false
-            if (events.none { it.id == event.id }) events += event
+            if (events.none { it.id == event.id }) {
+                events += event
+                appendProgress += progress
+            }
             return true
         }
 

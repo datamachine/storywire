@@ -19,6 +19,7 @@ import com.omnitome.model.source.SourceBookRef
 import com.omnitome.model.source.SourceLibrary
 import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
+import com.omnitome.model.records.RecordsRepository
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -43,6 +44,7 @@ class RemoteConnectionCoordinator(
     context: Context,
     private val scope: CoroutineScope,
     private val localLibrary: LocalLibraryRepository,
+    private val recordsRepository: RecordsRepository,
     private val playbackController: PlaybackController,
     private val onResolverChanged: (RemotePlaybackResolver?) -> Unit,
     private val onPlaybackStopped: () -> Unit = {},
@@ -172,8 +174,16 @@ class RemoteConnectionCoordinator(
 
     suspend fun disconnect(): Result<Unit> = operations.withLock {
         val old = active
-        onPlaybackStopped()
-        playbackController.stop()
+        if (old != null) {
+            try {
+                retirePlaybackAndDetach(old.config.connectionId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.value = RemoteConnectionState(config = old.config, errorMessage = error.safeMessage())
+                return@withLock Result.failure(error)
+            }
+        }
         active = null
         onResolverChanged(null)
         val error = try {
@@ -211,8 +221,7 @@ class RemoteConnectionCoordinator(
 
     private suspend fun deactivate() {
         val old = active ?: return
-        onPlaybackStopped()
-        playbackController.stop()
+        retirePlaybackAndDetach(old.config.connectionId)
         active = null
         onResolverChanged(null)
         try {
@@ -223,6 +232,20 @@ class RemoteConnectionCoordinator(
         try { connectionStore.clear() } catch (_: Exception) { }
         try { localLibrary.deleteBooksForSource(old.config.connectionId) } catch (_: Exception) { }
         try { old.artwork.clear() } catch (_: Exception) { }
+    }
+
+    private suspend fun retirePlaybackAndDetach(connectionId: String) {
+        playbackController.connect()
+        val catalogBookIds = localLibrary.bookIdsForSource(connectionId).toSet()
+        val playingConnectionId = playbackController.currentBook.value
+            ?.sourceRef
+            ?.account
+            ?.connectionId
+        if (playingConnectionId == connectionId) {
+            onPlaybackStopped()
+            playbackController.stopAndFlush()
+        }
+        recordsRepository.detach(catalogBookIds)
     }
 
     private fun Throwable.safeMessage(): String = message

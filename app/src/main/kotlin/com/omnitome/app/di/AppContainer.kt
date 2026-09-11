@@ -2,19 +2,14 @@ package com.omnitome.app.di
 
 import android.content.Context
 import com.omnitome.data.local.PreferencesStore
-import com.omnitome.data.local.createLocalLibraryRepository
-import com.omnitome.model.PlaybackProgress
+import com.omnitome.data.local.createLocalData
 import com.omnitome.playback.PlaybackController
-import com.omnitome.playback.PlaybackPolicy
 import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.playback.SleepTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,7 +28,11 @@ class AppContainer(context: Context) {
 
     val preferencesStore = PreferencesStore(appContext)
 
-    val libraryRepository = createLocalLibraryRepository(appContext)
+    private val localData = createLocalData(appContext)
+
+    val libraryRepository = localData.library
+
+    val recordsRepository = localData.records
 
     val playbackController = PlaybackController(appContext, applicationScope)
 
@@ -47,6 +46,7 @@ class AppContainer(context: Context) {
         context = appContext,
         scope = applicationScope,
         localLibrary = libraryRepository,
+        recordsRepository = recordsRepository,
         playbackController = playbackController,
         onResolverChanged = { remotePlaybackResolver = it },
         onPlaybackStopped = { sleepTimer.cancel() },
@@ -56,45 +56,11 @@ class AppContainer(context: Context) {
     private val operations = Mutex()
     private var restored = false
 
-    init {
-        remoteConnectionCoordinator.restore()
-        // Periodic progress checkpoint while the process lives.
-        applicationScope.launch {
-            while (true) {
-                delay(10_000L)
-                checkpointProgress()
-            }
-        }
-        // Checkpoint on pause so a force-kill never loses more than the last pause.
-        applicationScope.launch {
-            playbackController.state.collect { state ->
-                if (state.isActive && !state.isPlaying) checkpointProgress()
-            }
-        }
-    }
+    init { remoteConnectionCoordinator.restore() }
 
     /** Starts the sleep timer to pause playback after [durationMs]. */
     fun startSleepTimer(durationMs: Long) {
         sleepTimer.start(durationMs) { playbackController.pause() }
-    }
-
-    /** Persists whole-book progress for whatever book is currently loaded in the player. */
-    suspend fun checkpointProgress() {
-        val book = playbackController.currentBook.value ?: return
-        val state = playbackController.state.value
-        if (!state.isActive) return
-        try { libraryRepository.updateProgress(
-            PlaybackProgress(
-                bookId = book.id,
-                positionMs = state.wholeBookPositionMs,
-                durationMs = book.totalDurationMs,
-                isComplete = PlaybackPolicy.isComplete(book, state.wholeBookPositionMs),
-                updatedAtMs = System.currentTimeMillis(),
-                partIndex = state.currentPartIndex,
-                partPositionMs = state.currentPartPositionMs,
-            ),
-        ) } catch (cancelled: CancellationException) { throw cancelled
-        } catch (error: Exception) { android.util.Log.w("Omnitome", "Progress checkpoint failed", error) }
     }
 
     /** Restores the most recently played, unfinished book (paused) on app start. */
@@ -111,38 +77,53 @@ class AppContainer(context: Context) {
         val start = last.progress?.positionMs ?: 0L
         playbackController.play(last, start, startPlaying = false,
             resumePartIndex = last.progress?.partIndex, resumePartPositionMs = last.progress?.partPositionMs,
-            speed = preferencesStore.defaultSpeed.first())
+            speed = preferencesStore.defaultSpeed.first()).getOrThrow()
         restored = true
     }
 
-    suspend fun playBook(book: Book, positionMs: Long? = null, partIndex: Int? = null) = operations.withLock {
+    suspend fun playBook(
+        book: Book,
+        positionMs: Long? = null,
+        partIndex: Int? = null,
+        navigationCause: String = "details",
+    ) = operations.withLock {
         playbackController.connect()
-        checkpointProgress()
         val current = libraryRepository.book(book.id) ?: return@withLock
         val restartCompleted = positionMs == null && partIndex == null && current.progress?.isComplete == true
-        if (positionMs == null && partIndex == null && !restartCompleted && playbackController.currentBookId() == book.id) {
+        if (playbackController.currentBookId() == book.id) {
+            when {
+                restartCompleted -> playbackController.seekTo(0L, "restart")
+                partIndex != null -> playbackController.seekToPart(partIndex, cause = navigationCause)
+                positionMs != null -> playbackController.seekTo(positionMs, navigationCause)
+            }
             playbackController.play()
+            libraryRepository.touchLastPlayed(current.id, System.currentTimeMillis())
+            restored = true
             return@withLock
         }
         libraryRepository.touchLastPlayed(current.id, System.currentTimeMillis())
         playbackController.play(current, if (restartCompleted) 0L else positionMs ?: current.progress?.positionMs ?: 0L,
             resumePartIndex = partIndex ?: current.progress?.partIndex.takeIf { positionMs == null && !restartCompleted },
             resumePartPositionMs = if (partIndex != null) 0L else current.progress?.partPositionMs.takeIf { positionMs == null && !restartCompleted },
-            speed = preferencesStore.defaultSpeed.first())
+            speed = preferencesStore.defaultSpeed.first()).getOrThrow()
         restored = true
     }
 
     suspend fun deleteBook(bookId: String) = operations.withLock {
+        playbackController.connect()
         if (playbackController.currentBookId() == bookId) {
             sleepTimer.cancel()
-            playbackController.stop()
+            playbackController.stopAndFlush()
         }
+        recordsRepository.detach(setOf(bookId))
         libraryRepository.deleteBook(bookId)
     }
 
     suspend fun clearLibrary() = operations.withLock {
+        val bookIds = libraryRepository.observeBooks().first().mapTo(mutableSetOf()) { it.id }
         sleepTimer.cancel()
-        playbackController.stop()
+        playbackController.stopAndFlush()
+        recordsRepository.detach(bookIds)
         libraryRepository.clearLibrary()
     }
 }

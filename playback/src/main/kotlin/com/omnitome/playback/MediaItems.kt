@@ -1,5 +1,6 @@
 package com.omnitome.playback
 
+import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.omnitome.model.Book
@@ -14,24 +15,29 @@ import com.omnitome.model.Book
  */
 object MediaItems {
 
+    private const val CATALOG_BOOK_ID = "com.omnitome.playback.catalog_book_id"
+    private const val PART_ID = "com.omnitome.playback.part_id"
+
     fun forResolvedSession(
-        title: String,
-        author: String?,
+        book: Book,
         session: ResolvedPlaybackSession,
-    ): List<MediaItem> = session.parts.mapIndexed { index, part ->
-        val metadata = MediaMetadata.Builder()
-            .setTitle(part.title)
-            .setArtist(author)
-            .setAlbumTitle(title)
-            .setTrackNumber(index + 1)
-            .setIsBrowsable(false)
-            .setIsPlayable(true)
-            .build()
-        MediaItem.Builder()
-            .setMediaId(part.ref.audioFileId)
-            .setUri(part.uri)
-            .setMediaMetadata(metadata)
-            .build()
+    ): List<MediaItem> {
+        require(book.parts.size == session.parts.size) { "Resolved playback changed the part count" }
+        return session.parts.mapIndexed { index, part ->
+            val stablePart = book.parts[index]
+            val metadata = metadata(
+                title = part.title,
+                author = book.author,
+                albumTitle = book.title,
+                trackNumber = index + 1,
+                extras = identityExtras(book.id, stablePart.id),
+            )
+            MediaItem.Builder()
+                .setMediaId(stablePart.id)
+                .setUri(part.uri)
+                .setMediaMetadata(metadata)
+                .build()
+        }
     }
 
     fun forBook(book: Book): List<MediaItem> = book.parts.mapIndexed { index, part ->
@@ -42,6 +48,7 @@ object MediaItems {
             .setTrackNumber(index + 1)
             .setIsBrowsable(false)
             .setIsPlayable(true)
+            .setExtras(identityExtras(book.id, part.id))
             .apply { book.cover?.let { setArtworkUri(it) } }
             .build()
 
@@ -50,6 +57,33 @@ object MediaItems {
             .setUri(part.resource.localUriOrNull())
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    internal fun catalogBookId(item: MediaItem): String? =
+        item.mediaMetadata.extras?.getString(CATALOG_BOOK_ID)
+
+    internal fun partId(item: MediaItem): String? =
+        item.mediaMetadata.extras?.getString(PART_ID)
+
+    private fun metadata(
+        title: String,
+        author: String?,
+        albumTitle: String,
+        trackNumber: Int,
+        extras: Bundle,
+    ) = MediaMetadata.Builder()
+        .setTitle(title)
+        .setArtist(author)
+        .setAlbumTitle(albumTitle)
+        .setTrackNumber(trackNumber)
+        .setIsBrowsable(false)
+        .setIsPlayable(true)
+        .setExtras(extras)
+        .build()
+
+    private fun identityExtras(catalogBookId: String, partId: String) = Bundle().apply {
+        putString(CATALOG_BOOK_ID, catalogBookId)
+        putString(PART_ID, partId)
     }
 
     private fun com.omnitome.model.PlaybackResource.localUriOrNull() = when (this) {

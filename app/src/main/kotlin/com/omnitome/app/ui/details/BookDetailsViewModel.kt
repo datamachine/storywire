@@ -26,14 +26,18 @@ class BookDetailsViewModel(
     /** Resumes from saved progress (or the start if none). */
     fun resume() { viewModelScope.launch { book.value?.let { container.playBook(it) } } }
 
-    fun playPart(index: Int) { viewModelScope.launch { book.value?.let { container.playBook(it, partIndex = index) } } }
+    fun playPart(index: Int) {
+        viewModelScope.launch {
+            book.value?.let { container.playBook(it, partIndex = index, navigationCause = "part") }
+        }
+    }
 
-    fun playFromStart() = playAt(0L)
+    fun playFromStart() = playAt(0L, "restart")
 
-    fun playAt(positionMs: Long) {
+    fun playAt(positionMs: Long, cause: String = "chapter") {
         viewModelScope.launch {
             val b = book.value ?: return@launch
-            container.playBook(b, positionMs)
+            container.playBook(b, positionMs, navigationCause = cause)
         }
     }
 
