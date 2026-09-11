@@ -97,11 +97,13 @@ class AppContainer(context: Context) {
 
     /** Restores the most recently played, unfinished book (paused) on app start. */
     suspend fun restoreLastBook() = operations.withLock {
+        remoteConnectionCoordinator.awaitRestored()
         playbackController.connect()
         if (restored || playbackController.state.value.isActive) return@withLock
         val books = libraryRepository.observeBooks().first()
         val last = books
             .filter { it.progress?.let { progress -> progress.hasStarted && !progress.isComplete } == true }
+            .filter { it.sourceRef == null || remoteConnectionCoordinator.state.value.isConnected }
             .maxByOrNull { it.lastPlayedAtMs ?: 0L }
             ?: run { restored = true; return@withLock }
         val start = last.progress?.positionMs ?: 0L

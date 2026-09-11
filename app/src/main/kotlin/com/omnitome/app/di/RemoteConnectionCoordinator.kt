@@ -11,11 +11,16 @@ import com.omnitome.data.remote.ConnectionStore
 import com.omnitome.data.remote.KeystoreTokenStore
 import com.omnitome.data.remote.ServerAddress
 import com.omnitome.data.remote.TokenCoordinator
+import com.omnitome.model.Book
 import com.omnitome.model.source.BookSource
 import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourceLibrary
 import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,20 +51,67 @@ class RemoteConnectionCoordinator(
     private val operations = Mutex()
     private val _state = MutableStateFlow(RemoteConnectionState())
     val state: StateFlow<RemoteConnectionState> = _state.asStateFlow()
+    private val restoreComplete = CompletableDeferred<Unit>()
 
     private var active: ActiveConnection? = null
 
     fun restore() {
         scope.launch {
-            operations.withLock {
-                val config = try { connectionStore.read() } catch (_: Exception) { null }
-                    ?: return@withLock
-                if (tokenStore.read() == null) {
-                    _state.value = RemoteConnectionState(errorMessage = "Remote session expired; reconnect required")
-                    return@withLock
+            try {
+                operations.withLock {
+                    val config = try { connectionStore.read() } catch (_: Exception) { null }
+                        ?: return@withLock
+                    val hasTokens = try {
+                        tokenStore.read() != null
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!hasTokens) {
+                        _state.value = RemoteConnectionState(errorMessage = "Remote session expired; reconnect required")
+                        return@withLock
+                    }
+                    activate(config)
                 }
-                activate(config)
+            } finally {
+                restoreComplete.complete(Unit)
             }
+        }
+    }
+
+    /** Completes after persisted connection state has been restored or rejected. */
+    suspend fun awaitRestored() = restoreComplete.await()
+
+    suspend fun libraries(): Result<List<SourceLibrary>> = operations.withLock {
+        remoteResult { it.source.libraries() }
+    }
+
+    suspend fun books(libraryId: String, page: Int): Result<com.omnitome.model.source.SourcePage> =
+        operations.withLock {
+            remoteResult { it.source.books(libraryId, page) }
+        }
+
+    /** Fetches complete metadata and persists it without exposing remote credentials to the catalog. */
+    suspend fun importBook(ref: SourceBookRef): Result<Book> = operations.withLock {
+        remoteResult { connection ->
+            require(ref.account == SourceAccount(connection.config.connectionId, connection.config.userId)) {
+                "Source account does not match the active connection"
+            }
+            connection.source.book(ref).also { localLibrary.saveSourceBook(it) }
+        }
+    }
+
+    suspend fun selectLibrary(libraryId: String?): Result<Unit> = operations.withLock {
+        val current = active ?: return@withLock Result.failure(IllegalStateException("Remote connection is not active"))
+        try {
+            connectionStore.setLibraryId(libraryId)
+            val updated = current.copy(config = current.config.copy(libraryId = libraryId))
+            active = updated
+            _state.value = RemoteConnectionState(config = updated.config)
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
@@ -70,6 +122,7 @@ class RemoteConnectionCoordinator(
         cleartextAcknowledged: Boolean,
     ): Result<ConnectionConfig> = operations.withLock {
         _state.value = RemoteConnectionState(isBusy = true)
+        var newCredentialsStored = false
         try {
             val address = ServerAddress.parse(serverInput)
             address.requireCleartextAcknowledgement(cleartextAcknowledged)
@@ -79,6 +132,7 @@ class RemoteConnectionCoordinator(
             val client = AudiobookshelfClient(address, cleartextAcknowledged)
             val coordinator = TokenCoordinator(client, tokenStore)
             val session = coordinator.login(username, password)
+            newCredentialsStored = true
             val config = ConnectionConfig(
                 connectionId = UUID.randomUUID().toString(),
                 address = address,
@@ -90,7 +144,17 @@ class RemoteConnectionCoordinator(
             activate(config, coordinator)
             _state.value = RemoteConnectionState(config = config)
             Result.success(config)
+        } catch (cancelled: CancellationException) {
+            if (newCredentialsStored) {
+                try { tokenStore.clear() } catch (_: Exception) { }
+                try { connectionStore.clear() } catch (_: Exception) { }
+            }
+            throw cancelled
         } catch (error: Exception) {
+            if (newCredentialsStored) {
+                try { tokenStore.clear() } catch (_: Exception) { }
+                try { connectionStore.clear() } catch (_: Exception) { }
+            }
             _state.value = RemoteConnectionState(errorMessage = error.safeMessage())
             Result.failure(error)
         }
@@ -149,6 +213,18 @@ class RemoteConnectionCoordinator(
     private fun Throwable.safeMessage(): String = message
         ?.takeIf { it.isNotBlank() }
         ?: "Remote connection failed"
+
+    private suspend fun <T> remoteResult(block: suspend (ActiveConnection) -> T): Result<T> {
+        val connection = active
+            ?: return Result.failure(IllegalStateException("Remote connection is not active"))
+        return try {
+            Result.success(block(connection))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
 
     private data class ActiveConnection(
         val config: ConnectionConfig,

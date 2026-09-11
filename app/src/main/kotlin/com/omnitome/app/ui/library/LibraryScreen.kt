@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,12 +66,14 @@ fun LibraryScreen(
     container: AppContainer,
     onBookClick: (String) -> Unit,
     onSettingsClick: () -> Unit,
+    onRemoteLibraryClick: () -> Unit,
 ) {
     val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory)
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val importError by vm.importError.collectAsStateWithLifecycle()
     val isImporting by vm.isImporting.collectAsStateWithLifecycle()
+    val connection by container.remoteConnectionCoordinator.state.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(importError) {
@@ -93,6 +96,11 @@ fun LibraryScreen(
             TopAppBar(
                 title = { Text("Omnitome") },
                 actions = {
+                    if (connection.isConnected) {
+                        IconButton(onClick = onRemoteLibraryClick) {
+                            Icon(Icons.Filled.Cloud, contentDescription = "Audiobookshelf library")
+                        }
+                    }
                     IconButton(onClick = onSettingsClick) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }

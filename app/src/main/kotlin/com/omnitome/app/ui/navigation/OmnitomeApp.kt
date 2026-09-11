@@ -16,6 +16,7 @@ import com.omnitome.app.ui.details.BookDetailsScreen
 import com.omnitome.app.ui.library.LibraryScreen
 import com.omnitome.app.ui.player.MiniPlayer
 import com.omnitome.app.ui.player.PlayerScreen
+import com.omnitome.app.ui.remote.RemoteLibraryScreen
 import com.omnitome.app.ui.settings.SettingsScreen
 
 object Routes {
@@ -23,6 +24,7 @@ object Routes {
     const val BOOK_DETAILS = "book/{bookId}"
     const val PLAYER = "player"
     const val SETTINGS = "settings"
+    const val REMOTE_LIBRARY = "remote-library"
 
     fun bookDetails(id: String) = "book/$id"
 }
@@ -59,6 +61,7 @@ fun OmnitomeApp(container: AppContainer) {
                     container = container,
                     onBookClick = { id -> navController.navigate(Routes.bookDetails(id)) },
                     onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                    onRemoteLibraryClick = { navController.navigate(Routes.REMOTE_LIBRARY) },
                 )
             }
             composable(Routes.BOOK_DETAILS) { entry ->
@@ -80,6 +83,16 @@ fun OmnitomeApp(container: AppContainer) {
                 SettingsScreen(
                     container = container,
                     onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.REMOTE_LIBRARY) {
+                RemoteLibraryScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onImported = { id ->
+                        navController.popBackStack()
+                        navController.navigate(Routes.bookDetails(id))
+                    },
                 )
             }
         }

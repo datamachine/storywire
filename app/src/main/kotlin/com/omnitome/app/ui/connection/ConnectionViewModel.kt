@@ -24,6 +24,18 @@ class ConnectionViewModel(private val container: AppContainer) : ViewModel() {
     val password: StateFlow<String> = _password.asStateFlow()
     val cleartextAcknowledged: StateFlow<Boolean> = _cleartextAcknowledged.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            connection.collect { state ->
+                state.config?.let { config ->
+                    if (_server.value.isBlank()) _server.value = config.address.baseUrl
+                    if (_username.value.isBlank()) _username.value = config.username
+                    if (config.cleartextAcknowledged) _cleartextAcknowledged.value = true
+                }
+            }
+        }
+    }
+
     fun setServer(value: String) { _server.value = value }
     fun setUsername(value: String) { _username.value = value }
     fun setPassword(value: String) { _password.value = value }
