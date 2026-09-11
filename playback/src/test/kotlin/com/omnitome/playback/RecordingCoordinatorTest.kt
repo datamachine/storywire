@@ -137,8 +137,8 @@ class RecordingCoordinatorTest {
 
         fixture.coordinator.completeSeek(pending.id, fixture.position(5_000L), fixture.progress(5_000L))
 
-        assertEquals(OperationStatus.PENDING, fixture.repository.events.single { it.id == pending.id }.status)
-        assertTrue(fixture.repository.finishProgress.isEmpty())
+        assertEquals(OperationStatus.FAILED, fixture.repository.events.single { it.id == pending.id }.status)
+        assertEquals(null, fixture.repository.finishProgress.single())
     }
 
     @Test

@@ -145,7 +145,11 @@ class RecordingCoordinator(
     }
 
     private suspend fun closeForReplacement() {
-        val session = activeSession ?: return
+        val session = activeSession
+        if (session == null) {
+            supersedePending("book_replaced")
+            return
+        }
         val position = lastObservation?.position
         if (!session.session.navigationOnly && position != null) {
             appendLifecycle(EventKind.STOP, position, "book_replaced")
@@ -236,7 +240,7 @@ class RecordingCoordinator(
         requireLoadedPosition(command.origin)
         requireLoadedPosition(command.requested)
         // A newer navigation supersedes callbacks for every older operation.
-        pendingSeeks.clear()
+        supersedePending("superseded_by_newer_seek")
         val epoch = operationEpoch
         var session = activeSession
         if (session == null) {
@@ -294,6 +298,7 @@ class RecordingCoordinator(
         )
         if (finish(completed, generation, command.progress)) {
             pendingSeeks.remove(command.id)
+            operationEpoch++
             lastObservation = lastObservation?.copy(position = command.actual)
         }
     }
@@ -402,13 +407,31 @@ class RecordingCoordinator(
     ): Boolean = retryBoolean { repository.finish(event, generation, progress) }
 
     private suspend fun endActiveSession(interrupted: Boolean, invalidatePending: Boolean = true) {
-        val session = activeSession ?: return
+        val session = activeSession
+        if (session == null) {
+            if (invalidatePending) supersedePending("session_ended")
+            return
+        }
         retryUnit { repository.endSession(session.session.id, clock.nowMs(), interrupted) }
         if (invalidatePending) {
-            pendingSeeks.entries.removeAll { it.value.epoch == operationEpoch }
-            operationEpoch++
+            supersedePending("session_ended")
         }
         activeSession = null
+    }
+
+    private suspend fun supersedePending(reason: String) {
+        val pending = pendingSeeks.values.toList()
+        pendingSeeks.clear()
+        operationEpoch++
+        for (intent in pending) {
+            val generation = intent.generation ?: continue
+            if (!intent.durable) continue
+            finish(
+                intent.event.copy(status = OperationStatus.FAILED, reason = reason),
+                generation,
+                null,
+            )
+        }
     }
 
     private fun progressMatches(actual: SavedPosition, progress: PlaybackProgress): Boolean {
