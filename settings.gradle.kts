@@ -25,4 +25,5 @@ rootProject.name = "omnitome"
 include(":app")
 include(":core:model")
 include(":data:local")
+include(":data:remote")
 include(":playback")

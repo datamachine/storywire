@@ -10,7 +10,7 @@
 
 ## Global constraints
 
-- Follow [the design](../specs/2026-09-11-audiobookshelf-design.md). Planning only is authorized for this turn; execution is a subsequent task.
+- Follow [the design](../specs/2026-09-11-audiobookshelf-design.md). Implementation began after the planning/spec checkpoint was approved; keep the plan checkboxes and Git history current.
 - Android only: retain compile/target SDK 37, min SDK 24, JDK 25 daemon and Java 17 bytecode, and current pinned dependencies except the new transport/test libraries.
 - One server/account; audiobook direct play only; progress saved on this device only. No audio downloads, server progress synchronization, OIDC/Cloudflare Access integration, or other providers.
 - No secrets in catalog, logs, MediaItems, URLs, or fixtures. System TLS validation; explicit HTTP acknowledgement; request origin/prefix isolation.
@@ -47,9 +47,9 @@ interface BookSource {
 
 Files: create `data/remote/build.gradle.kts`, `data/remote/src/main/AndroidManifest.xml`, `ServerAddress.kt`; update `settings.gradle.kts`, `gradle/libs.versions.toml`; create `data/remote/src/test/kotlin/com/omnitome/data/remote/ServerAddressTest.kt` and sanitized fixtures under `data/remote/src/test/resources/audiobookshelf/`.
 
-- [ ] Pin the tested Audiobookshelf release and source commit. Inspect matching auth, library, item, session creation/close, and file-range handlers plus the official mobile client. Record exact endpoints/headers/response fields in `docs/superpowers/plans/audiobookshelf-protocol.md`; include fixture provenance and direct-play capability selection. Do not infer current behavior from the legacy docs.
-- [ ] Add the remote Android library with min SDK/Java targets matching `data/local`, coroutine and model dependencies, and a pinned compatible OkHttp/MockWebServer pair. Verify resolution without upgrading existing libraries.
-- [ ] Write URL-policy cases before implementing parsing. Representative contract:
+- [x] Pin the tested Audiobookshelf release and source commit. Inspect matching auth, library, item, session creation/close, and file-range handlers plus the official mobile client. Record exact endpoints/headers/response fields in `docs/superpowers/plans/audiobookshelf-protocol.md`; include fixture provenance and direct-play capability selection. Do not infer current behavior from the legacy docs.
+- [x] Add the remote Android library with min SDK/Java targets matching `data/local`, coroutine and model dependencies, and a pinned compatible OkHttp/MockWebServer pair. Verify resolution without upgrading existing libraries.
+- [x] Write URL-policy cases before implementing parsing. Representative contract:
 
 ```kotlin
 assertEquals("https://books.example/abs/", ServerAddress.parse("books.example/abs").baseUrl)
@@ -58,8 +58,8 @@ assertFalse(ServerAddress.parse("https://books.example/abs/").allows("https://ev
 assertFalse(ServerAddress.parse("https://books.example/abs/").allows("https://books.example/admin"))
 ```
 
-- [ ] Implement `ServerAddress.parse(input: String)`, `baseUrl: String`, and `allows(url: String): Boolean` using parsed URL components. Cover IPv6, ports, prefix escaping, fragments/query rejection, traversal, scheme-relative URLs, and redirect limits. Represent HTTP acknowledgement in connection configuration and enforce it before sending credentials.
-- [ ] Run `./gradlew :data:remote:testDebugUnitTest --console=plain`; check failing tests before policy implementation and passing results afterward. Commit `feat: define Audiobookshelf endpoint policy`.
+- [x] Implement `ServerAddress.parse(input: String)`, `baseUrl: String`, and `allows(url: String): Boolean` using parsed URL components. Cover IPv6, ports, prefix escaping, fragments/query rejection, traversal, scheme-relative URLs, and redirect limits. Represent HTTP acknowledgement in connection configuration and enforce it before sending credentials.
+- [x] Run `./gradlew :data:remote:testDebugUnitTest --console=plain`; check failing tests before policy implementation and passing results afterward. Commit `feat: define Audiobookshelf endpoint policy`.
 
 ## Task 2: Encrypted JWT login and refresh
 
