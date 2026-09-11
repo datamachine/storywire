@@ -122,8 +122,28 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
     }
 
     fun retry() {
-        controller?.prepare()
-        controller?.play()
+        val c = controller ?: return
+        val book = _currentBook.value
+        val sourceRef = book?.sourceRef
+        if (book == null || sourceRef == null) {
+            c.prepare()
+            c.play()
+            return
+        }
+        val partIndex = c.currentMediaItemIndex.coerceIn(0, book.parts.lastIndex)
+        scope.launch {
+            val result = c.sendCustomCommand(
+                SessionCommand(RemotePlaybackCommands.PLAY_SOURCE, Bundle.EMPTY),
+                RemotePlaybackCommands.fromBook(
+                    book = book,
+                    partIndex = partIndex,
+                    partOffsetMs = c.currentPosition.coerceAtLeast(0L),
+                    speed = c.playbackParameters.speed,
+                    startPlaying = true,
+                ),
+            ).await()
+            if (result.resultCode != SessionResult.RESULT_SUCCESS) updateState()
+        }
     }
 
     fun seekToPart(index: Int, offsetMs: Long = 0L) {
