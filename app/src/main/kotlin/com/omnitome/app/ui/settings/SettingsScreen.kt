@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.connection.ConnectionScreen
+import com.omnitome.app.ui.connection.ConnectionViewModel
 import com.omnitome.app.ui.formatSpeed
 import com.omnitome.data.local.ThemeMode
 
@@ -55,6 +57,12 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
     val skipMs by vm.skipIntervalMs.collectAsStateWithLifecycle()
     val theme by vm.theme.collectAsStateWithLifecycle()
+    val connectionVm: ConnectionViewModel = viewModel(factory = ConnectionViewModel.factory)
+    val connectionState by connectionVm.connection.collectAsStateWithLifecycle()
+    val server by connectionVm.server.collectAsStateWithLifecycle()
+    val username by connectionVm.username.collectAsStateWithLifecycle()
+    val password by connectionVm.password.collectAsStateWithLifecycle()
+    val cleartextAcknowledged by connectionVm.cleartextAcknowledged.collectAsStateWithLifecycle()
 
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -99,6 +107,22 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                     )
                 }
             }
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            ConnectionScreen(
+                state = connectionState,
+                server = server,
+                username = username,
+                password = password,
+                cleartextAcknowledged = cleartextAcknowledged,
+                onServerChanged = connectionVm::setServer,
+                onUsernameChanged = connectionVm::setUsername,
+                onPasswordChanged = connectionVm::setPassword,
+                onCleartextAcknowledgedChanged = connectionVm::setCleartextAcknowledged,
+                onConnect = connectionVm::connect,
+                onDisconnect = connectionVm::disconnect,
+            )
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 

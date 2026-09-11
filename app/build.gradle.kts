@@ -34,6 +34,7 @@ android {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":data:local"))
+    implementation(project(":data:remote"))
     implementation(project(":playback"))
 
     implementation(libs.androidx.core.ktx)

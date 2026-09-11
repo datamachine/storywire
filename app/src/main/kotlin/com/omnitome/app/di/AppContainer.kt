@@ -41,12 +41,21 @@ class AppContainer(context: Context) {
     @Volatile
     var remotePlaybackResolver: RemotePlaybackResolver? = null
 
+    val remoteConnectionCoordinator = RemoteConnectionCoordinator(
+        context = appContext,
+        scope = applicationScope,
+        localLibrary = libraryRepository,
+        playbackController = playbackController,
+        onResolverChanged = { remotePlaybackResolver = it },
+    )
+
     val sleepTimer = SleepTimer(applicationScope)
     val skipIntervalMs = preferencesStore.skipIntervalMs.stateIn(applicationScope, SharingStarted.Eagerly, 30_000L)
     private val operations = Mutex()
     private var restored = false
 
     init {
+        remoteConnectionCoordinator.restore()
         // Periodic progress checkpoint while the process lives.
         applicationScope.launch {
             while (true) {
