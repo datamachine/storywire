@@ -67,9 +67,9 @@ Files: create `TokenStore.kt`, `KeystoreTokenStore.kt`, `ConnectionStore.kt`, `T
 
 Interfaces: `TokenStore.read(): TokenPair?`, `write(pair: TokenPair)`, `clear()`; `TokenCoordinator.login(username: String, password: String)`, `authorizedRequest(...)`, `disconnect()`. `TokenPair` is an internal secret container with redacted `toString`; write access/refresh tokens atomically. Request execution must carry explicit idempotency/retry eligibility.
 
-- [ ] Add MockWebServer tests: login requests modern tokens; concurrent expired requests trigger one refresh; rotated pair replaces both values; second 401 stops; 403 never refreshes; timeout preserves credentials; malformed/HTML responses produce sanitized errors; login and uncertain session POSTs are not replayed.
-- [ ] Implement the verified mobile JWT flow, bounded retry rules, expiry scheduling, and coroutine cancellation. Use headers for tokens; prohibit body/header logging and automatic unvalidated redirects.
-- [ ] Implement AES-GCM storage with fresh nonce, Keystore key and atomic private no-backup file replacement. Add instrumented tests for round-trip, corruption, key deletion, and ciphertext replacement. Passwords are never persisted.
+- [x] Add MockWebServer tests: login requests modern tokens; concurrent expired requests trigger one refresh; rotated pair replaces both values; second 401 stops; 403 never refreshes; timeout preserves credentials; malformed/HTML responses produce sanitized errors; login and uncertain session POSTs are not replayed.
+- [ ] Implement the verified mobile JWT flow, bounded retry rules, expiry scheduling, and coroutine cancellation. Use headers for tokens; prohibit body/header logging and automatic unvalidated redirects. The current implementation has proactive expiry refresh and bounded redirects; request-cancellation runtime validation remains open.
+- [x] Implement AES-GCM storage with fresh nonce, Keystore key and atomic private no-backup file replacement. Add instrumented tests for round-trip, corruption, key deletion, and ciphertext replacement. Passwords are never persisted. Runtime instrumentation is compiled but awaits a connected Android device.
 - [ ] Verify all token tests and Android storage tests; scan fixtures/log assertions for sensitive values. Commit `feat: add secure Audiobookshelf authentication`.
 
 ## Task 3: Catalog references and metadata mapping
