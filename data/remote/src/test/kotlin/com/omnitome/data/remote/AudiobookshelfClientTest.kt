@@ -82,6 +82,23 @@ class AudiobookshelfClientTest {
     }
 
     @Test
+    fun `authorized binary response remains available for bounded cover caching`() = runBlockingTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "image/jpeg")
+                .setBody("cover-bytes"),
+        )
+        val response = client().execute(RemoteRequest.get("items", "item-1", "cover"), "access-secret")
+
+        assertEquals("cover-bytes", response.bodyBytes?.let { String(it, Charsets.UTF_8) })
+        assertEquals(
+            "image/jpeg",
+            response.headers.entries.first { it.key.equals("Content-Type", ignoreCase = true) }.value,
+        )
+    }
+
+    @Test
     fun `cross origin redirect is rejected before it can be followed`() = runBlockingTest {
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://evil.example/audio"))
         val client = client()

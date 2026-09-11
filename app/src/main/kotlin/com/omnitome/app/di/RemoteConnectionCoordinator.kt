@@ -9,6 +9,7 @@ import com.omnitome.data.remote.AudiobookshelfSource
 import com.omnitome.data.remote.ConnectionConfig
 import com.omnitome.data.remote.ConnectionStore
 import com.omnitome.data.remote.KeystoreTokenStore
+import com.omnitome.data.remote.RemoteArtworkCache
 import com.omnitome.data.remote.ServerAddress
 import com.omnitome.data.remote.TokenCoordinator
 import com.omnitome.model.Book
@@ -96,7 +97,15 @@ class RemoteConnectionCoordinator(
             require(ref.account == SourceAccount(connection.config.connectionId, connection.config.userId)) {
                 "Source account does not match the active connection"
             }
-            connection.source.book(ref).also { localLibrary.saveSourceBook(it) }
+            val metadata = connection.source.book(ref)
+            val cover = try {
+                connection.artwork.cover(ref)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            metadata.copy(cover = cover).also { localLibrary.saveSourceBook(it) }
         }
     }
 
@@ -175,6 +184,7 @@ class RemoteConnectionCoordinator(
         old?.config?.connectionId?.let {
             try { localLibrary.deleteBooksForSource(it) } catch (_: Exception) { }
         }
+        try { old?.artwork?.clear() } catch (_: Exception) { }
         _state.value = RemoteConnectionState(errorMessage = error?.safeMessage())
         if (error == null) Result.success(Unit) else Result.failure(error)
     }
@@ -188,10 +198,11 @@ class RemoteConnectionCoordinator(
         )
         val account = SourceAccount(config.connectionId, config.userId)
         val source = AudiobookshelfSource(coordinator, account)
+        val artwork = RemoteArtworkCache(appContext, coordinator, account)
         val resolver = AudiobookshelfServicePlaybackResolver(
             AudiobookshelfPlaybackResolver(coordinator, config.address, account),
         )
-        active = ActiveConnection(config, coordinator, source, resolver)
+        active = ActiveConnection(config, coordinator, source, artwork, resolver)
         onResolverChanged(resolver)
         _state.value = RemoteConnectionState(config = config)
     }
@@ -208,6 +219,7 @@ class RemoteConnectionCoordinator(
         }
         try { connectionStore.clear() } catch (_: Exception) { }
         try { localLibrary.deleteBooksForSource(old.config.connectionId) } catch (_: Exception) { }
+        try { old.artwork.clear() } catch (_: Exception) { }
     }
 
     private fun Throwable.safeMessage(): String = message
@@ -230,6 +242,7 @@ class RemoteConnectionCoordinator(
         val config: ConnectionConfig,
         val coordinator: TokenCoordinator,
         val source: BookSource,
+        val artwork: RemoteArtworkCache,
         val resolver: RemotePlaybackResolver,
     )
 }

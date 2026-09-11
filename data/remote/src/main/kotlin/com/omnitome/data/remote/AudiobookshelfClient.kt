@@ -15,7 +15,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
 import okio.ByteString.Companion.decodeBase64
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
 class AudiobookshelfClient(
@@ -96,7 +98,8 @@ class AudiobookshelfClient(
             val httpRequest = buildRequest(request, url, accessToken, headerName, headerValue)
             val response = httpClient.newCall(httpRequest).execute()
             try {
-                val body = response.body?.string().orEmpty()
+                val bytes = readBoundedBody(response.body)
+                val body = bytes?.let { String(it, StandardCharsets.UTF_8) }.orEmpty()
                 val headers = response.headers.toMultimap().mapValues { (_, values) -> values.lastOrNull().orEmpty() }
                 val location = response.header("Location")
                 if (response.code in 300..399 && location != null) {
@@ -111,12 +114,31 @@ class AudiobookshelfClient(
                     redirectHops++
                     continue
                 }
-                result = RemoteResponse(response.code, body, headers)
+                result = RemoteResponse(response.code, body, headers, bytes)
             } finally {
                 response.close()
             }
         }
         checkNotNull(result)
+    }
+
+    private fun readBoundedBody(body: okhttp3.ResponseBody?): ByteArray? {
+        if (body == null) return null
+        if (body.contentLength() > MAX_RESPONSE_BYTES) {
+            throw RemoteProtocolException("Audiobookshelf response was too large")
+        }
+        val source = body.source()
+        val buffer = Buffer()
+        var total = 0L
+        while (true) {
+            val read = source.read(buffer, 16 * 1024L)
+            if (read == -1L) break
+            total += read
+            if (total > MAX_RESPONSE_BYTES) {
+                throw RemoteProtocolException("Audiobookshelf response was too large")
+            }
+        }
+        return buffer.readByteArray()
     }
 
     private fun buildUrl(request: RemoteRequest): HttpUrl {
@@ -170,6 +192,7 @@ class AudiobookshelfClient(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .followRedirects(false)

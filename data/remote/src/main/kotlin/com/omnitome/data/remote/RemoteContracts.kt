@@ -77,6 +77,8 @@ data class RemoteResponse(
     val statusCode: Int,
     val body: String = "",
     val headers: Map<String, String> = emptyMap(),
+    /** Present for bounded binary endpoints such as authenticated cover art. */
+    val bodyBytes: ByteArray? = null,
 )
 
 class NotAuthenticatedException : IOException("Audiobookshelf authentication is required")
