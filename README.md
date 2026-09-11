@@ -1,15 +1,15 @@
 # Omnitome
 
-A native Android audiobook player. Phase 0A is a **local-file playback prototype** that proves
-out the reusable playback core before any remote-source integration.
+A native Android audiobook player. The local playback foundation is complete, and Audiobookshelf
+support is being added as the first remote source.
 
 ## Purpose
 
 Omnitome is an audiobook-focused player — not a music player or a generic media browser. The
-eventual product will support Audiobookshelf, Plex, Jellyfin, Emby, and local files. Today it
-targets **Android only**, and **Audiobookshelf is the first remote source** to be added (Phase 0B).
+eventual product may support Audiobookshelf, Plex, Jellyfin, Emby, and local files. It targets
+**Android only** today, with one configured Audiobookshelf account as the first remote source.
 
-## Phase 0A
+## Local playback foundation
 
 The current phase validates the highest-risk, most reusable part of the product first:
 
@@ -21,7 +21,30 @@ The current phase validates the highest-risk, most reusable part of the product 
 - persistent resume state
 - playback speed, skip, sleep timer, chapters
 
-Phase 0A is deliberately **not** a full library manager, and it is **not** an Audiobookshelf client yet.
+Local files remain first-class: remote disconnects never delete local imports or call a server
+deletion API.
+
+## Audiobookshelf support
+
+The current remote slice supports one Audiobookshelf account, library selection, paginated
+browsing, selected-book metadata import, authenticated cover caching, direct-play session
+negotiation, local resume progress, and background playback through the same player service.
+Listening progress is currently local to Omnitome; server progress synchronization, downloads,
+transcoding, automatic discovery, and multiple simultaneous accounts are not supported.
+
+The connection form accepts any reachable endpoint that follows the configured URL policy:
+
+- Cloudflare Tunnel: enter its HTTPS hostname, such as `https://abs.example.com`.
+- Direct LAN access: enter an HTTPS LAN hostname/IP, or explicitly acknowledge the risk before
+  using an `http://` address.
+- Tailscale or another private overlay: enter the HTTPS or acknowledged HTTP address reachable
+  from the Android device, such as a `*.ts.net` hostname.
+
+The app does not configure Cloudflare, Tailscale, DNS, certificates, or firewall rules. The chosen
+endpoint must already be reachable from the device. HTTPS uses the platform trust store; the app
+does not install a trust-all certificate manager. Credentials are kept in Android Keystore-backed
+storage, never placed in Room rows, media URLs, or MediaSession extras. Redirects and server-returned
+media routes must remain on the configured scheme, origin, and optional path prefix.
 
 ## Requirements
 
@@ -108,7 +131,7 @@ python3 -m unittest discover -s tools/e2e -p 'test_*.py'
 
 ## Architecture
 
-Four modules, with a strict separation of *where media comes from*, *what a book is*, and *how it
+Five modules, with a strict separation of *where media comes from*, *what a book is*, and *how it
 plays*:
 
 ```text
@@ -116,6 +139,8 @@ plays*:
                PlaybackResource, BookMath) — no playback or storage logic
 :data:local    SAF interaction, Room catalog, metadata + chapter extraction,
                part ordering, book assembly → LocalLibraryRepository
+:data:remote   Audiobookshelf URL policy, JWT/Keystore auth, source mapping,
+               authenticated covers, direct-play session and media resolution
 :playback      Media3 ExoPlayer + MediaSessionService, whole-book progress math
                application, speed/skip/sleep-timer policy, PlaybackController
 :app           Compose UI, navigation, ViewModels, manual DI (AppContainer)
@@ -124,9 +149,10 @@ plays*:
 Data flow:
 
 ```text
-local files (content:// URIs)
-        ↓   metadata extraction + part ordering
-  Book → BookPart → PlaybackResource.Local
+local files (content:// URIs) ──────┐
+                                    ├─→ Book → BookPart
+Audiobookshelf source references ───┘       ↓
+                                  PlaybackResource.Local/Source
         ↓
   MediaItems (Book → MediaItem list)
         ↓
@@ -136,12 +162,9 @@ local files (content:// URIs)
 ```
 
 **Source boundary.** The playback layer consumes the domain `PlaybackResource` (sealed: `Local` /
-`Remote`), never filesystem paths. A Phase 0B Audiobookshelf book supplies `PlaybackResource.Remote`
-URIs instead of `content://` URIs; whole-book playback, seeking, progress, MediaSession, and
-lifecycle remain unchanged. Authenticated Audiobookshelf headers are already modeled on
-`PlaybackResource.Remote` and
-will be injected at the `MediaSource.Factory` level in the service — a localized change, not a
-player redesign.
+`Source`), never filesystem paths or token-bearing URLs. Audiobookshelf source references are
+resolved inside the service-owned resolver into request-scoped authenticated media data sources;
+the domain model, whole-book seeking, progress, MediaSession, and lifecycle stay source-agnostic.
 
 **Player ownership.** `PlaybackService` owns the `ExoPlayer` + `MediaSession`. Compose observes
 `PlaybackController` (a `MediaController` wrapper exposing a whole-book `PlaybackState` flow) and
@@ -164,10 +187,19 @@ never touches ExoPlayer directly.
   (Compose BOM 2026.08.00, core-ktx 1.19.0) carry Kotlin 2.4 metadata. The build therefore
   overrides the Kotlin compiler to 2.4.10 via a root `buildscript` classpath. KSP is pinned to
   2.3.11 (the newest available line — there is no KSP 2.4.x yet).
-- **No automatic scanning, no metadata scraping, no online covers** — by design for Phase 0A.
+- **No automatic scanning or metadata scraping.** Local imports are user-selected, and remote
+  metadata is requested only for a selected Audiobookshelf item.
+- **Remote runtime validation remains open.** JVM transport/mapping tests, compilation, and lint
+  pass, but a live Audiobookshelf server, Cloudflare Tunnel, Tailscale path, and Android device
+  have not yet been used for the remote login→browse→play journey.
 
-## Next Phase
+## Validation
 
-> **Phase 0B** will add Audiobookshelf as the first remote audiobook source, mapping Audiobookshelf
-> library items into the existing `Book`/`BookPart` model and feeding authenticated remote resources
-> (`PlaybackResource.Remote`) into the same playback engine.
+```bash
+./gradlew assembleDebug testDebugUnitTest lintDebug --console=plain
+python3 -m unittest discover -s tools/e2e -p 'test_*.py'
+```
+
+The Android migration/Keystore tests and remote end-to-end journey require an explicitly selected
+disposable device. Do not treat a successful build as validation of a particular Tunnel, LAN, or
+Tailscale route.
