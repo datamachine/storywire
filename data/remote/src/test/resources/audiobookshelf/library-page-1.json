@@ -1,0 +1,17 @@
+{
+  "results": [
+    {
+      "id": "synthetic-item-001",
+      "libraryId": "synthetic-library-001",
+      "media": {"metadata": {"title": "Synthetic First", "authors": [{"name": "Author One"}]}}
+    },
+    {
+      "id": "synthetic-item-no-title",
+      "libraryId": "synthetic-library-001",
+      "media": {"metadata": {"authors": [{"name": "Ignored Author"}]}}
+    }
+  ],
+  "total": 21,
+  "limit": 20,
+  "page": 0
+}

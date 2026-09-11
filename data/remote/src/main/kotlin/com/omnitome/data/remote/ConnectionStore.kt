@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 data class ConnectionConfig(
+    val connectionId: String,
     val address: ServerAddress,
     val username: String,
     val userId: String,
@@ -24,6 +25,7 @@ private val Context.remoteConnectionDataStore by preferencesDataStore("remote_co
 class ConnectionStore(private val context: Context) {
     private object Keys {
         val BASE_URL = stringPreferencesKey("base_url")
+        val CONNECTION_ID = stringPreferencesKey("connection_id")
         val USERNAME = stringPreferencesKey("username")
         val USER_ID = stringPreferencesKey("user_id")
         val LIBRARY_ID = stringPreferencesKey("library_id")
@@ -39,9 +41,11 @@ class ConnectionStore(private val context: Context) {
     suspend fun save(config: ConnectionConfig) {
         require(config.username.isNotBlank()) { "Username must not be blank" }
         require(config.userId.isNotBlank()) { "User id must not be blank" }
+        require(config.connectionId.isNotBlank()) { "Connection id must not be blank" }
         config.address.requireCleartextAcknowledgement(config.cleartextAcknowledged)
         context.remoteConnectionDataStore.edit { values ->
             values[Keys.BASE_URL] = config.address.baseUrl
+            values[Keys.CONNECTION_ID] = config.connectionId
             values[Keys.USERNAME] = config.username
             values[Keys.USER_ID] = config.userId
             if (config.libraryId == null) values.remove(Keys.LIBRARY_ID) else values[Keys.LIBRARY_ID] = config.libraryId
@@ -61,10 +65,12 @@ class ConnectionStore(private val context: Context) {
 
     private fun Preferences.toConnectionConfig(): ConnectionConfig? {
         val baseUrl = this[Keys.BASE_URL] ?: return null
+        val connectionId = this[Keys.CONNECTION_ID] ?: return null
         val username = this[Keys.USERNAME] ?: return null
         val userId = this[Keys.USER_ID] ?: return null
         val address = runCatching { ServerAddress.parse(baseUrl) }.getOrNull() ?: return null
         return ConnectionConfig(
+            connectionId = connectionId,
             address = address,
             username = username,
             userId = userId,

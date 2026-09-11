@@ -1,0 +1,20 @@
+{
+  "id": "synthetic-item-002",
+  "libraryId": "synthetic-library-001",
+  "media": {
+    "metadata": {
+      "title": "Synthetic Multipart Book",
+      "description": "Synthetic fixture only",
+      "authors": [{"name": "Example Author"}],
+      "series": [{"name": "Example Series", "sequence": "2"}]
+    },
+    "audioFiles": [
+      {"index": 1, "ino": "synthetic-audio-2", "metadata": {"filename": "02.mp3", "duration": -1}},
+      {"index": 0, "ino": "synthetic-audio-1", "metadata": {"filename": "01.mp3", "duration": 60.25}}
+    ],
+    "chapters": [
+      {"start": 0, "end": 30, "title": "Beginning"},
+      {"start": 30, "title": "Remainder"}
+    ]
+  }
+}
