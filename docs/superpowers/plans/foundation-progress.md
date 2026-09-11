@@ -14,3 +14,6 @@
 - Visual evidence: player light/dark and 360x640 at font scale 1.5 captured under tools/e2e/screenshots/foundation/review. All transport and secondary actions reachable by scrolling.
 - Lint: initial unsafe Media3 opt-in failures resolved with targeted ChapterExtractor annotation. No baseline/suppression. Build, 43 JVM tests and lint subsequently pass; dependency-update/KTX suggestions remain warnings.
 - Harness integration: Luna aligned actual part labels, elapsed parsing, and deterministic cross-boundary skips; seven Python tests pass. Emulator journey in progress.
+- Final APK/device gate: installed the current debug APK on the disposable API 36 emulator and reran the clean journey; all 22/22 checks passed, including part labels, cross-boundary skips, speed, mini-player, and resume.
+- Git tracking: initialized the repository in place on `main`, committed the pre-remote foundation as `359fe07`, and expanded `.gitignore` for Gradle/Python/device-generated artifacts.
+- Next slice: Audiobookshelf-first remote contract and narrow browse/play vertical slice; no remote implementation has been started yet.
