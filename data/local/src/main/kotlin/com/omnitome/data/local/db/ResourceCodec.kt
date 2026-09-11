@@ -2,39 +2,64 @@ package com.omnitome.data.local.db
 
 import android.net.Uri
 import com.omnitome.model.PlaybackResource
-import org.json.JSONObject
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourcePartRef
 
 /** Serializes [PlaybackResource] into the columns stored on [BookPartEntity]. */
 object ResourceCodec {
     const val KIND_LOCAL = "LOCAL"
-    const val KIND_REMOTE = "REMOTE"
+    const val KIND_SOURCE = "SOURCE"
+    const val KIND_REMOTE_LEGACY = "REMOTE"
 
     fun toColumns(resource: PlaybackResource): Columns = when (resource) {
         is PlaybackResource.Local -> Columns(KIND_LOCAL, resource.uri.toString(), null)
-        is PlaybackResource.Remote -> Columns(KIND_REMOTE, resource.uri.toString(), headersToJson(resource.headers))
+        is PlaybackResource.Source -> Columns(KIND_SOURCE, sourceToJson(resource.ref), null)
     }
 
     fun fromColumns(kind: String, uri: String, headersJson: String?): PlaybackResource = when (kind) {
-        KIND_REMOTE -> PlaybackResource.Remote(Uri.parse(uri), headersFromJson(headersJson))
-        else -> PlaybackResource.Local(Uri.parse(uri))
+        KIND_SOURCE -> PlaybackResource.Source(sourceFromJson(uri))
+        KIND_REMOTE_LEGACY -> throw IllegalArgumentException("Legacy authenticated remote resource is unsupported")
+        KIND_LOCAL -> PlaybackResource.Local(Uri.parse(uri))
+        else -> throw IllegalArgumentException("Unknown playback resource kind: $kind")
     }
 
-    private fun headersToJson(headers: Map<String, String>): String {
-        val json = JSONObject()
-        headers.forEach { (k, v) -> json.put(k, v) }
-        return json.toString()
-    }
+    /** Length-prefixing avoids delimiter/escaping bugs and has no framework JSON dependency. */
+    private fun sourceToJson(ref: SourcePartRef): String = listOf(
+        ref.book.account.connectionId,
+        ref.book.account.userId,
+        ref.book.libraryId,
+        ref.book.itemId,
+        ref.audioFileId,
+    ).joinToString(separator = "") { value -> "${value.length}:$value" }
 
-    private fun headersFromJson(json: String?): Map<String, String> {
-        if (json.isNullOrBlank()) return emptyMap()
-        val obj = JSONObject(json)
-        val result = LinkedHashMap<String, String>()
-        val keys = obj.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            result[k] = obj.optString(k)
+    private fun sourceFromJson(json: String): SourcePartRef {
+        val values = buildList {
+            var cursor = 0
+            repeat(5) {
+                val separator = json.indexOf(':', cursor)
+                require(separator > cursor) { "Malformed source resource" }
+                val length = json.substring(cursor, separator).toIntOrNull()
+                    ?: throw IllegalArgumentException("Malformed source resource")
+                val start = separator + 1
+                val end = start + length
+                require(end <= json.length) { "Malformed source resource" }
+                add(json.substring(start, end))
+                cursor = end
+            }
+            require(cursor == json.length) { "Malformed source resource" }
         }
-        return result
+        return SourcePartRef(
+            book = SourceBookRef(
+                account = SourceAccount(
+                    connectionId = values[0],
+                    userId = values[1],
+                ),
+                libraryId = values[2],
+                itemId = values[3],
+            ),
+            audioFileId = values[4],
+        )
     }
 
     data class Columns(val kind: String, val uri: String, val headersJson: String?)

@@ -25,6 +25,15 @@ interface CatalogDao {
         upsertChapters(chapters)
     }
 
+    @Transaction
+    suspend fun replaceAggregate(book: BookEntity, parts: List<BookPartEntity>, chapters: List<ChapterEntity>) {
+        upsertBook(book)
+        deletePartsForBook(book.id)
+        deleteChaptersForBook(book.id)
+        upsertParts(parts)
+        upsertChapters(chapters)
+    }
+
     @Query("SELECT EXISTS(SELECT 1 FROM books WHERE id = :bookId)")
     suspend fun bookExists(bookId: String): Boolean
 
@@ -35,6 +44,18 @@ interface CatalogDao {
 
     @Query("SELECT DISTINCT bookId FROM book_parts WHERE resourceUri IN (:uris)")
     suspend fun booksForResources(uris: List<String>): List<String>
+
+    @Query("SELECT id FROM books WHERE sourceConnectionId = :connectionId")
+    suspend fun booksForSource(connectionId: String): List<String>
+
+    @Query("DELETE FROM books WHERE sourceConnectionId = :connectionId")
+    suspend fun deleteBooksForSource(connectionId: String)
+
+    @Query("DELETE FROM book_parts WHERE bookId = :bookId")
+    suspend fun deletePartsForBook(bookId: String)
+
+    @Query("DELETE FROM chapters WHERE bookId = :bookId")
+    suspend fun deleteChaptersForBook(bookId: String)
     @Transaction
     @Query("SELECT * FROM books ORDER BY addedAtMs DESC")
     fun observeBooksWithRelations(): Flow<List<BookWithRelations>>

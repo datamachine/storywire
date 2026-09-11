@@ -12,6 +12,8 @@ import com.omnitome.model.BookMath
 import com.omnitome.model.BookPart
 import com.omnitome.model.Chapter
 import com.omnitome.model.PlaybackProgress
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
 
 /** Maps between Room entities and the immutable domain model. */
 object CatalogMapper {
@@ -20,6 +22,18 @@ object CatalogMapper {
         val parts = row.parts.sortedBy { it.partIndex }.map { it.toDomain() }
         val chapters = row.chapters.sortedBy { it.startMs }.map { it.toDomain() }
         val progress = row.progress.firstOrNull()?.toDomain()
+        val sourceRef = listOf(
+            row.book.sourceConnectionId,
+            row.book.sourceUserId,
+            row.book.sourceLibraryId,
+            row.book.sourceItemId,
+        ).takeIf { values -> values.all { it != null } }?.let { values ->
+            SourceBookRef(
+                account = SourceAccount(values[0]!!, values[1]!!),
+                libraryId = values[2]!!,
+                itemId = values[3]!!,
+            )
+        }
         return Book(
             id = row.book.id,
             title = row.book.title,
@@ -34,6 +48,7 @@ object CatalogMapper {
             progress = progress,
             addedAtMs = row.book.addedAtMs,
             lastPlayedAtMs = row.book.lastPlayedAtMs,
+            sourceRef = sourceRef,
         )
     }
 
@@ -48,6 +63,10 @@ object CatalogMapper {
         totalDurationMs = totalDurationMs,
         addedAtMs = addedAtMs,
         lastPlayedAtMs = lastPlayedAtMs,
+        sourceConnectionId = sourceRef?.account?.connectionId,
+        sourceUserId = sourceRef?.account?.userId,
+        sourceLibraryId = sourceRef?.libraryId,
+        sourceItemId = sourceRef?.itemId,
     )
 
     fun BookPart.toEntity(bookId: String): BookPartEntity {

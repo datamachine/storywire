@@ -76,9 +76,9 @@ Interfaces: `TokenStore.read(): TokenPair?`, `write(pair: TokenPair)`, `clear()`
 
 Files: create `SourceContracts.kt`, `AudiobookshelfSource.kt`, `AudiobookshelfMapper.kt`; modify `Book.kt`, `PlaybackResource.kt`, `ResourceCodec.kt`, `BookEntity.kt`, `BookPartEntity.kt`, `CatalogMapper.kt`, `CatalogDao.kt`, `OmnitomeDatabase.kt`, and `LocalLibraryRepository.kt` under their existing module roots. Add `AudiobookshelfMapperTest.kt`, `SourceIdentityTest.kt`, and a Room migration Android test; export schema 3 alongside schema 2.
 
-- [ ] Add mapping fixtures for a single M4B with chapters, multipart book, missing cover, invalid duration, inaccessible/empty library, and paginated results. Verify identity does not depend on endpoint spelling or stream URL; two accounts with the same item ID must not collide.
-- [ ] Implement the exact BookSource interfaces above. Preserve track order, stable audio-file identifiers, and checked seconds-to-milliseconds conversion. Return errors for empty/unplayable books rather than inventing durations.
-- [ ] Add nullable source fields with a v2→v3 migration; reference-backed resources use serialized identity without credentials. Add catalog methods to save a selected source book transactionally and delete records for one SourceAccount only.
+- [x] Add mapping fixtures for a single M4B with chapters, multipart book, missing cover, invalid duration, inaccessible/empty library, and paginated results. Verify identity does not depend on endpoint spelling or stream URL; two accounts with the same item ID must not collide.
+- [x] Implement the exact BookSource interfaces above. Preserve track order, stable audio-file identifiers, and checked seconds-to-milliseconds conversion. Return errors for empty/unplayable books rather than inventing durations.
+- [x] Add nullable source fields with a v2→v3 migration; reference-backed resources use serialized identity without credentials. Add catalog methods to save a selected source book transactionally and delete records for one SourceAccount only.
 - [ ] Test migration with the exported v2 schema: local IDs, part coordinates, progress, and permissions remain usable. Test metadata refresh preserves stable-part progress and changed-part fallback rules. Fix older header serialization so authenticated remote data cannot enter new catalog writes.
 - [ ] Run model/data/remote tests plus Android migration tests. Commit `feat: persist remote book identity and metadata`.
 

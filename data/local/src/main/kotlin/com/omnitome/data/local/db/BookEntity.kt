@@ -15,4 +15,8 @@ data class BookEntity(
     val totalDurationMs: Long,
     val addedAtMs: Long,
     val lastPlayedAtMs: Long?,
+    val sourceConnectionId: String? = null,
+    val sourceUserId: String? = null,
+    val sourceLibraryId: String? = null,
+    val sourceItemId: String? = null,
 )

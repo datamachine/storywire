@@ -63,6 +63,22 @@ class LocalLibraryRepository(
         dao.touchLastPlayed(bookId, timestampMs)
     }
 
+    /** Replaces metadata/parts for a source-backed book while retaining local progress. */
+    suspend fun saveSourceBook(book: Book) = withContext(Dispatchers.IO) {
+        require(book.sourceRef != null) { "Only source-backed books can use source persistence" }
+        dao.replaceAggregate(
+            CatalogMapper.run { book.toEntity() },
+            book.parts.map { CatalogMapper.run { it.toEntity(book.id) } },
+            book.chapters.mapIndexed { index, chapter -> CatalogMapper.run { chapter.toEntity(book.id, index) } },
+        )
+    }
+
+    /** Removes only records belonging to one remote account; local imports are untouched. */
+    suspend fun deleteBooksForSource(connectionId: String) = withContext(Dispatchers.IO) {
+        dao.booksForSource(connectionId).forEach(::deleteCover)
+        dao.deleteBooksForSource(connectionId)
+    }
+
     suspend fun deleteBook(bookId: String) {
         deleteCover(bookId)
         dao.deleteBook(bookId)
@@ -74,16 +90,17 @@ class LocalLibraryRepository(
     }
 
     private suspend fun buildAndPersist(files: List<ImportedFile>, containerName: String?): Book {
-        val uris = files.map { it.resource.uri.toString() }.toSet()
+        val uris = files.mapNotNull { (it.resource as? com.omnitome.model.PlaybackResource.Local)?.uri?.toString() }.toSet()
+        require(uris.size == files.size) { "Local import contains a non-local resource" }
         for (existingId in dao.booksForResources(uris.toList())) {
             val existing = book(existingId) ?: continue
-            if (existing.parts.map { (it.resource as? com.omnitome.model.PlaybackResource.Local)?.uri.toString() }.toSet() == uris) return existing
+            if (existing.parts.mapNotNull { (it.resource as? com.omnitome.model.PlaybackResource.Local)?.uri?.toString() }.toSet() == uris) return existing
         }
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
 
         val rawChapters = if (files.size == 1) {
-            chapterExtractor.extract(files[0].resource.uri)
+            chapterExtractor.extract((files[0].resource as com.omnitome.model.PlaybackResource.Local).uri)
         } else {
             emptyList()
         }

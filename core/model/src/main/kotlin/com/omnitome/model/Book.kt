@@ -1,6 +1,7 @@
 package com.omnitome.model
 
 import android.net.Uri
+import com.omnitome.model.source.SourceBookRef
 
 /**
  * A book in the library. Immutable; [parts] are ordered and played as one continuous whole.
@@ -23,6 +24,7 @@ data class Book(
     val progress: PlaybackProgress?,
     val addedAtMs: Long,
     val lastPlayedAtMs: Long?,
+    val sourceRef: SourceBookRef? = null,
 ) {
     val partCount: Int get() = parts.size
 

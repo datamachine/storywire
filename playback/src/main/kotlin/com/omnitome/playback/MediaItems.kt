@@ -9,10 +9,8 @@ import com.omnitome.model.Book
  * [MediaItem]; ExoPlayer transitions between them seamlessly while the app tracks whole-book
  * position on top.
  *
- * A [com.omnitome.model.PlaybackResource.Remote] part is emitted with the same URI handling as a
- * local one — ExoPlayer streams a plain HTTP(S) URI out of the box. Authenticated headers live in
- * `PlaybackResource.Remote.headers` and are injected at the MediaSource.Factory level in Phase 0B
- * (a localized change in [PlaybackService], not a player redesign).
+ * Source-backed parts are resolved by the service-owned remote playback layer before Media3
+ * receives a playable item. They must never be converted into token-bearing MediaItems here.
  */
 object MediaItems {
 
@@ -29,8 +27,14 @@ object MediaItems {
 
         MediaItem.Builder()
             .setMediaId(part.id)
-            .setUri(part.resource.uri)
+            .setUri(part.resource.localUriOrNull())
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun com.omnitome.model.PlaybackResource.localUriOrNull() = when (this) {
+        is com.omnitome.model.PlaybackResource.Local -> uri
+        is com.omnitome.model.PlaybackResource.Source ->
+            throw IllegalStateException("Source playback requires service resolution")
     }
 }
