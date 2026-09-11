@@ -17,3 +17,4 @@
 - Final APK/device gate: installed the current debug APK on the disposable API 36 emulator and reran the clean journey; all 22/22 checks passed, including part labels, cross-boundary skips, speed, mini-player, and resume.
 - Git tracking: initialized the repository in place on `main`, committed the pre-remote foundation as `359fe07`, and expanded `.gitignore` for Gradle/Python/device-generated artifacts.
 - Next slice: Audiobookshelf-first remote contract and narrow browse/play vertical slice; no remote implementation has been started yet.
+- Audiobookshelf planning complete: [design specification](../specs/2026-09-11-audiobookshelf-design.md) and [implementation plan](2026-09-11-audiobookshelf.md). Covers configurable endpoints, native JWT refresh/storage, source identity, authenticated direct playback, local progress, account cleanup and validation. Implementation remains unstarted per the user's planning-only direction.

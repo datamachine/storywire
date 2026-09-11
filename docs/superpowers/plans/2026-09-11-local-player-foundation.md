@@ -12,7 +12,7 @@
 
 - Android only; retain current SDK targets and dependency versions.
 - No Audiobookshelf integration or credentials in this implementation.
-- Preserve existing user files; this directory has no Git repository. Do not initialize Git or claim commits.
+- Preserve existing user files. Git was initialized on 2026-09-11 at the user's request; track subsequent progress with commits. The original implementation ran without Git metadata.
 - Use apply_patch for edits. Keep implementation ownership separate and coordinate builds.
 - Preserve playback, chapter navigation, import, theme selection, and removal confirmation.
 - Warm paper/forest palette, consistent surfaces, readable hierarchy, accessible labeled controls, and layouts that accommodate large text.
@@ -69,6 +69,8 @@ Alternatives considered: cosmetic palette-only changes would leave hierarchy iss
 1. Device reliability gate: execute the above matrix and real-media fixtures; service-authoritative book identity/checkpointing and system resumption if needed by findings.
 2. Remote source contract: stable source IDs, credential resolution outside catalog, expiring URLs, unavailable-media recovery, local-vs-server progress authority.
 3. Narrow Audiobookshelf vertical slice: authenticate, select library, map book, stream, seek, resume. No additional servers until this passes.
+
+Milestones 2–3 now have a [design specification](../specs/2026-09-11-audiobookshelf-design.md) and [implementation plan](2026-09-11-audiobookshelf.md). These documents are complete; remote implementation has not started. The remaining device reliability matrix stays a release gate.
 
 ## Progress
 
