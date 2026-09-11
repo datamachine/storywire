@@ -1,0 +1,66 @@
+package com.omnitome.data.local.db
+
+import androidx.room.Dao
+import androidx.room.Embedded
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+data class BookWithRelations(
+    @Embedded val book: BookEntity,
+    @Relation(parentColumn = "id", entityColumn = "bookId") val parts: List<BookPartEntity>,
+    @Relation(parentColumn = "id", entityColumn = "bookId") val chapters: List<ChapterEntity>,
+    @Relation(parentColumn = "id", entityColumn = "bookId") val progress: List<ProgressEntity>,
+)
+
+@Dao
+interface CatalogDao {
+    @Transaction
+    suspend fun saveAggregate(book: BookEntity, parts: List<BookPartEntity>, chapters: List<ChapterEntity>) {
+        upsertBook(book)
+        upsertParts(parts)
+        upsertChapters(chapters)
+    }
+
+    @Query("SELECT EXISTS(SELECT 1 FROM books WHERE id = :bookId)")
+    suspend fun bookExists(bookId: String): Boolean
+
+    @Transaction
+    suspend fun saveProgressIfPresent(progress: ProgressEntity) {
+        if (bookExists(progress.bookId)) upsertProgress(progress)
+    }
+
+    @Query("SELECT DISTINCT bookId FROM book_parts WHERE resourceUri IN (:uris)")
+    suspend fun booksForResources(uris: List<String>): List<String>
+    @Transaction
+    @Query("SELECT * FROM books ORDER BY addedAtMs DESC")
+    fun observeBooksWithRelations(): Flow<List<BookWithRelations>>
+
+    @Transaction
+    @Query("SELECT * FROM books WHERE id = :bookId")
+    suspend fun bookWithRelations(bookId: String): BookWithRelations?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBook(book: BookEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertParts(parts: List<BookPartEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertChapters(chapters: List<ChapterEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProgress(progress: ProgressEntity)
+
+    @Query("DELETE FROM books WHERE id = :bookId")
+    suspend fun deleteBook(bookId: String)
+
+    @Query("UPDATE books SET lastPlayedAtMs = :timestampMs WHERE id = :bookId")
+    suspend fun touchLastPlayed(bookId: String, timestampMs: Long)
+
+    @Query("DELETE FROM books")
+    suspend fun deleteAllBooks()
+}

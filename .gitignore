@@ -1,0 +1,18 @@
+*.iml
+.gradle/
+**/.gradle/
+/local.properties
+.idea
+.DS_Store
+**/build/
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+output-metadata.json
+
+# Local test/runtime caches and generated evidence.
+__pycache__/
+*.py[cod]
+tools/e2e/screenshots/

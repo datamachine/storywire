@@ -1,0 +1,87 @@
+package com.omnitome.app.ui.navigation
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.details.BookDetailsScreen
+import com.omnitome.app.ui.library.LibraryScreen
+import com.omnitome.app.ui.player.MiniPlayer
+import com.omnitome.app.ui.player.PlayerScreen
+import com.omnitome.app.ui.settings.SettingsScreen
+
+object Routes {
+    const val LIBRARY = "library"
+    const val BOOK_DETAILS = "book/{bookId}"
+    const val PLAYER = "player"
+    const val SETTINGS = "settings"
+
+    fun bookDetails(id: String) = "book/$id"
+}
+
+@Composable
+fun OmnitomeApp(container: AppContainer) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
+    LaunchedEffect(Unit) {
+        container.restoreLastBook()
+    }
+
+    Scaffold(
+        bottomBar = {
+            if (currentRoute != Routes.PLAYER) {
+                MiniPlayer(
+                    container = container,
+                    onOpen = { navController.navigate(Routes.PLAYER) },
+                )
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Routes.LIBRARY,
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+        ) {
+            composable(Routes.LIBRARY) {
+                LibraryScreen(
+                    container = container,
+                    onBookClick = { id -> navController.navigate(Routes.bookDetails(id)) },
+                    onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                )
+            }
+            composable(Routes.BOOK_DETAILS) { entry ->
+                val bookId = entry.arguments?.getString("bookId").orEmpty()
+                BookDetailsScreen(
+                    container = container,
+                    bookId = bookId,
+                    onBack = { navController.popBackStack() },
+                    onPlay = { navController.navigate(Routes.PLAYER) },
+                )
+            }
+            composable(Routes.PLAYER) {
+                PlayerScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+        }
+    }
+}

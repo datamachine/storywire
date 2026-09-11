@@ -1,0 +1,39 @@
+package com.omnitome.data.local.db
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Exercises the DAO transaction body; SQLite locking/rollback still needs device coverage. */
+class ProgressPersistenceTest {
+    @Test fun deletedBookDoesNotReceiveCheckpoint() = runBlocking {
+        val dao = RecordingDao()
+        dao.saveProgressIfPresent(ProgressEntity("deleted", 123L, -1L, false, 1L, 2, 123L))
+        assertNull(dao.saved)
+    }
+
+    @Test fun checkpointRetainsPartCoordinates() = runBlocking {
+        val dao = RecordingDao().apply { exists = true }
+        val checkpoint = ProgressEntity("book", 123L, -1L, false, 1L, 2, 123L)
+        dao.saveProgressIfPresent(checkpoint)
+        assertEquals(checkpoint, dao.saved)
+    }
+
+    private class RecordingDao : CatalogDao {
+        var exists = false
+        var saved: ProgressEntity? = null
+        override suspend fun bookExists(bookId: String) = exists
+        override suspend fun upsertProgress(progress: ProgressEntity) { saved = progress }
+        override fun observeBooksWithRelations(): Flow<List<BookWithRelations>> = flowOf(emptyList())
+        override suspend fun bookWithRelations(bookId: String): BookWithRelations? = null
+        override suspend fun upsertBook(book: BookEntity) = Unit
+        override suspend fun upsertParts(parts: List<BookPartEntity>) = Unit
+        override suspend fun upsertChapters(chapters: List<ChapterEntity>) = Unit
+        override suspend fun deleteBook(bookId: String) { exists = false }
+        override suspend fun touchLastPlayed(bookId: String, timestampMs: Long) = Unit
+        override suspend fun deleteAllBooks() { exists = false }
+        override suspend fun booksForResources(uris: List<String>): List<String> = emptyList()
+    }
+}

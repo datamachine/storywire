@@ -1,0 +1,367 @@
+package com.omnitome.app.ui.player
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.components.CoverImage
+import com.omnitome.app.ui.formatSpeed
+import com.omnitome.app.ui.formatTime
+import com.omnitome.app.ui.formatTimeRemaining
+import com.omnitome.model.Book
+import com.omnitome.model.BookMath
+
+private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
+private val TIMER_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 60)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
+    val state by container.playbackController.state.collectAsStateWithLifecycle()
+    val book by container.playbackController.currentBook.collectAsStateWithLifecycle()
+    val sleepRemaining by container.sleepTimer.remainingMs.collectAsStateWithLifecycle()
+    val skipIntervalMs by container.skipIntervalMs.collectAsStateWithLifecycle()
+
+    var showChapters by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
+    var showTimer by remember { mutableStateOf(false) }
+
+    val b = book
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Now listening", style = MaterialTheme.typography.titleMedium) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (b == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("Nothing is playing", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            PlayerContent(
+                book = b,
+                state = state,
+                sleepRemainingMs = sleepRemaining,
+                skipIntervalMs = skipIntervalMs,
+                onRetry = container.playbackController::retry,
+                onPlayPause = container.playbackController::playPause,
+                onSeek = container.playbackController::seekTo,
+                onSkip = container.playbackController::skip,
+                onSpeed = container.playbackController::setSpeed,
+                onShowChapters = { showChapters = true },
+                onShowSpeed = { showSpeed = true },
+                onShowTimer = { showTimer = true },
+                modifier = Modifier.padding(padding),
+            )
+        }
+    }
+
+    if (showChapters && b != null) {
+        ChaptersDialog(book = b, currentIndex = state.currentChapterIndex, currentPartIndex = state.currentPartIndex,
+            onPart = { index -> container.playbackController.seekToPart(index); showChapters = false }, onSeek = { ms ->
+            container.playbackController.seekTo(ms)
+            showChapters = false
+        }, onDismiss = { showChapters = false })
+    }
+    if (showSpeed) {
+        SpeedDialog(current = state.playbackSpeed, onSelect = { speed ->
+            container.playbackController.setSpeed(speed)
+            showSpeed = false
+        }, onDismiss = { showSpeed = false })
+    }
+    if (showTimer) {
+        TimerDialog(
+            remainingMs = sleepRemaining,
+            onSelect = { minutes ->
+                container.startSleepTimer(minutes * 60_000L)
+                showTimer = false
+            },
+            onCancelTimer = container.sleepTimer::cancel,
+            onDismiss = { showTimer = false },
+        )
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun PlayerContent(
+    book: Book,
+    state: com.omnitome.playback.PlaybackState,
+    sleepRemainingMs: Long,
+    skipIntervalMs: Long,
+    onRetry: () -> Unit,
+    onPlayPause: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSkip: (Long) -> Unit,
+    onSpeed: (Float) -> Unit,
+    onShowChapters: () -> Unit,
+    onShowSpeed: () -> Unit,
+    onShowTimer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val duration = state.wholeBookDurationMs
+    val position = state.wholeBookPositionMs
+    var scrubPosition by remember(book.id) { mutableStateOf<Float?>(null) }
+    val shownPosition = scrubPosition?.toLong() ?: position
+    val chapterLabel = state.currentChapterIndex
+        ?.let { book.chapters.getOrNull(it)?.title }
+        ?: book.parts.getOrNull(state.currentPartIndex)?.title
+        ?: ""
+    val locationLabel = if (usesParts(book)) {
+        "Part ${state.currentPartIndex + 1}" + chapterLabel.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+    } else {
+        "Chapter ${(state.currentChapterIndex ?: 0) + 1}" + chapterLabel.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val artworkSize = minOf(maxWidth - 48.dp, maxHeight * 0.36f, 320.dp).coerceAtLeast(96.dp)
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CoverImage(
+            cover = book.cover,
+            title = book.title,
+            modifier = Modifier.size(artworkSize),
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(book.title, style = MaterialTheme.typography.headlineSmall)
+        book.author?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(locationLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Spacer(Modifier.height(24.dp))
+
+        if (duration > 0L) {
+            Text("Book progress", style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.Start))
+            Slider(
+                value = shownPosition.toFloat().coerceIn(0f, duration.toFloat()),
+                onValueChange = { scrubPosition = it },
+                valueRange = 0f..duration.toFloat(),
+                onValueChangeFinished = { scrubPosition?.let { onSeek(it.toLong()) }; scrubPosition = null },
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatTime(shownPosition), style = MaterialTheme.typography.labelMedium)
+                Text(formatTimeRemaining(shownPosition, duration), style = MaterialTheme.typography.labelMedium)
+            }
+        } else {
+            Text("Part elapsed · ${formatTime(state.currentPartPositionMs)}", style = MaterialTheme.typography.labelMedium)
+        }
+        if (state.isBuffering) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text("Buffering…", style = MaterialTheme.typography.bodySmall)
+        }
+        if (state.hasError) Column {
+            Text(state.errorMessage ?: "Playback could not continue.", color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = onRetry) { Text("Retry playback") }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RoundControl(onClick = { onSkip(-skipIntervalMs) }, size = 64.dp, label = "Skip back ${skipIntervalMs / 1000} seconds") { Text("↶ ${skipIntervalMs / 1000}") }
+            RoundControl(onClick = onPlayPause, size = 84.dp, primary = true) {
+                Icon(
+                    if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (state.isPlaying) "Pause" else "Play",
+                )
+            }
+            RoundControl(onClick = { onSkip(skipIntervalMs) }, size = 64.dp, label = "Skip forward ${skipIntervalMs / 1000} seconds") { Text("${skipIntervalMs / 1000} ↷") }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            FilledTonalButton(onClick = onShowChapters) { Text(if (usesParts(book)) "Parts" else "Chapters") }
+            FilledTonalButton(onClick = onShowSpeed) { Text(formatSpeed(state.playbackSpeed)) }
+            FilledTonalButton(onClick = onShowTimer) {
+                Text(if (sleepRemainingMs > 0L) "Timer ${formatTime(sleepRemainingMs)}" else "Timer")
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun RoundControl(
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp,
+    primary: Boolean = false,
+    label: String? = null,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(size).semantics { label?.let { contentDescription = it } },
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { content() }
+    }
+}
+
+@Composable
+private fun ChaptersDialog(
+    book: Book,
+    currentIndex: Int?,
+    currentPartIndex: Int,
+    onPart: (Int) -> Unit,
+    onSeek: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val useParts = usesParts(book)
+    val entries = if (!useParts) book.chapters
+    else book.parts.mapIndexed { i, part ->
+        com.omnitome.model.Chapter(
+            id = part.id,
+            title = part.title,
+            startMs = book.wholeBookPosition(i, 0L),
+            endMs = book.wholeBookPosition(i, part.durationMs.coerceAtLeast(0L)),
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (!useParts) "Chapters" else "Parts") },
+        text = {
+            LazyColumn(Modifier.height(360.dp)) {
+                itemsIndexed(entries, key = { _, e -> e.id }) { index, entry ->
+                    val selected = index == if (useParts) currentPartIndex else currentIndex
+                    TextButton(
+                        onClick = { if (useParts) onPart(index) else onSeek(entry.startMs) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            entry.title,
+                            style = if (selected) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun SpeedDialog(current: Float, onSelect: (Float) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Playback speed") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SPEED_OPTIONS.forEach { speed ->
+                    val selected = kotlin.math.abs(speed - current) < 0.001f
+                    TextButton(onClick = { onSelect(speed) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            formatSpeed(speed),
+                            style = if (selected) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun TimerDialog(
+    remainingMs: Long,
+    onSelect: (Int) -> Unit,
+    onCancelTimer: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sleep timer") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TIMER_OPTIONS_MINUTES.forEach { minutes ->
+                    TextButton(onClick = { onSelect(minutes) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${minutes} minutes")
+                    }
+                }
+                if (remainingMs > 0L) {
+                    OutlinedButton(onClick = onCancelTimer, modifier = Modifier.fillMaxWidth()) {
+                        Text("Cancel timer")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+private fun usesParts(book: Book): Boolean = book.chapters.isEmpty() ||
+    (book.parts.size > 1 && book.chapters.size == book.parts.size && book.chapters.map { it.title } == book.parts.map { it.title })

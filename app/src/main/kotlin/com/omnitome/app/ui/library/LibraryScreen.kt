@@ -1,0 +1,297 @@
+package com.omnitome.app.ui.library
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.omnitome.app.ui.formatTime
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.components.CoverImage
+import com.omnitome.model.Book
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryScreen(
+    container: AppContainer,
+    onBookClick: (String) -> Unit,
+    onSettingsClick: () -> Unit,
+) {
+    val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory)
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
+    val importError by vm.importError.collectAsStateWithLifecycle()
+    val isImporting by vm.isImporting.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(importError) {
+        importError?.let {
+            snackbarHostState.showSnackbar(it)
+            vm.clearImportError()
+        }
+    }
+
+    val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::importSingleFile)
+    }
+    val openTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(vm::importFolder)
+    }
+
+    Scaffold(
+        topBar = {
+            var menuExpanded by remember { mutableStateOf(false) }
+            TopAppBar(
+                title = { Text("Omnitome") },
+                actions = {
+                    IconButton(onClick = onSettingsClick) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
+                    IconButton(onClick = { menuExpanded = true }, enabled = !isImporting) {
+                        Icon(Icons.Filled.Add, contentDescription = "Add")
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Add Book") },
+                            onClick = {
+                                menuExpanded = false
+                                openDocument.launch(arrayOf("*/*"))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add Book Folder") },
+                            onClick = {
+                                menuExpanded = false
+                                openTree.launch(null)
+                            },
+                        )
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { padding ->
+        val books = uiState.books
+        val continueListening = remember(books) {
+            books.filter { it.progress?.let { progress -> progress.hasStarted && !progress.isComplete } == true }
+                .maxByOrNull { it.lastPlayedAtMs ?: 0L }
+        }
+        val filtered = remember(books, searchQuery) {
+            if (searchQuery.isBlank()) books.filter { it.id != continueListening?.id }
+            else books.filter {
+                it.title.contains(searchQuery, ignoreCase = true) ||
+                    it.author?.contains(searchQuery, ignoreCase = true) == true
+            }
+        }
+
+        when {
+            uiState.isLoading -> {
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            books.isEmpty() -> EmptyLibrary(
+                onAddBook = { openDocument.launch(arrayOf("*/*")) },
+                onAddFolder = { openTree.launch(null) },
+                isImporting = isImporting,
+                modifier = Modifier.padding(padding),
+            )
+            else -> {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 140.dp),
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        if (isImporting) {
+                            Column {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                Text("Adding audiobook…", modifier = Modifier.padding(top = 8.dp))
+                            }
+                        }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = vm::setSearchQuery,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Search library") },
+                            leadingIcon = { Icon(Icons.Filled.Search, null) },
+                            singleLine = true,
+                        )
+                    }
+                    if (continueListening != null && searchQuery.isBlank()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text("Continue listening", style = MaterialTheme.typography.titleMedium)
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            ContinueListeningItem(continueListening,
+                                onClick = { onBookClick(continueListening.id) },
+                                onResume = { vm.playBook(continueListening) })
+                        }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(if (searchQuery.isBlank()) "Your books" else "Search results", style = MaterialTheme.typography.titleMedium)
+                    }
+                    if (filtered.isEmpty() && searchQuery.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text("No books match “$searchQuery”. Try a title or author.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    items(filtered, key = { it.id }) { book ->
+                        BookGridItem(book) { onBookClick(book.id) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueListeningItem(book: Book, onClick: () -> Unit, onResume: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+    Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        CoverImage(
+            cover = book.cover,
+            title = book.title,
+            modifier = Modifier.size(96.dp),
+        )
+        Column(Modifier.weight(1f)) {
+        Text(
+            book.title,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        book.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+        Text("${formatTime(book.progress?.positionMs ?: 0L)} listened", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
+        book.progress?.let { progress ->
+            LinearProgressIndicator(
+                progress = { if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Button(onClick = onResume, modifier = Modifier.padding(top = 12.dp)) { Text("Resume") }
+    }
+    }
+}
+
+@Composable
+private fun BookGridItem(book: Book, onClick: () -> Unit) {
+    Column(modifier = Modifier.clickable(onClick = onClick)) {
+        CoverImage(
+            cover = book.cover,
+            title = book.title,
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+        )
+        Text(
+            book.title,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            book.author ?: "",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        book.progress?.takeIf { it.hasStarted && !it.isComplete }?.let { progress ->
+            LinearProgressIndicator(
+                progress = { if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyLibrary(
+    onAddBook: () -> Unit,
+    onAddFolder: () -> Unit,
+    isImporting: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Your library is empty", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Add an audiobook file or a folder of files to get started.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Box(Modifier.height(24.dp))
+        if (isImporting) {
+            CircularProgressIndicator()
+            Text("Adding audiobook…")
+        } else AddActions(onAddBook = onAddBook, onAddFolder = onAddFolder)
+    }
+}
+
+@Composable
+private fun AddActions(onAddBook: () -> Unit, onAddFolder: () -> Unit) {
+    Column {
+        androidx.compose.material3.Button(onClick = onAddBook, modifier = Modifier.fillMaxWidth()) {
+            Text("Add Book")
+        }
+        androidx.compose.material3.OutlinedButton(onClick = onAddFolder, modifier = Modifier.fillMaxWidth()) {
+            Text("Add Book Folder")
+        }
+    }
+}

@@ -1,0 +1,240 @@
+package com.omnitome.app.ui.details
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.components.CoverImage
+import com.omnitome.app.ui.formatTime
+import com.omnitome.model.Book
+import com.omnitome.model.BookMath
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BookDetailsScreen(
+    container: AppContainer,
+    bookId: String,
+    onBack: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    val vm: BookDetailsViewModel = viewModel(factory = BookDetailsViewModel.factory(bookId))
+    val book by vm.book.collectAsStateWithLifecycle()
+    var menu by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    if (confirm != null) AlertDialog(
+        onDismissRequest = { confirm = null },
+        title = { Text(if (confirm == "remove") "Remove book?" else "Restart book?") },
+        text = { Text(if (confirm == "remove") "Remove this book and its listening progress from your library. Original audio files will remain on your device." else "Your listening position will return to the beginning.") },
+        confirmButton = { TextButton(onClick = {
+            if (confirm == "remove") {
+                vm.delete(onDeleted = onBack)
+            } else {
+                vm.playFromStart()
+                onPlay()
+            }
+            confirm = null
+        }) { Text(if (confirm == "remove") "Remove" else "Restart") } },
+        dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+    )
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Book options")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (book?.progress?.hasStarted == true) DropdownMenuItem(text = { Text("Restart book") }, onClick = { menu = false; confirm = "restart" })
+                        DropdownMenuItem(text = { Text("Remove book") }, onClick = { menu = false; confirm = "remove" })
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        val b = book
+        if (b == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else {
+            BookDetailsContent(
+                book = b,
+                onResume = { vm.resume(); onPlay() },
+                onPlayFromStart = { vm.playFromStart(); onPlay() },
+                onPlayAt = { pos -> vm.playAt(pos); onPlay() },
+                onPlayPart = { index -> vm.playPart(index); onPlay() },
+                modifier = Modifier.padding(padding),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookDetailsContent(
+    book: Book,
+    onResume: () -> Unit,
+    onPlayFromStart: () -> Unit,
+    onPlayAt: (Long) -> Unit,
+    onPlayPart: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val progress = book.progress
+    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                CoverImage(
+                    cover = book.cover,
+                    title = book.title,
+                    modifier = Modifier.size(180.dp).align(Alignment.CenterHorizontally),
+                )
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(book.title, style = MaterialTheme.typography.headlineMedium)
+                    book.author?.let { author ->
+                        Text(author, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    book.seriesName?.let { series ->
+                        val position = book.seriesPosition?.let { p -> " #${p}" } ?: ""
+                        Text("$series$position", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val durationText = if (book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) "Unknown length" else formatTime(book.totalDurationMs)
+                    Text(durationText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(16.dp))
+            if (progress != null && progress.hasStarted && !progress.isComplete) {
+                LinearProgressIndicator(
+                    progress = { if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (progress.durationMs > 0L) {
+                        "${formatTime(progress.positionMs)} of ${formatTime(progress.durationMs)}"
+                    } else {
+                        "${formatTime(progress.positionMs)} listened"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = onResume, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (progress?.let { it.hasStarted && !it.isComplete } == true) "Resume" else "Play")
+                }
+            }
+        }
+
+        book.description?.takeIf { it.isNotBlank() }?.let { description ->
+            item {
+                Spacer(Modifier.height(20.dp))
+                Text("About", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(description, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+
+        val useParts = book.chapters.isEmpty() || (book.parts.size > 1 && book.chapters.size == book.parts.size && book.chapters.map { it.title } == book.parts.map { it.title })
+        val entries = if (!useParts) book.chapters
+        else book.parts.mapIndexed { i, part ->
+            com.omnitome.model.Chapter(
+                id = part.id,
+                title = part.title,
+                startMs = book.wholeBookPosition(i, 0L),
+                endMs = book.wholeBookPosition(i, part.durationMs.coerceAtLeast(0L)),
+            )
+        }
+        if (entries.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    if (!useParts) "Chapters" else "Parts",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            itemsIndexed(entries, key = { _, e -> e.id }) { index, entry ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { if (useParts) onPlayPart(index) else onPlayAt(entry.startMs) }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "${index + 1}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(32.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val duration = if (partDurationKnown(book, index, useParts)) {
+                            (entry.endMs - entry.startMs).coerceAtLeast(0L)
+                        } else 0L
+                        if (duration > 0) {
+                            Text(
+                                formatTime(duration),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+private fun partDurationKnown(book: Book, index: Int, useParts: Boolean): Boolean =
+    !useParts || book.parts.getOrNull(index)?.durationMs?.let { it > 0L } == true

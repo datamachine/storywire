@@ -1,0 +1,191 @@
+package com.omnitome.app.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.formatSpeed
+import com.omnitome.data.local.ThemeMode
+
+private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
+private val SKIP_OPTIONS_MS = listOf(10_000L, 15_000L, 30_000L, 60_000L)
+private val THEME_OPTIONS = listOf(
+    ThemeMode.SYSTEM to "System",
+    ThemeMode.LIGHT to "Light",
+    ThemeMode.DARK to "Dark",
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
+    val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory)
+    val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
+    val skipMs by vm.skipIntervalMs.collectAsStateWithLifecycle()
+    val theme by vm.theme.collectAsStateWithLifecycle()
+
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
+            SectionHeader("Playback")
+            DropdownSetting(
+                label = "Default speed",
+                value = formatSpeed(speed),
+            ) { close ->
+                SPEED_OPTIONS.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(formatSpeed(option)) },
+                        onClick = { vm.setDefaultSpeed(option); close() },
+                    )
+                }
+            }
+            DropdownSetting(
+                label = "Skip interval",
+                value = "${skipMs / 1000} seconds",
+            ) { close ->
+                SKIP_OPTIONS_MS.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text("${option / 1000} seconds") },
+                        onClick = { vm.setSkipIntervalMs(option); close() },
+                    )
+                }
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            SectionHeader("Appearance")
+            DropdownSetting(label = "Theme", value = THEME_OPTIONS.first { it.first == theme }.second) { close ->
+                THEME_OPTIONS.forEach { (mode, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = { vm.setTheme(mode); close() },
+                    )
+                }
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            Column(
+                Modifier.fillMaxWidth().clickable { showClearConfirm = true }.padding(vertical = 12.dp),
+            ) {
+                Text("Clear library", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+                Text(
+                    "Removes all imported books and their progress",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            SectionHeader("About")
+            Text(
+                "Omnitome 0.1.0 — Phase 0A local playback prototype",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Clear library?") },
+            text = { Text("All imported books and their progress will be removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.clearLibrary()
+                    showClearConfirm = false
+                }) { Text("Clear", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun DropdownSetting(
+    label: String,
+    value: String,
+    menuContent: @Composable androidx.compose.foundation.layout.ColumnScope.(close: () -> Unit) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { expanded = true }.padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(
+            Icons.Filled.ArrowDropDown,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            menuContent { expanded = false }
+        }
+    }
+    Spacer(Modifier.height(0.dp))
+}

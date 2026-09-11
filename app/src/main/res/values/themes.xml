@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Omnitome" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

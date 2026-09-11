@@ -1,0 +1,137 @@
+package com.omnitome.data.local
+
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
+import com.omnitome.data.local.db.CatalogDao
+import com.omnitome.data.local.mapping.BookFactory
+import com.omnitome.data.local.mapping.ImportedFile
+import com.omnitome.data.local.metadata.ChapterExtractor
+import com.omnitome.data.local.saf.SafBookImporter
+import com.omnitome.model.Book
+import com.omnitome.model.PlaybackProgress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+/**
+ * Facade over the local catalog: persistence, SAF import, and metadata extraction. Returns
+ * immutable domain [Book]s; callers never see entities or document-provider types.
+ */
+class LocalLibraryRepository(
+    private val context: Context,
+    private val dao: CatalogDao,
+    private val importer: SafBookImporter,
+    private val chapterExtractor: ChapterExtractor,
+) {
+    private val importMutex = Mutex()
+    fun observeBooks(): Flow<List<Book>> =
+        dao.observeBooksWithRelations().map { rows -> rows.map(CatalogMapper::toDomain) }
+
+    suspend fun book(bookId: String): Book? =
+        dao.bookWithRelations(bookId)?.let(CatalogMapper::toDomain)
+
+    suspend fun importSingleFile(uri: Uri): Result<Book> = withContext(Dispatchers.IO) {
+        importResult {
+            importer.takePersistablePermission(uri)
+            val imported = importer.importSingleFile(uri)
+            if (imported.files.isEmpty()) error("No readable file")
+            buildAndPersist(imported.files, imported.containerName)
+        }
+    }
+
+    suspend fun importFolder(treeUri: Uri): Result<Book> = withContext(Dispatchers.IO) {
+        importResult {
+            importer.takePersistablePermission(treeUri)
+            val imported = importer.importFolder(treeUri)
+            if (imported.files.isEmpty()) error("No supported audio files in this folder")
+            buildAndPersist(imported.files, imported.containerName)
+        }
+    }
+
+    suspend fun updateProgress(progress: PlaybackProgress) {
+        dao.saveProgressIfPresent(CatalogMapper.run { progress.toEntity() })
+    }
+
+    suspend fun touchLastPlayed(bookId: String, timestampMs: Long) {
+        dao.touchLastPlayed(bookId, timestampMs)
+    }
+
+    suspend fun deleteBook(bookId: String) {
+        deleteCover(bookId)
+        dao.deleteBook(bookId)
+    }
+
+    suspend fun clearLibrary() {
+        deleteAllCovers()
+        dao.deleteAllBooks()
+    }
+
+    private suspend fun buildAndPersist(files: List<ImportedFile>, containerName: String?): Book {
+        val uris = files.map { it.resource.uri.toString() }.toSet()
+        for (existingId in dao.booksForResources(uris.toList())) {
+            val existing = book(existingId) ?: continue
+            if (existing.parts.map { (it.resource as? com.omnitome.model.PlaybackResource.Local)?.uri.toString() }.toSet() == uris) return existing
+        }
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+
+        val rawChapters = if (files.size == 1) {
+            chapterExtractor.extract(files[0].resource.uri)
+        } else {
+            emptyList()
+        }
+
+        val cover = files.firstNotNullOfOrNull { it.metadata.artworkBytes }?.let { writeCover(id, it) }
+
+        val book = BookFactory.create(
+            id = id,
+            files = files,
+            containerName = containerName,
+            cover = cover,
+            rawChapters = rawChapters,
+            progress = null,
+            addedAtMs = now,
+            lastPlayedAtMs = null,
+        )
+        persist(book)
+        return book
+    }
+
+    private suspend fun persist(book: Book) {
+        dao.saveAggregate(CatalogMapper.run { book.toEntity() },
+            book.parts.map { CatalogMapper.run { it.toEntity(book.id) } },
+            book.chapters.mapIndexed { index, chapter ->
+            CatalogMapper.run { chapter.toEntity(book.id, index) }
+        })
+    }
+
+    private suspend fun <T> importResult(block: suspend () -> T): Result<T> = try {
+        Result.success(importMutex.withLock { block() })
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
+    private fun writeCover(bookId: String, bytes: ByteArray): Uri? = runCatching {
+        val dir = File(context.filesDir, "covers").apply { mkdirs() }
+        val file = File(dir, "$bookId.img")
+        file.writeBytes(bytes)
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }.getOrNull()
+
+    private fun deleteCover(bookId: String) {
+        runCatching { File(context.filesDir, "covers/$bookId.img").delete() }
+    }
+
+    private fun deleteAllCovers() {
+        runCatching { File(context.filesDir, "covers").deleteRecursively() }
+    }
+}

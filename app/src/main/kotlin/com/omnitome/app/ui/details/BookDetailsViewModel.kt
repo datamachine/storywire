@@ -1,0 +1,55 @@
+package com.omnitome.app.ui.details
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.omnitome.app.OmnitomeApplication
+import com.omnitome.app.di.AppContainer
+import com.omnitome.model.Book
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class BookDetailsViewModel(
+    private val container: AppContainer,
+    private val bookId: String,
+) : ViewModel() {
+
+    val book: StateFlow<Book?> = container.libraryRepository.observeBooks()
+        .map { list -> list.firstOrNull { it.id == bookId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Resumes from saved progress (or the start if none). */
+    fun resume() { viewModelScope.launch { book.value?.let { container.playBook(it) } } }
+
+    fun playPart(index: Int) { viewModelScope.launch { book.value?.let { container.playBook(it, partIndex = index) } } }
+
+    fun playFromStart() = playAt(0L)
+
+    fun playAt(positionMs: Long) {
+        viewModelScope.launch {
+            val b = book.value ?: return@launch
+            container.playBook(b, positionMs)
+        }
+    }
+
+    fun delete(onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            container.deleteBook(bookId)
+            onDeleted()
+        }
+    }
+
+    companion object {
+        fun factory(bookId: String) = viewModelFactory {
+            initializer {
+                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as OmnitomeApplication
+                BookDetailsViewModel(app.container, bookId)
+            }
+        }
+    }
+}

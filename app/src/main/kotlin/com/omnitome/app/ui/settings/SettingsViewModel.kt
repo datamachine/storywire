@@ -1,0 +1,45 @@
+package com.omnitome.app.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.omnitome.app.di.AppContainer
+import com.omnitome.app.di.appViewModelFactory
+import com.omnitome.data.local.ThemeMode
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class SettingsViewModel(private val container: AppContainer) : ViewModel() {
+
+    private val prefs = container.preferencesStore
+
+    val defaultSpeed: StateFlow<Float> = prefs.defaultSpeed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1.0f)
+
+    val skipIntervalMs: StateFlow<Long> = prefs.skipIntervalMs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 30_000L)
+
+    val theme: StateFlow<ThemeMode> = prefs.theme
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)
+
+    fun setDefaultSpeed(speed: Float) {
+        viewModelScope.launch { prefs.setDefaultSpeed(speed) }
+    }
+
+    fun setSkipIntervalMs(ms: Long) {
+        viewModelScope.launch { prefs.setSkipIntervalMs(ms) }
+    }
+
+    fun setTheme(mode: ThemeMode) {
+        viewModelScope.launch { prefs.setTheme(mode) }
+    }
+
+    fun clearLibrary() {
+        viewModelScope.launch { container.clearLibrary() }
+    }
+
+    companion object {
+        val factory = appViewModelFactory { SettingsViewModel(it) }
+    }
+}
