@@ -113,6 +113,46 @@ class RecordingCoordinatorTest {
     }
 
     @Test
+    fun cadenceEnqueuesCheckpointWithoutManualSubmission() = runTest {
+        val fixture = fixture()
+        fixture.coordinator.load(fixture.book)
+        fixture.coordinator.observe(playing(fixture.position(1_000L)))
+
+        fixture.coordinator.observe(playing(fixture.position(2_000L)))
+        fixture.clock.elapsed = 10_000L
+        advanceTimeBy(10_000L)
+        runCurrent()
+
+        assertEquals(listOf(EventKind.START, EventKind.CHECKPOINT), fixture.repository.events.map { it.kind })
+        assertEquals(2_000L, fixture.repository.events.last().actual?.wholeBookMs)
+    }
+
+    @Test
+    fun lateCompletionAfterStopCannotFinalizePendingSeek() = runTest {
+        val fixture = fixture()
+        fixture.coordinator.load(fixture.book)
+        fixture.coordinator.observe(playing(fixture.position(1_000L)))
+        val pending = fixture.coordinator.prepareSeek(fixture.position(1_000L), fixture.position(5_000L), "skip")
+        fixture.coordinator.observe(observation(fixture.position(1_000L), false, false, stopped = true))
+
+        fixture.coordinator.completeSeek(pending.id, fixture.position(5_000L), fixture.progress(5_000L))
+
+        assertEquals(OperationStatus.PENDING, fixture.repository.events.single { it.id == pending.id }.status)
+        assertTrue(fixture.repository.finishProgress.isEmpty())
+    }
+
+    @Test
+    fun completionRejectsProgressForDifferentDestination() = runTest {
+        val fixture = fixture()
+        fixture.coordinator.load(fixture.book)
+        val pending = fixture.coordinator.prepareSeek(fixture.position(1_000L), fixture.position(5_000L), "skip")
+
+        fixture.coordinator.completeSeek(pending.id, fixture.position(5_000L), fixture.progress(4_000L))
+
+        assertEquals(OperationStatus.PENDING, fixture.repository.events.single { it.id == pending.id }.status)
+    }
+
+    @Test
     fun sequenceOrdersEventsWhenWallClockMovesBackward() = runTest {
         val fixture = fixture()
         fixture.coordinator.load(fixture.book)
@@ -192,6 +232,7 @@ class RecordingCoordinatorTest {
             fixture.position(20_000L),
             "scrub",
         )
+        fixture.coordinator.observe(playing(fixture.position(19_000L)))
         fixture.coordinator.completeSeek("another-command", fixture.position(19_000L), fixture.progress(19_000L))
         assertEquals(OperationStatus.PENDING, fixture.repository.events.single { it.id == pending.id }.status)
 
@@ -209,6 +250,7 @@ class RecordingCoordinatorTest {
         val fixture = fixture()
         fixture.coordinator.load(fixture.book)
         val pending = fixture.coordinator.prepareSeek(fixture.position(0L), fixture.position(2_000L), "skip")
+        fixture.coordinator.observe(playing(fixture.position(2_000L)))
         fixture.repository.failFinishWrites = Int.MAX_VALUE
 
         val completion = asyncResult {
@@ -318,6 +360,7 @@ class RecordingCoordinatorTest {
             recovery = true,
         )
         val progress = fixture.progress(2_000L).copy(isComplete = false)
+        fixture.coordinator.observe(paused(fixture.position(2_000L)))
 
         fixture.coordinator.completeSeek(pending.id, fixture.position(2_000L), progress)
 

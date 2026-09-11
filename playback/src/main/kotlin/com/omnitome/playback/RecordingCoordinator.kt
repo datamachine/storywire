@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 /**
  * Serializes observed transport changes and two-phase navigation writes.
@@ -42,8 +43,15 @@ class RecordingCoordinator(
     private var transport = Transport.UNKNOWN
     private var lastObservation: PlaybackObservation? = null
     private val pendingSeeks = linkedMapOf<String, PendingSeek>()
+    private var operationEpoch = 0L
 
     init {
+        scope.launch {
+            while (isActive) {
+                delay(CHECKPOINT_INTERVAL_MS)
+                commands.send(Command.CadenceTick)
+            }
+        }
         scope.launch {
             retryUnit { repository.interruptOpenSessions(clock.nowMs()) }
             for (command in commands) {
@@ -60,6 +68,12 @@ class RecordingCoordinator(
                         is Command.Checkpoint -> {
                             handleCheckpoint(command.position)
                             command.result.complete(Unit)
+                        }
+                        Command.CadenceTick -> {
+                            val observation = lastObservation
+                            if (observation != null && transport == Transport.PLAYING) {
+                                handleCheckpoint(observation.position)
+                            }
                         }
                         is Command.PrepareSeek -> command.result.complete(handlePrepareSeek(command))
                         is Command.CompleteSeek -> {
@@ -155,7 +169,7 @@ class RecordingCoordinator(
     private suspend fun observePlaying(observation: PlaybackObservation) {
         val session = activeSession
         if (session == null || session.session.navigationOnly) {
-            if (session != null) endActiveSession(interrupted = false)
+            if (session != null) endActiveSession(interrupted = false, invalidatePending = false)
             val started = beginSession(navigationOnly = false) ?: run {
                 transport = Transport.PLAYING
                 return
@@ -221,6 +235,9 @@ class RecordingCoordinator(
     private suspend fun handlePrepareSeek(command: Command.PrepareSeek): HistoryEvent {
         requireLoadedPosition(command.origin)
         requireLoadedPosition(command.requested)
+        // A newer navigation supersedes callbacks for every older operation.
+        pendingSeeks.clear()
+        val epoch = operationEpoch
         var session = activeSession
         if (session == null) {
             session = beginSession(navigationOnly = true)
@@ -258,13 +275,15 @@ class RecordingCoordinator(
         if (command.recovery && !durable) {
             throw IOException("Unable to preserve recovery origin")
         }
-        pendingSeeks[event.id] = PendingSeek(event, session?.generation, durable)
+        pendingSeeks[event.id] = PendingSeek(event, session?.generation, epoch, durable)
         return event
     }
 
     private suspend fun handleCompleteSeek(command: Command.CompleteSeek) {
         val pending = pendingSeeks[command.id] ?: return
+        if (pending.epoch != operationEpoch) return
         requireLoadedPosition(command.actual)
+        if (lastObservation?.position != command.actual || !progressMatches(command.actual, command.progress)) return
         val generation = pending.generation ?: return
 
         if (!pending.durable && !append(pending.event, generation, null)) return
@@ -281,6 +300,7 @@ class RecordingCoordinator(
 
     private suspend fun handleFailSeek(command: Command.FailSeek) {
         val pending = pendingSeeks[command.id] ?: return
+        if (pending.epoch != operationEpoch) return
         val generation = pending.generation ?: return
         if (!pending.durable && !append(pending.event, generation, null)) return
         pending.durable = true
@@ -294,7 +314,8 @@ class RecordingCoordinator(
 
     private suspend fun handleClearHistory(recordBookId: String) {
         val newGeneration = retryValue { repository.clearHistory(recordBookId) }
-        pendingSeeks.entries.removeAll { it.value.event.origin.recordBookId == recordBookId }
+        pendingSeeks.clear()
+        operationEpoch++
         val current = loaded
         if (current?.record?.id != recordBookId) return
 
@@ -380,10 +401,24 @@ class RecordingCoordinator(
         progress: PlaybackProgress?,
     ): Boolean = retryBoolean { repository.finish(event, generation, progress) }
 
-    private suspend fun endActiveSession(interrupted: Boolean) {
+    private suspend fun endActiveSession(interrupted: Boolean, invalidatePending: Boolean = true) {
         val session = activeSession ?: return
         retryUnit { repository.endSession(session.session.id, clock.nowMs(), interrupted) }
+        if (invalidatePending) {
+            pendingSeeks.entries.removeAll { it.value.epoch == operationEpoch }
+            operationEpoch++
+        }
         activeSession = null
+    }
+
+    private fun progressMatches(actual: SavedPosition, progress: PlaybackProgress): Boolean {
+        val book = loaded?.book ?: return false
+        if (progress.bookId != book.id) return false
+        if (actual.wholeBookMs != null && progress.positionMs != actual.wholeBookMs) return false
+        val partIndex = book.parts.indexOfFirst { it.id == actual.partId }
+        if (progress.partIndex != null && progress.partIndex != partIndex) return false
+        if (progress.partPositionMs != null && progress.partPositionMs != actual.offsetMs) return false
+        return true
     }
 
     private fun requireLoadedPosition(position: SavedPosition) {
@@ -474,6 +509,7 @@ class RecordingCoordinator(
     private data class PendingSeek(
         val event: HistoryEvent,
         val generation: Long?,
+        val epoch: Long,
         var durable: Boolean,
     )
 
@@ -517,6 +553,8 @@ class RecordingCoordinator(
             override val result: CompletableDeferred<Unit> = CompletableDeferred(),
         ) : WithResult<Unit>
 
+        data object CadenceTick : Command
+
         fun fail(error: Throwable) {
             when (this) {
                 is Load -> result.completeExceptionally(error)
@@ -526,6 +564,7 @@ class RecordingCoordinator(
                 is CompleteSeek -> result.completeExceptionally(error)
                 is FailSeek -> result.completeExceptionally(error)
                 is ClearHistory -> result.completeExceptionally(error)
+                CadenceTick -> Unit
             }
         }
     }

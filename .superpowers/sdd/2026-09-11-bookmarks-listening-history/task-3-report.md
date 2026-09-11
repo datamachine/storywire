@@ -23,3 +23,10 @@ Implemented the ordered playback recording state machine.
 ## Notes
 
 Media3 dispatch remains outside this coordinator and is intentionally deferred to Task 4. The test helper uses `backgroundScope.async` to remain compatible with the current Kotlin coroutine API.
+
+## Reviewer follow-up
+
+- Added coordinator-owned ten-second cadence ticks that enqueue work without blocking the actor.
+- Added operation epochs to reject callbacks after terminal/superseding boundaries, while preserving the callback for a paused navigation-only seek.
+- Completion now requires an observed destination and matching book/part/offset/whole-book progress coordinates.
+- Added virtual-time cadence, late-completion, and progress-mismatch tests.
