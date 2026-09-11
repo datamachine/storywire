@@ -1,0 +1,147 @@
+package com.omnitome.data.local.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface RecordsDao {
+    @Query("SELECT * FROM record_books WHERE id = :id")
+    suspend fun recordBook(id: String): RecordBookEntity?
+
+    @Query("SELECT * FROM record_books WHERE catalogBookId = :catalogBookId")
+    suspend fun recordBookByCatalogId(catalogBookId: String): RecordBookEntity?
+
+    @Query("SELECT * FROM record_books WHERE catalogBookId IS NULL ORDER BY title COLLATE NOCASE, id")
+    suspend fun retainedRecordBooks(): List<RecordBookEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertRecordBook(book: RecordBookEntity): Long
+
+    @Query(
+        """
+        UPDATE record_books
+        SET title = :title, author = :author, currentLayoutRevision = :layoutRevision
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateAttachedBook(id: String, title: String, author: String?, layoutRevision: String)
+
+    @Query("UPDATE record_books SET catalogBookId = NULL WHERE catalogBookId IN (:catalogBookIds)")
+    suspend fun detach(catalogBookIds: Set<String>)
+
+    @Query("DELETE FROM record_books WHERE id = :recordBookId")
+    suspend fun deleteRecordBook(recordBookId: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLayout(layout: RecordLayoutEntity): Long
+
+    @Query("SELECT * FROM record_layouts WHERE recordBookId = :recordBookId AND revision = :revision")
+    suspend fun layout(recordBookId: String, revision: String): RecordLayoutEntity?
+
+    @Query("SELECT * FROM record_layouts WHERE recordBookId = :recordBookId ORDER BY revision")
+    suspend fun layouts(recordBookId: String): List<RecordLayoutEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putBookmark(bookmark: BookmarkEntity)
+
+    @Query("SELECT * FROM bookmarks WHERE id = :id")
+    suspend fun bookmark(id: String): BookmarkEntity?
+
+    @Query("DELETE FROM bookmarks WHERE id = :id")
+    suspend fun deleteBookmark(id: String)
+
+    @Query(
+        """
+        SELECT * FROM bookmarks
+        WHERE recordBookId = :recordBookId
+        ORDER BY createdAtMs DESC, id
+        """,
+    )
+    fun bookmarks(recordBookId: String): Flow<List<BookmarkEntity>>
+
+    @Query(
+        """
+        SELECT * FROM history_sessions
+        WHERE recordBookId = :recordBookId
+          AND (:before IS NULL OR sessionOrdinal < :before)
+        ORDER BY sessionOrdinal DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun sessions(recordBookId: String, before: Long?, limit: Int): List<HistorySessionEntity>
+
+    @Query("SELECT * FROM history_sessions WHERE id = :id")
+    suspend fun session(id: String): HistorySessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSession(session: HistorySessionEntity): Long
+
+    @Query("UPDATE record_books SET nextSessionOrdinal = :next WHERE id = :recordBookId")
+    suspend fun setNextSessionOrdinal(recordBookId: String, next: Long)
+
+    @Query(
+        """
+        UPDATE history_sessions
+        SET endedAtMs = :atMs, interrupted = :interrupted
+        WHERE id = :sessionId AND endedAtMs IS NULL
+        """,
+    )
+    suspend fun endSession(sessionId: String, atMs: Long, interrupted: Boolean)
+
+    @Query(
+        """
+        UPDATE history_events
+        SET status = 'INTERRUPTED'
+        WHERE status = 'PENDING'
+          AND sessionId IN (SELECT id FROM history_sessions WHERE endedAtMs IS NULL)
+        """,
+    )
+    suspend fun interruptPendingEvents()
+
+    @Query(
+        """
+        UPDATE history_sessions
+        SET endedAtMs = :atMs, interrupted = 1
+        WHERE endedAtMs IS NULL
+        """,
+    )
+    suspend fun interruptOpenSessions(atMs: Long)
+
+    @Query(
+        """
+        SELECT record_books.historyGeneration FROM record_books
+        INNER JOIN history_sessions ON history_sessions.recordBookId = record_books.id
+        WHERE history_sessions.id = :sessionId
+        """,
+    )
+    suspend fun historyGenerationForSession(sessionId: String): Long?
+
+    @Query("UPDATE record_books SET historyGeneration = historyGeneration + 1 WHERE id = :recordBookId")
+    suspend fun incrementHistoryGeneration(recordBookId: String): Int
+
+    @Query("DELETE FROM history_sessions WHERE recordBookId = :recordBookId")
+    suspend fun deleteSessions(recordBookId: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertEvent(event: HistoryEventEntity): Long
+
+    @Update
+    suspend fun updateEvent(event: HistoryEventEntity): Int
+
+    @Query("SELECT * FROM history_events WHERE id = :id")
+    suspend fun event(id: String): HistoryEventEntity?
+
+    @Query(
+        """
+        SELECT * FROM history_events
+        WHERE sessionId = :sessionId AND sequence > :afterSequence
+        ORDER BY sequence
+        LIMIT :limit
+        """,
+    )
+    suspend fun events(sessionId: String, afterSequence: Long, limit: Int): List<HistoryEventEntity>
+}

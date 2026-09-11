@@ -11,12 +11,18 @@ import androidx.room.RoomDatabase
         BookPartEntity::class,
         ChapterEntity::class,
         ProgressEntity::class,
+        RecordBookEntity::class,
+        RecordLayoutEntity::class,
+        BookmarkEntity::class,
+        HistorySessionEntity::class,
+        HistoryEventEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class OmnitomeDatabase : RoomDatabase() {
     abstract fun catalogDao(): CatalogDao
+    abstract fun recordsDao(): RecordsDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -33,8 +39,144 @@ abstract class OmnitomeDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE books ADD COLUMN sourceItemId TEXT")
             }
         }
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS record_books (
+                        id TEXT NOT NULL,
+                        catalogBookId TEXT,
+                        title TEXT NOT NULL,
+                        author TEXT,
+                        currentLayoutRevision TEXT NOT NULL,
+                        historyGeneration INTEGER NOT NULL,
+                        nextSessionOrdinal INTEGER NOT NULL,
+                        legacyPartId TEXT,
+                        legacyOffsetMs INTEGER,
+                        legacyWholeBookMs INTEGER,
+                        legacyLayoutRevision TEXT,
+                        legacyUpdatedAtMs INTEGER,
+                        PRIMARY KEY(id)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_record_books_catalogBookId " +
+                        "ON record_books(catalogBookId)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS record_layouts (
+                        recordBookId TEXT NOT NULL,
+                        revision TEXT NOT NULL,
+                        partsEncoded TEXT NOT NULL,
+                        PRIMARY KEY(recordBookId, revision),
+                        FOREIGN KEY(recordBookId) REFERENCES record_books(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_record_layouts_recordBookId " +
+                        "ON record_layouts(recordBookId)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS bookmarks (
+                        id TEXT NOT NULL,
+                        recordBookId TEXT NOT NULL,
+                        partId TEXT NOT NULL,
+                        offsetMs INTEGER NOT NULL,
+                        wholeBookMs INTEGER,
+                        layoutRevision TEXT NOT NULL,
+                        title TEXT,
+                        note TEXT,
+                        createdAtMs INTEGER NOT NULL,
+                        updatedAtMs INTEGER NOT NULL,
+                        PRIMARY KEY(id),
+                        FOREIGN KEY(recordBookId) REFERENCES record_books(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_bookmarks_recordBookId_createdAtMs " +
+                        "ON bookmarks(recordBookId, createdAtMs)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS history_sessions (
+                        id TEXT NOT NULL,
+                        recordBookId TEXT NOT NULL,
+                        startedAtMs INTEGER NOT NULL,
+                        endedAtMs INTEGER,
+                        interrupted INTEGER NOT NULL,
+                        navigationOnly INTEGER NOT NULL,
+                        sessionOrdinal INTEGER NOT NULL,
+                        PRIMARY KEY(id),
+                        FOREIGN KEY(recordBookId) REFERENCES record_books(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_history_sessions_recordBookId " +
+                        "ON history_sessions(recordBookId)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                        "index_history_sessions_recordBookId_sessionOrdinal " +
+                        "ON history_sessions(recordBookId, sessionOrdinal)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS history_events (
+                        id TEXT NOT NULL,
+                        sessionId TEXT NOT NULL,
+                        sequence INTEGER NOT NULL,
+                        atMs INTEGER NOT NULL,
+                        kind TEXT NOT NULL,
+                        originRecordBookId TEXT NOT NULL,
+                        originPartId TEXT NOT NULL,
+                        originOffsetMs INTEGER NOT NULL,
+                        originWholeBookMs INTEGER,
+                        originLayoutRevision TEXT NOT NULL,
+                        requestedRecordBookId TEXT,
+                        requestedPartId TEXT,
+                        requestedOffsetMs INTEGER,
+                        requestedWholeBookMs INTEGER,
+                        requestedLayoutRevision TEXT,
+                        actualRecordBookId TEXT,
+                        actualPartId TEXT,
+                        actualOffsetMs INTEGER,
+                        actualWholeBookMs INTEGER,
+                        actualLayoutRevision TEXT,
+                        status TEXT NOT NULL,
+                        reason TEXT,
+                        relatedEventId TEXT,
+                        PRIMARY KEY(id),
+                        FOREIGN KEY(sessionId) REFERENCES history_sessions(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_history_events_sessionId " +
+                        "ON history_events(sessionId)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_history_events_sessionId_sequence " +
+                        "ON history_events(sessionId, sequence)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_history_events_relatedEventId " +
+                        "ON history_events(relatedEventId)",
+                )
+            }
+        }
+
         fun create(context: Context): OmnitomeDatabase =
             Room.databaseBuilder(context, OmnitomeDatabase::class.java, "omnitome.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     }
 }

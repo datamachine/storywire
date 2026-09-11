@@ -79,6 +79,11 @@ class LocalLibraryRepository(
         dao.deleteBooksForSource(connectionId)
     }
 
+    /** Returns catalog IDs so callers can detach personal records before source deletion. */
+    suspend fun bookIdsForSource(connectionId: String): List<String> = withContext(Dispatchers.IO) {
+        dao.booksForSource(connectionId)
+    }
+
     suspend fun deleteBook(bookId: String) {
         deleteCover(bookId)
         dao.deleteBook(bookId)

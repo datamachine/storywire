@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 data class BookWithRelations(
@@ -64,7 +65,7 @@ interface CatalogDao {
     @Query("SELECT * FROM books WHERE id = :bookId")
     suspend fun bookWithRelations(bookId: String): BookWithRelations?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertBook(book: BookEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

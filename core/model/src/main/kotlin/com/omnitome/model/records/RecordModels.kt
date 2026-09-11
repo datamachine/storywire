@@ -37,10 +37,17 @@ data class HistorySession(
     val sessionOrdinal: Long = 0L,
 )
 
+/** A resume coordinate created before event history existed; UIs should label it accordingly. */
+data class LegacyRecoveryPoint(
+    val position: SavedPosition,
+    val updatedAtMs: Long,
+)
+
 data class RecordBook(
     val id: String,
     val catalogBookId: String?,
     val title: String,
     val author: String?,
     val layout: MediaLayout,
+    val legacyRecovery: LegacyRecoveryPoint? = null,
 )

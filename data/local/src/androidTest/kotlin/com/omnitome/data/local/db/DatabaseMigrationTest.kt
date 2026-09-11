@@ -1,9 +1,13 @@
 package com.omnitome.data.local.db
 
+import android.content.Context
+import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,7 +46,176 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    @Throws(IOException::class)
+    fun migration3To4PreservesMultipartResumeAndAddsEmptyPersonalRecords() {
+        helper.createDatabase(TEST_DB, 3).apply {
+            insertMultipartFixture(this)
+            close()
+        }
+
+        helper.runMigrationsAndValidate(TEST_DB, 4, true, OmnitomeDatabase.MIGRATION_3_4).use { db ->
+            db.query(
+                "SELECT positionMs, durationMs, isComplete, updatedAtMs, partIndex, partPositionMs " +
+                    "FROM progress WHERE bookId = 'local-1'",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(65_000L, cursor.getLong(0))
+                assertEquals(180_000L, cursor.getLong(1))
+                assertEquals(0, cursor.getInt(2))
+                assertEquals(42L, cursor.getLong(3))
+                assertEquals(1, cursor.getInt(4))
+                assertEquals(5_000L, cursor.getLong(5))
+            }
+            db.query("SELECT COUNT(*) FROM record_books").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun migration2To4RunsEveryAvailableStep() {
+        helper.createDatabase(TEST_DB, 2).apply {
+            execSQL(
+                """
+                INSERT INTO books (id, title, author, seriesName, seriesPosition, description,
+                    coverUri, totalDurationMs, addedAtMs, lastPlayedAtMs)
+                VALUES ('local-2', 'Old Local Book', NULL, NULL, NULL, NULL, NULL, 1000, 10, NULL)
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            4,
+            true,
+            OmnitomeDatabase.MIGRATION_2_3,
+            OmnitomeDatabase.MIGRATION_3_4,
+        ).use { db ->
+            db.query("SELECT title, sourceConnectionId FROM books WHERE id = 'local-2'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Old Local Book", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+            }
+        }
+    }
+
+    @Test
+    fun migration1To4RunsTheFullRegisteredPath() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(V1_TEST_DB)
+        context.openOrCreateDatabase(V1_TEST_DB, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL(
+                """
+                CREATE TABLE books (
+                    id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, author TEXT,
+                    seriesName TEXT, seriesPosition REAL, description TEXT, coverUri TEXT,
+                    totalDurationMs INTEGER NOT NULL, addedAtMs INTEGER NOT NULL,
+                    lastPlayedAtMs INTEGER
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE book_parts (
+                    id TEXT NOT NULL PRIMARY KEY, bookId TEXT NOT NULL, title TEXT NOT NULL,
+                    partIndex INTEGER NOT NULL, durationMs INTEGER NOT NULL,
+                    resourceKind TEXT NOT NULL, resourceUri TEXT NOT NULL,
+                    resourceHeadersJson TEXT,
+                    FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX index_book_parts_bookId ON book_parts(bookId)")
+            db.execSQL(
+                """
+                CREATE TABLE chapters (
+                    id TEXT NOT NULL PRIMARY KEY, bookId TEXT NOT NULL, title TEXT NOT NULL,
+                    startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, chapterIndex INTEGER NOT NULL,
+                    FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX index_chapters_bookId ON chapters(bookId)")
+            db.execSQL(
+                """
+                CREATE TABLE progress (
+                    bookId TEXT NOT NULL PRIMARY KEY, positionMs INTEGER NOT NULL,
+                    durationMs INTEGER NOT NULL, isComplete INTEGER NOT NULL,
+                    updatedAtMs INTEGER NOT NULL,
+                    FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO books (id, title, totalDurationMs, addedAtMs)
+                VALUES ('v1-book', 'Version One', 1000, 5)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO progress (bookId, positionMs, durationMs, isComplete, updatedAtMs)
+                VALUES ('v1-book', 250, 1000, 0, 6)
+                """.trimIndent(),
+            )
+            db.version = 1
+        }
+
+        val migrated = Room.databaseBuilder(context, OmnitomeDatabase::class.java, V1_TEST_DB)
+            .addMigrations(
+                OmnitomeDatabase.MIGRATION_1_2,
+                OmnitomeDatabase.MIGRATION_2_3,
+                OmnitomeDatabase.MIGRATION_3_4,
+            )
+            .build()
+        try {
+            migrated.openHelper.writableDatabase.query(
+                "SELECT positionMs, partIndex, partPositionMs FROM progress WHERE bookId = 'v1-book'",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(250L, cursor.getLong(0))
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+            }
+        } finally {
+            migrated.close()
+        }
+        context.deleteDatabase(V1_TEST_DB)
+    }
+
+    private fun insertMultipartFixture(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            INSERT INTO books (id, title, author, seriesName, seriesPosition, description,
+                coverUri, totalDurationMs, addedAtMs, lastPlayedAtMs,
+                sourceConnectionId, sourceUserId, sourceLibraryId, sourceItemId)
+            VALUES ('local-1', 'Multipart Book', 'Author', NULL, NULL, NULL,
+                NULL, 180000, 10, 42, NULL, NULL, NULL, NULL)
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            INSERT INTO book_parts (id, bookId, title, partIndex, durationMs,
+                resourceKind, resourceUri, resourceHeadersJson)
+            VALUES ('part-1', 'local-1', 'Part 1', 0, 60000, 'LOCAL', 'content://fixture/part-1', NULL),
+                   ('part-2', 'local-1', 'Part 2', 1, 120000, 'LOCAL', 'content://fixture/part-2', NULL)
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            INSERT INTO progress (bookId, positionMs, durationMs, isComplete, updatedAtMs,
+                partIndex, partPositionMs)
+            VALUES ('local-1', 65000, 180000, 0, 42, 1, 5000)
+            """.trimIndent(),
+        )
+    }
+
     private companion object {
         const val TEST_DB = "migration-test.db"
+        const val V1_TEST_DB = "migration-v1-test.db"
     }
 }
