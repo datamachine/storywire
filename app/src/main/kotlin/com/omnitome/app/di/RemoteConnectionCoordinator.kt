@@ -45,6 +45,7 @@ class RemoteConnectionCoordinator(
     private val localLibrary: LocalLibraryRepository,
     private val playbackController: PlaybackController,
     private val onResolverChanged: (RemotePlaybackResolver?) -> Unit,
+    private val onPlaybackStopped: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val connectionStore = ConnectionStore(appContext)
@@ -171,6 +172,7 @@ class RemoteConnectionCoordinator(
 
     suspend fun disconnect(): Result<Unit> = operations.withLock {
         val old = active
+        onPlaybackStopped()
         playbackController.stop()
         active = null
         onResolverChanged(null)
@@ -209,6 +211,7 @@ class RemoteConnectionCoordinator(
 
     private suspend fun deactivate() {
         val old = active ?: return
+        onPlaybackStopped()
         playbackController.stop()
         active = null
         onResolverChanged(null)

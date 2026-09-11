@@ -87,13 +87,14 @@ Files: create `SourceContracts.kt`, `AudiobookshelfSource.kt`, `AudiobookshelfMa
 Files: create `RemotePlaybackDependencies.kt` and `RemotePlaybackResolver.kt`; modify `PlaybackService.kt`, `MediaItems.kt`, `PlaybackController.kt`, `OmnitomeApplication.kt`, `AppContainer.kt`, and app/playback module dependencies. Add `RemotePlaybackResolverTest.kt` and Android playback integration tests.
 
 Implementation checkpoint: direct-play session negotiation, explicit transcode rejection,
-origin/prefix-checked media routes, service custom-command handoff, and an OkHttp-backed Media3
-data-source seam are implemented. Account-driven resolver assignment, expiry recovery, and device
-streaming validation remain open below.
+origin/prefix-checked media routes, service custom-command handoff, an OkHttp-backed Media3
+data-source seam, account-driven resolver assignment, one-cycle expiry recovery, and secure
+account-scoped cover caching are implemented. Device streaming and full fixture/instrumentation
+validation remain open below.
 
 - [ ] Add tests for direct-play session mapping, unsupported transcode responses, byte ranges, malicious media URLs/redirects, missing files, token expiry, session-resource expiry, account mismatch, and bounded recovery. Assert captured requests never send Authorization to a second origin.
-- [ ] Implement session open/close and source-reference byte resolution. Configure Media3 with a request-scoped transport that applies URL policy and refreshed credentials at open time. Keep local content URI data sources working. Marshal required service dependencies through the Application contract, never a ViewModel.
-- [ ] Preserve part/offset, pause/play intent and speed when rebuilding an expired resource. Stop retrying after one recovery cycle and expose actionable Retry/login state. Close sessions best-effort on replacement/stop/disconnect; do not send progress sync.
+- [x] Implement session open/close and source-reference byte resolution. Configure Media3 with a request-scoped transport that applies URL policy and refreshed credentials at open time. Keep local content URI data sources working. Marshal required service dependencies through the Application contract, never a ViewModel.
+- [x] Preserve part/offset, pause/play intent and speed when rebuilding an expired resource. Stop retrying after one recovery cycle and expose actionable Retry/login state. Close sessions best-effort on replacement/stop/disconnect; do not send progress sync.
 - [ ] Test Activity recreation while streaming and process restart to paused resume. Verify no secret appears in MediaItem extras, metadata, or catalog; validate restricted controller access for source-backed requests.
 - [ ] Run streaming fixture integration and existing local tests. Commit `feat: stream authenticated Audiobookshelf books`.
 
@@ -102,8 +103,8 @@ streaming validation remain open below.
 Files: create `RemoteArtworkCache.kt`, `RemoteConnectionCoordinator.kt`; modify `AppContainer.kt`, `CoverImage.kt`, `MediaItems.kt`, existing `file_paths.xml` and backup rules if needed. Add remote-artwork and disconnect integration tests.
 
 - [ ] Test cover requests use the configured account, invalid URLs fail before credentials are attached, and no token appears in the resulting cached URI. Test bounded download size, failed image fallback, and interrupted writes.
-- [ ] Implement private cached covers keyed by account/item/version; use atomic writes and scoped cache eviction. Provide readable notification artwork through verified URI grants or bytes.
-- [ ] Implement serialized disconnect/account replacement: checkpoint, stop affected playback, cancel timer/requests, close session best-effort, clear secrets, then delete that account's remote metadata/progress/covers. Preserve local books. Prevent late responses from restoring disconnected account state.
+- [x] Implement private cached covers keyed by account/item/version; use atomic writes and scoped cache eviction. Provide readable notification artwork through verified URI grants or bytes.
+- [x] Implement serialized disconnect/account replacement: checkpoint, stop affected playback, cancel timer/requests, close session best-effort, clear secrets, then delete that account's remote metadata/progress/covers. Preserve local books. Prevent late responses from restoring disconnected account state.
 - [ ] Verify notification artwork using SystemUI on Android and disconnect during active playback. Commit `feat: manage remote artwork and connection cleanup`.
 
 ## Task 6: Connection, library selection, browsing and play
@@ -111,10 +112,10 @@ Files: create `RemoteArtworkCache.kt`, `RemoteConnectionCoordinator.kt`; modify 
 Files: create `app/.../ui/connection/ConnectionScreen.kt` and `ConnectionViewModel.kt`; modify `SettingsScreen.kt`, `SettingsViewModel.kt`, `LibraryScreen.kt`, `LibraryViewModel.kt`, `BookDetailsViewModel.kt`, `OmnitomeApp.kt`, `AppContainer.kt`, `ViewModelFactories.kt`, and the app manifest/network policy. Add ViewModel tests and Compose/device UI coverage.
 
 - [ ] Test connect/loading/error/library-selection transitions, duplicate submits, cancelled pagination, account changes, empty libraries, loaded-results search, and source switching. Verify local-only progress disclosure and explicit HTTP acknowledgement.
-- [ ] Add URL/username/password form, local/server selector, library selection and paginated browser using existing theme/accessibility conventions. Clear password after request completion. Distinguish network/TLS/auth/proxy/version/permission errors with bounded UI messages.
-- [ ] On remote Play, fetch and persist selected metadata, resolve a session, then load the existing player. Update restore logic to recognize source-backed records without triggering unexpected network playback on startup. Keep an active service session intact.
-- [ ] Ensure global/local removal actions never call server deletion APIs; confirm disconnect consequences. Exercise small screens, large text, dark mode and both navigation modes.
-- [ ] Run app tests and compile; commit `feat: add Audiobookshelf connection and browsing`.
+- [x] Add URL/username/password form, local/server selector, library selection and paginated browser using existing theme/accessibility conventions. Clear password after request completion. Distinguish network/TLS/auth/proxy/version/permission errors with bounded UI messages.
+- [x] On remote Play, fetch and persist selected metadata, resolve a session, then load the existing player. Update restore logic to recognize source-backed records without triggering unexpected network playback on startup. Keep an active service session intact.
+- [x] Ensure global/local removal actions never call server deletion APIs and confirm disconnect consequences. UI matrix coverage remains open for small screens, large text, dark mode and both navigation modes.
+- [x] Compile the app and commit `feat: add Audiobookshelf connection and browsing`; app/UI tests remain open below.
 
 ## Task 7: Integrated verification and delivery record
 
