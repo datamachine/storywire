@@ -17,7 +17,9 @@ class RemoteArtworkCache(
     private val account: SourceAccount,
 ) {
     private val appContext = context.applicationContext
-    private val directory = File(appContext.filesDir, "remote-covers/${account.connectionId}")
+    // Keep remote artwork below the provider's existing private covers root. The URI is still
+    // token-free and cannot escape this app's FileProvider paths configuration.
+    private val directory = File(appContext.filesDir, "covers/remote/${account.connectionId}")
 
     suspend fun cover(ref: SourceBookRef): Uri? = withContext(Dispatchers.IO) {
         require(ref.account == account) { "Source account does not match the active connection" }
