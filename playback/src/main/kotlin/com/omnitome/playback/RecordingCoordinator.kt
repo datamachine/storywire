@@ -208,7 +208,11 @@ class RecordingCoordinator(
         if (session != null && !session.session.navigationOnly) {
             appendLifecycle(kind, observation.position, observation.reason)
         }
-        if (session != null) endActiveSession(interrupted = false)
+        if (session != null) {
+            endActiveSession(interrupted = false)
+        } else {
+            supersedePending("session_ended")
+        }
         transport = Transport.PAUSED
     }
 

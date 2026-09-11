@@ -31,3 +31,4 @@ Media3 dispatch remains outside this coordinator and is intentionally deferred t
 - Completion now requires an observed destination and matching book/part/offset/whole-book progress coordinates.
 - Added virtual-time cadence, late-completion, and progress-mismatch tests.
 - Hardened terminal and replacement boundaries even when no active session exists. Newer seeks and successful completions advance the operation epoch; durable superseded intents are finalized as failed without progress writes.
+- Terminal stop/completion now also supersede pending operations when normal session creation failed after a navigation-only seek.

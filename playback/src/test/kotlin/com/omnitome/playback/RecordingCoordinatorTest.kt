@@ -142,6 +142,21 @@ class RecordingCoordinatorTest {
     }
 
     @Test
+    fun terminalObservationInvalidatesNavigationSeekWhenNormalSessionCannotStart() = runTest {
+        val fixture = fixture()
+        fixture.coordinator.load(fixture.book)
+        val pending = fixture.coordinator.prepareSeek(fixture.position(0L), fixture.position(5_000L), "skip")
+        fixture.repository.failBeginSessions = Int.MAX_VALUE
+        fixture.coordinator.observe(playing(fixture.position(5_000L)))
+        fixture.coordinator.observe(observation(fixture.position(5_000L), false, false, stopped = true))
+
+        fixture.coordinator.completeSeek(pending.id, fixture.position(5_000L), fixture.progress(5_000L))
+
+        assertEquals(OperationStatus.FAILED, fixture.repository.events.single { it.id == pending.id }.status)
+        assertEquals(null, fixture.repository.finishProgress.single())
+    }
+
+    @Test
     fun completionRejectsProgressForDifferentDestination() = runTest {
         val fixture = fixture()
         fixture.coordinator.load(fixture.book)
@@ -429,6 +444,7 @@ class RecordingCoordinatorTest {
         var generation = 0L
         var failAppendWrites = 0
         var failFinishWrites = 0
+        var failBeginSessions = 0
         var appendAttempts = 0
         var finishAttempts = 0
         private val recordsByCatalog = linkedMapOf<String, RecordBook>()
@@ -468,6 +484,10 @@ class RecordingCoordinatorTest {
             events.filter { it.sessionId == sessionId && it.sequence > afterSequence }.take(limit)
 
         override suspend fun beginSession(session: HistorySession): Long {
+            if (failBeginSessions > 0) {
+                failBeginSessions--
+                throw IOException("begin unavailable")
+            }
             if (sessions.none { it.id == session.id }) sessions += session.copy(sessionOrdinal = sessions.size + 1L)
             return generation
         }
