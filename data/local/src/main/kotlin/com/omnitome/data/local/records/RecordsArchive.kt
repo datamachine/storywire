@@ -155,6 +155,7 @@ class RecordsArchive(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val records: RecordsDao = database.recordsDao()
+    private val bookmarkChoices = ConcurrentHashMap<String, Map<String, BookmarkConflictChoice>>()
 
     suspend fun export(recordBookId: String?, output: OutputStream) {
         val document = withContext(ioDispatcher) {
@@ -190,14 +191,33 @@ class RecordsArchive(
 
     suspend fun commit(stageId: String): ArchiveReport = withContext(ioDispatcher) {
         require(stageId.isNotBlank()) { "Stage ID is blank" }
-        val document = staging.take(stageId) ?: throw IllegalArgumentException("Unknown archive stage")
-        // Deliberately no writes: Task 9 performs the validated conflict-aware merge.
+        val document = staging.read(stageId) ?: throw IllegalArgumentException("Unknown archive stage")
         ArchiveValidator.validate(document)
-        ArchiveReport.forDocument(document)
+        val report = ArchiveMerger(database).merge(document, bookmarkChoices[stageId].orEmpty())
+        // Keep a conflicted stage available for an explicit bookmark decision or retry after the
+        // caller resolves a renewed concurrent-edit conflict.
+        if (report.conflicting == 0L) {
+            staging.discard(stageId)
+            bookmarkChoices.remove(stageId)
+        }
+        report
+    }
+
+    /** Records an explicit editable-bookmark choice against the value seen when chosen. */
+    suspend fun resolveBookmarkConflict(stageId: String, bookmarkId: String, useImported: Boolean) {
+        require(stageId.isNotBlank()) { "Stage ID is blank" }
+        val document = staging.read(stageId) ?: throw IllegalArgumentException("Unknown archive stage")
+        require(document.bookmarks.any { it.id == bookmarkId }) { "Unknown staged bookmark" }
+        val existing = records.bookmark(bookmarkId)
+        requireNotNull(existing) { "Bookmark has no local conflict" }
+        bookmarkChoices.compute(stageId) { _, prior ->
+            (prior.orEmpty() + (bookmarkId to BookmarkConflictChoice(useImported, existing)))
+        }
     }
 
     suspend fun discard(stageId: String) {
         require(stageId.isNotBlank()) { "Stage ID is blank" }
         staging.discard(stageId)
+        bookmarkChoices.remove(stageId)
     }
 }

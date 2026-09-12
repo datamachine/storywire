@@ -35,6 +35,9 @@ interface RecordsDao {
     @Query("SELECT * FROM record_books WHERE id = :id")
     suspend fun recordBook(id: String): RecordBookEntity?
 
+    @Query("SELECT * FROM record_books ORDER BY id")
+    suspend fun recordBooks(): List<RecordBookEntity>
+
     @Query("SELECT * FROM record_books WHERE catalogBookId = :catalogBookId")
     suspend fun recordBookByCatalogId(catalogBookId: String): RecordBookEntity?
 
@@ -68,11 +71,20 @@ interface RecordsDao {
     @Query("SELECT * FROM record_layouts WHERE recordBookId = :recordBookId ORDER BY revision")
     suspend fun layouts(recordBookId: String): List<RecordLayoutEntity>
 
+    @Query("SELECT * FROM record_layouts ORDER BY recordBookId, revision")
+    suspend fun layoutsForArchive(): List<RecordLayoutEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putBookmark(bookmark: BookmarkEntity)
 
     @Query("SELECT * FROM bookmarks WHERE id = :id")
     suspend fun bookmark(id: String): BookmarkEntity?
+
+    @Query("SELECT * FROM bookmarks ORDER BY id")
+    suspend fun bookmarksForArchive(): List<BookmarkEntity>
+
+    @Query("UPDATE bookmarks SET title = :title, note = :note, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun updateBookmarkMetadata(id: String, title: String?, note: String?, updatedAtMs: Long): Int
 
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun deleteBookmark(id: String)
@@ -100,11 +112,17 @@ interface RecordsDao {
     @Query("SELECT * FROM history_sessions WHERE id = :id")
     suspend fun session(id: String): HistorySessionEntity?
 
+    @Query("SELECT * FROM history_sessions ORDER BY id")
+    suspend fun sessionsForArchive(): List<HistorySessionEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSession(session: HistorySessionEntity): Long
 
     @Query("UPDATE record_books SET nextSessionOrdinal = :next WHERE id = :recordBookId")
     suspend fun setNextSessionOrdinal(recordBookId: String, next: Long)
+
+    @Query("UPDATE history_sessions SET endedAtMs = :endedAtMs, interrupted = :interrupted WHERE id = :sessionId")
+    suspend fun updateSessionClosure(sessionId: String, endedAtMs: Long, interrupted: Boolean): Int
 
     @Query(
         """
@@ -157,6 +175,12 @@ interface RecordsDao {
 
     @Query("SELECT * FROM history_events WHERE id = :id")
     suspend fun event(id: String): HistoryEventEntity?
+
+    @Query("SELECT * FROM history_events WHERE sessionId = :sessionId AND sequence = :sequence")
+    suspend fun eventAtSequence(sessionId: String, sequence: Long): HistoryEventEntity?
+
+    @Query("SELECT * FROM history_events ORDER BY id")
+    suspend fun eventsForArchive(): List<HistoryEventEntity>
 
     @Query(
         """
