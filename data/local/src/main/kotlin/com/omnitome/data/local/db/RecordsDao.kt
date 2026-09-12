@@ -9,6 +9,29 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RecordsDao {
+    /** Rows used by archive export. The nullable selector is evaluated in one Room transaction. */
+    @Query("SELECT * FROM record_books WHERE (:recordBookId IS NULL OR id = :recordBookId) ORDER BY id")
+    suspend fun archiveBooks(recordBookId: String?): List<RecordBookEntity>
+
+    @Query("SELECT * FROM record_layouts WHERE (:recordBookId IS NULL OR recordBookId = :recordBookId) ORDER BY recordBookId, revision")
+    suspend fun archiveLayouts(recordBookId: String?): List<RecordLayoutEntity>
+
+    @Query("SELECT * FROM bookmarks WHERE (:recordBookId IS NULL OR recordBookId = :recordBookId) ORDER BY recordBookId, createdAtMs, id")
+    suspend fun archiveBookmarks(recordBookId: String?): List<BookmarkEntity>
+
+    @Query("SELECT * FROM history_sessions WHERE (:recordBookId IS NULL OR recordBookId = :recordBookId) ORDER BY recordBookId, sessionOrdinal, id")
+    suspend fun archiveSessions(recordBookId: String?): List<HistorySessionEntity>
+
+    @Query(
+        """
+        SELECT history_events.* FROM history_events
+        INNER JOIN history_sessions ON history_sessions.id = history_events.sessionId
+        WHERE (:recordBookId IS NULL OR history_sessions.recordBookId = :recordBookId)
+        ORDER BY history_sessions.recordBookId, history_events.sessionId, history_events.sequence, history_events.id
+        """,
+    )
+    suspend fun archiveEvents(recordBookId: String?): List<HistoryEventEntity>
+
     @Query("SELECT * FROM record_books WHERE id = :id")
     suspend fun recordBook(id: String): RecordBookEntity?
 
