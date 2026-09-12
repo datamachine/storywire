@@ -1,7 +1,17 @@
 package com.omnitome.app.ui.records
 
+import com.omnitome.model.Book
+import com.omnitome.model.BookPart
+import com.omnitome.model.PlaybackResource
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourcePartRef
 import com.omnitome.model.records.Bookmark
+import com.omnitome.model.records.LayoutPart
+import com.omnitome.model.records.MediaLayout
+import com.omnitome.model.records.RecordBook
 import com.omnitome.model.records.SavedPosition
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,6 +52,89 @@ class BookmarkUiLogicTest {
         assertEquals(original.position, edited.position)
         assertEquals("Updated", edited.title)
         assertEquals("Note", edited.note)
+    }
+
+    @Test
+    fun crossBookJumpUsesSavedOffsetWhenWholeBookCoordinateIsMissing() = runTest {
+        val book = testBook()
+        val record = RecordBook(
+            id = "record-book",
+            catalogBookId = book.id,
+            title = book.title,
+            author = null,
+            layout = MediaLayout.fromParts(listOf(LayoutPart("part-1", 5_000L), LayoutPart("part-2", 8_000L))),
+        )
+        val bookmark = bookmark("stable-bookmark").copy(
+            position = SavedPosition("record-book", "part-2", 1_200L, null, record.layout.revision),
+        )
+        var playedPosition = -1L
+        val actions = FakeBookmarkPlaybackActions(currentBookId = "other-book", onPlay = { playedPosition = it })
+
+        assertTrue(jumpToBookmarkForUi(book, record, bookmark, actions).isSuccess)
+        assertEquals(6_200L, playedPosition)
+    }
+
+    @Test
+    fun currentBookJumpRestoresExactSavedPosition() = runTest {
+        val book = testBook()
+        val record = RecordBook("record-book", book.id, book.title, null, MediaLayout.fromParts(listOf(LayoutPart("part-1", 5_000L), LayoutPart("part-2", 8_000L))))
+        val bookmark = bookmark("stable-bookmark").copy(position = SavedPosition("record-book", "part-2", 1_200L, null, record.layout.revision))
+        var restored: SavedPosition? = null
+        val actions = FakeBookmarkPlaybackActions(currentBookId = book.id, onRestore = { restored = it })
+
+        assertTrue(jumpToBookmarkForUi(book, record, bookmark, actions).isSuccess)
+        assertEquals(bookmark.position, restored)
+    }
+
+    @Test
+    fun linkedRecordAttachmentErrorStillAllowsSafePlayback() {
+        val book = testBook()
+        val record = RecordBook("record-book", book.id, book.title, null, MediaLayout.fromParts(listOf(LayoutPart("part-1", 5_000L), LayoutPart("part-2", 8_000L))))
+
+        assertTrue(bookmarkPlaybackEnabled(book, record, attachmentError = true))
+        assertFalse(bookmarkPlaybackEnabled(null, record, attachmentError = true))
+    }
+
+    private fun testBook() = Book(
+        id = "catalog-book",
+        title = "Test book",
+        author = null,
+        seriesName = null,
+        seriesPosition = null,
+        description = null,
+        cover = null,
+        totalDurationMs = 13_000L,
+        parts = listOf(
+            BookPart("part-1", "Part 1", 0, 5_000L, FakePlaybackResource),
+            BookPart("part-2", "Part 2", 1, 8_000L, FakePlaybackResource),
+        ),
+        chapters = emptyList(),
+        progress = null,
+        addedAtMs = 0L,
+        lastPlayedAtMs = null,
+    )
+
+    private val FakePlaybackResource = PlaybackResource.Source(
+        SourcePartRef(
+            SourceBookRef(SourceAccount("test", "user"), "library", "book"),
+            "audio",
+        ),
+    )
+
+    private class FakeBookmarkPlaybackActions(
+        override val currentBookId: String?,
+        private val onRestore: (SavedPosition) -> Unit = {},
+        private val onPlay: (Long) -> Unit = {},
+    ) : BookmarkPlaybackActions {
+        override suspend fun restore(position: SavedPosition): Result<Unit> {
+            onRestore(position)
+            return Result.success(Unit)
+        }
+
+        override suspend fun play(book: Book, wholeBookPositionMs: Long): Result<Unit> {
+            onPlay(wholeBookPositionMs)
+            return Result.success(Unit)
+        }
     }
 
     private fun bookmark(id: String) = Bookmark(

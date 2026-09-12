@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,9 +48,8 @@ import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.formatTime
 import com.omnitome.model.Book
 import com.omnitome.model.records.Bookmark
-import com.omnitome.model.records.PositionResolution
-import com.omnitome.model.records.PositionResolver
 import com.omnitome.model.records.RecordBook
+import com.omnitome.model.records.SavedPosition
 import kotlinx.coroutines.launch
 
 /** Lists personal bookmarks for either a stable catalog ID or an already-known record ID. */
@@ -63,6 +61,7 @@ fun BookmarksScreen(
     recordBookId: String? = null,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit = {},
+    onOpenRecord: (String) -> Unit = {},
 ) {
     val books by container.libraryRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
     val catalogBook = catalogBookId?.let { id -> books.firstOrNull { it.id == id } }
@@ -92,8 +91,14 @@ fun BookmarksScreen(
     ) { padding ->
         if (vm == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                if (catalogBookId != null) CircularProgressIndicator()
-                else Text("No bookmark record selected")
+                Text(
+                    if (catalogBookId != null) {
+                        "Book media is unavailable. Choose a retained record to inspect its bookmarks."
+                    } else {
+                        "No bookmark record selected"
+                    },
+                    modifier = Modifier.padding(24.dp),
+                )
             }
         } else {
             BookmarksContent(
@@ -101,6 +106,7 @@ fun BookmarksScreen(
                 catalogBook = catalogBook,
                 container = container,
                 onOpenPlayer = onOpenPlayer,
+                onOpenRecord = onOpenRecord,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -113,6 +119,7 @@ private fun BookmarksContent(
     catalogBook: Book?,
     container: AppContainer,
     onOpenPlayer: () -> Unit,
+    onOpenRecord: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
@@ -124,9 +131,21 @@ private fun BookmarksContent(
 
     val recordBook = recordState.recordBook
     val title = recordBook?.title ?: catalogBook?.title ?: "Book bookmarks"
-    val mediaUnavailable = catalogBook == null || recordBook == null || recordState.isUnavailable
+    val mediaUnavailable = !bookmarkPlaybackEnabled(catalogBook, recordBook, recordState.isUnavailable)
 
     Column(modifier.fillMaxSize()) {
+        if (catalogBook == null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    "Playback is unavailable for this retained record. Bookmarks remain inspectable.",
+                    Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
         if (recordState.isUnavailable) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
@@ -142,12 +161,16 @@ private fun BookmarksContent(
                         Spacer(Modifier.height(8.dp))
                         Text("Retained records", style = MaterialTheme.typography.labelMedium)
                         recordState.retainedBooks.forEach { retained ->
-                            Text(
-                                "${retained.title} · ${retained.id}",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${retained.title} · ${retained.id}",
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                TextButton(onClick = { onOpenRecord(retained.id) }) { Text("Inspect") }
+                            }
                         }
                     }
                 }
@@ -295,21 +318,15 @@ private suspend fun jumpToBookmark(
 ): Result<Unit> {
     val book = catalogBook ?: return Result.failure(IllegalStateException("Book media is unavailable"))
     val record = recordBook ?: return Result.failure(IllegalStateException("Bookmark record is unavailable"))
-    val resolution = PositionResolver.resolve(bookmark.position, record.layout)
-    if (resolution !is PositionResolution.Resolved) {
-        return Result.failure(IllegalStateException((resolution as PositionResolution.Unresolved).reason))
-    }
-    if (container.playbackController.currentBookId() == book.id) {
-        return container.playbackController.restore(bookmark.position)
-    }
-    val startMs = bookmark.position.wholeBookMs
-        ?: book.wholeBookPosition(resolution.partIndex, resolution.offsetMs)
-    return runCatching {
-        container.playBook(
-            book = book,
-            positionMs = startMs,
-            partIndex = resolution.partIndex,
-            navigationCause = "bookmark",
-        )
-    }
+    return jumpToBookmarkForUi(book, record, bookmark, object : BookmarkPlaybackActions {
+        override val currentBookId: String? get() = container.playbackController.currentBookId()
+
+        override suspend fun restore(position: SavedPosition): Result<Unit> =
+            container.playbackController.restore(position)
+
+        override suspend fun play(book: Book, wholeBookPositionMs: Long): Result<Unit> = runCatching {
+            // Supplying only a whole-book coordinate lets AppContainer derive the saved part offset.
+            container.playBook(book, positionMs = wholeBookPositionMs, navigationCause = "bookmark")
+        }
+    })
 }

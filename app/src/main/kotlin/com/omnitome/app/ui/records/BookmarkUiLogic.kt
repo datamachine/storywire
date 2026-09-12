@@ -1,6 +1,11 @@
 package com.omnitome.app.ui.records
 
 import com.omnitome.model.records.Bookmark
+import com.omnitome.model.Book
+import com.omnitome.model.records.PositionResolution
+import com.omnitome.model.records.PositionResolver
+import com.omnitome.model.records.RecordBook
+import com.omnitome.model.records.SavedPosition
 
 /** Pure interaction rules shared by bookmark Compose surfaces and their unit tests. */
 internal fun bookmarkActionEnabled(state: BookmarksUiState): Boolean = !state.isSaving
@@ -29,3 +34,34 @@ internal fun editedBookmark(bookmark: Bookmark, title: String, note: String): Bo
     title = title.trim().takeIf { it.isNotEmpty() },
     note = note.trim().takeIf { it.isNotEmpty() },
 )
+
+/** Attachment errors are record-health signals; a linked catalog/media pair can still restore. */
+internal fun bookmarkPlaybackEnabled(
+    catalogBook: Book?,
+    recordBook: RecordBook?,
+    attachmentError: Boolean,
+): Boolean = catalogBook != null && recordBook != null
+
+internal interface BookmarkPlaybackActions {
+    val currentBookId: String?
+    suspend fun restore(position: SavedPosition): Result<Unit>
+    suspend fun play(book: Book, wholeBookPositionMs: Long): Result<Unit>
+}
+
+/** Resolves a bookmark and routes it through restore for the current book or a precise cross-book load. */
+internal suspend fun jumpToBookmarkForUi(
+    book: Book,
+    recordBook: RecordBook,
+    bookmark: Bookmark,
+    actions: BookmarkPlaybackActions,
+): Result<Unit> {
+    val resolution = PositionResolver.resolve(bookmark.position, recordBook.layout)
+    if (resolution !is PositionResolution.Resolved) {
+        return Result.failure(IllegalStateException((resolution as PositionResolution.Unresolved).reason))
+    }
+    if (actions.currentBookId == book.id) return actions.restore(bookmark.position)
+
+    val wholeBookPositionMs = bookmark.position.wholeBookMs
+        ?: book.wholeBookPosition(resolution.partIndex, resolution.offsetMs)
+    return actions.play(book, wholeBookPositionMs)
+}

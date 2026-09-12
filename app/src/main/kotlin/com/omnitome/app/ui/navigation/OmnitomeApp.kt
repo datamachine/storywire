@@ -24,12 +24,14 @@ object Routes {
     const val LIBRARY = "library"
     const val BOOK_DETAILS = "book/{bookId}"
     const val BOOKMARKS = "book/{bookId}/bookmarks"
+    const val RECORD_BOOKMARKS = "record/{recordBookId}/bookmarks"
     const val PLAYER = "player"
     const val SETTINGS = "settings"
     const val REMOTE_LIBRARY = "remote-library"
 
     fun bookDetails(id: String) = "book/$id"
     fun bookmarks(catalogBookId: String) = "book/$catalogBookId/bookmarks"
+    fun recordBookmarks(recordBookId: String) = "record/$recordBookId/bookmarks"
 }
 
 @Composable
@@ -82,6 +84,16 @@ fun OmnitomeApp(container: AppContainer) {
                 BookmarksScreen(
                     container = container,
                     catalogBookId = bookId,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(Routes.PLAYER) },
+                    onOpenRecord = { id -> navController.navigate(Routes.recordBookmarks(id)) },
+                )
+            }
+            composable(Routes.RECORD_BOOKMARKS) { entry ->
+                val recordBookId = entry.arguments?.getString("recordBookId").orEmpty()
+                BookmarksScreen(
+                    container = container,
+                    recordBookId = recordBookId,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(Routes.PLAYER) },
                 )
