@@ -465,7 +465,7 @@ class RecordingPlayerTest {
         val stop = repository.events.first { it.kind == com.omnitome.model.records.EventKind.STOP }
         assertEquals(37_000L, stop.actual?.wholeBookMs)
         assertEquals("catalog-2", dispatcher.currentBook()?.id)
-        assertEquals(listOf("persist-stop", "replace-playlist"), trace.takeLast(2))
+        assertEquals(listOf("replace-playlist", "persist-stop"), trace.takeLast(2))
     }
 
     @Test
@@ -495,6 +495,30 @@ class RecordingPlayerTest {
         assertEquals(2, trace.count { it == "replace-playlist" })
     }
 
+    @Test
+    fun failedPlaylistReplacementPreservesOutgoingIdentityAndRecording() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val first = fixtureBook().copy(id = "catalog-1")
+        val second = fixtureBook().copy(id = "catalog-2")
+        val target = FakeRecordingPlayerDispatch(first, trace).apply {
+            failPlaylistReplacement = true
+        }
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock)
+        dispatcher.load(first)
+        dispatcher.observeCurrent()
+
+        val failure = runCatching {
+            dispatcher.replaceBook(second, emptyList(), 0, 0L, 1f, false)
+        }.exceptionOrNull()
+        assertTrue(failure is RuntimeException)
+
+        assertEquals(first.id, dispatcher.currentBook()?.id)
+        assertEquals(first.id, target.snapshot.catalogBookId)
+        assertTrue(repository.events.none { it.kind == com.omnitome.model.records.EventKind.STOP })
+    }
+
     private class FakeRecordingPlayerDispatch(
         book: Book,
         private val trace: MutableList<String>,
@@ -513,6 +537,7 @@ class RecordingPlayerTest {
         var onDispatch: (() -> Unit)? = null
         var replacementCatalogBookId: String? = null
         val replacementCatalogBookIds = ArrayDeque<String>()
+        var failPlaylistReplacement = false
 
         override suspend fun snapshot(): RecordingPlayerSnapshot {
             check(!failSnapshots) { "player looper is unavailable" }
@@ -563,6 +588,7 @@ class RecordingPlayerTest {
             speed: Float,
             startPlaying: Boolean,
         ) {
+            if (failPlaylistReplacement) error("player rejected playlist replacement")
             trace += "replace-playlist"
             val item = mediaItems.getOrNull(startIndex)
             snapshot = snapshot.copy(

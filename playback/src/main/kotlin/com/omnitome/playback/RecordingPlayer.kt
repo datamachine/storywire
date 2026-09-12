@@ -236,12 +236,15 @@ internal class RecordingNavigationDispatcher(
     ): RecordBook = operations.withLock {
         val current = loaded
         val latest = target.snapshot()
-        if (current != null && latest != null && latest.belongsTo(current)) {
-            coordinator.observe(latest.toObservation(current, stopped = true, reason = "stop"))
+        val outgoing = if (current != null && latest != null && latest.belongsTo(current)) {
+            latest.toObservation(current, stopped = true, reason = "stop")
+        } else {
+            null
         }
-        val record = coordinator.load(book)
-        loaded = LoadedRecordingBook(book, record)
+        val prepared = coordinator.prepareLoad(book)
         target.replacePlaylist(mediaItems, startIndex, startPositionMs, speed, startPlaying)
+        val record = coordinator.commitLoad(book, prepared, outgoing)
+        loaded = LoadedRecordingBook(book, record)
         observeCurrent("load")
         record
     }

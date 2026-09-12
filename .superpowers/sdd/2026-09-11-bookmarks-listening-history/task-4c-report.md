@@ -5,8 +5,11 @@
 Implemented and verified. PlaybackService now uses a service-level coroutine mutex for load,
 remote recovery, stop, and remote-session close transitions. Remote loads resolve and validate the
 new session and build all MediaItems before touching the current recording/session. The new
-RecordingPlayer replacement seam samples and flushes the outgoing position, attaches the next
-recording identity, and installs the prepared playlist under one player operation lock.
+RecordingPlayer replacement seam samples the outgoing position and prepares the next record without
+publishing it. It installs the playlist first, then commits the outgoing flush and next recording
+identity under one player operation lock, preserving the old identity/playlist when the player
+rejects replacement. Record attachment is split into prepare/commit operations so a failed player
+playlist installation cannot publish a new coordinator identity.
 
 Remote recovery opens and validates its replacement session before closing the active session. It
 captures current part/offset, speed, and play intent under the transition lock, rejects stale
@@ -19,6 +22,8 @@ playlist if recovery fails. Newly opened sessions are closed on failed replaceme
   outgoing position is persisted before playlist/identity replacement.
 - `concurrentReplacementsLeaveOneCompleteFinalIdentity` verifies that concurrent replacement calls
   serialize through the RecordingPlayer operation boundary and cannot leave a mixed identity.
+- `failedPlaylistReplacementPreservesOutgoingIdentityAndRecording` verifies that a player failure
+  does not publish the prepared record or replace the outgoing identity/playlist.
 - Existing teardown, seek-correlation, recording-degradation, and recovery persistence tests remain
   green.
 

@@ -58,6 +58,11 @@ class RecordingCoordinator(
                 try {
                     when (command) {
                         is Command.Load -> command.result.complete(handleLoad(command.book))
+                        is Command.PrepareLoad ->
+                            command.result.complete(retryValue { repository.attach(command.book) })
+                        is Command.CommitLoad -> command.result.complete(
+                            handleCommittedLoad(command.book, command.record, command.outgoing),
+                        )
                         is Command.Observe -> {
                             handleObservation(command.observation)
                             command.result.complete(Unit)
@@ -95,6 +100,16 @@ class RecordingCoordinator(
 
     suspend fun load(book: Book): RecordBook = submit(Command.Load(book))
 
+    /** Attaches a record book without publishing it as the current coordinator identity. */
+    suspend fun prepareLoad(book: Book): RecordBook = submit(Command.PrepareLoad(book))
+
+    /** Publishes a previously prepared record after the player has accepted its playlist. */
+    suspend fun commitLoad(
+        book: Book,
+        record: RecordBook,
+        outgoing: PlaybackObservation? = null,
+    ): RecordBook = submit(Command.CommitLoad(book, record, outgoing))
+
     suspend fun observe(observation: PlaybackObservation) {
         submit(Command.Observe(observation))
     }
@@ -126,7 +141,19 @@ class RecordingCoordinator(
     }
 
     private suspend fun handleLoad(book: Book): RecordBook {
-        val attached = retryValue { repository.attach(book) }
+        return handleLoad(book, retryValue { repository.attach(book) })
+    }
+
+    private suspend fun handleCommittedLoad(
+        book: Book,
+        attached: RecordBook,
+        outgoing: PlaybackObservation?,
+    ): RecordBook {
+        if (outgoing != null) handleObservation(outgoing)
+        return handleLoad(book, attached)
+    }
+
+    private suspend fun handleLoad(book: Book, attached: RecordBook): RecordBook {
         val previous = loaded
         if (previous != null && previous.record.id != attached.id) {
             closeForReplacement()
@@ -565,6 +592,16 @@ class RecordingCoordinator(
             val book: Book,
             override val result: CompletableDeferred<RecordBook> = CompletableDeferred(),
         ) : WithResult<RecordBook>
+        data class PrepareLoad(
+            val book: Book,
+            override val result: CompletableDeferred<RecordBook> = CompletableDeferred(),
+        ) : WithResult<RecordBook>
+        data class CommitLoad(
+            val book: Book,
+            val record: RecordBook,
+            val outgoing: PlaybackObservation?,
+            override val result: CompletableDeferred<RecordBook> = CompletableDeferred(),
+        ) : WithResult<RecordBook>
         data class Observe(
             val observation: PlaybackObservation,
             override val result: CompletableDeferred<Unit> = CompletableDeferred(),
@@ -603,6 +640,8 @@ class RecordingCoordinator(
         fun fail(error: Throwable) {
             when (this) {
                 is Load -> result.completeExceptionally(error)
+                is PrepareLoad -> result.completeExceptionally(error)
+                is CommitLoad -> result.completeExceptionally(error)
                 is Observe -> result.completeExceptionally(error)
                 is Checkpoint -> result.completeExceptionally(error)
                 is PrepareSeek -> result.completeExceptionally(error)
