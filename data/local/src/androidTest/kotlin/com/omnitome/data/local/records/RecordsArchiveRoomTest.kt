@@ -86,6 +86,7 @@ class RecordsArchiveRoomTest {
         assertEquals(1L, report.added)
         assertEquals("Before", database.recordsDao().recordBook("book-1")!!.title)
         assertThrows(IllegalArgumentException::class.java) { runBlocking { archive.commit(staged.id) } }
+        Unit
     }
 
     @Test
@@ -96,6 +97,7 @@ class RecordsArchiveRoomTest {
         assertThrows(IOException::class.java) {
             runBlocking { archive.export(null, FailingOutputStream()) }
         }
+        Unit
     }
 
     @Test
