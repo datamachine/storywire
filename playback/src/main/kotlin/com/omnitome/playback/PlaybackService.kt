@@ -36,6 +36,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Owns playable media, recording order, and authenticated source sessions. */
@@ -51,6 +53,8 @@ class PlaybackService : MediaSessionService() {
     private var remoteRecoveryUsed = false
     private var recoveringRemotePlayback = false
     private var stoppingPlayback = false
+    /** Serializes source negotiation, playlist replacement, recovery, and stop transitions. */
+    private val transitionMutex = Mutex()
     private lateinit var dependencies: PlaybackServiceDependencies
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val recordingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -211,14 +215,16 @@ class PlaybackService : MediaSessionService() {
                 val catalogBookId = RecordingCommands.catalogBookId(args)
                 val book = dependencies.recordingBook(catalogBookId)
                     ?: return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
-                loadBook(
-                    recording = recording,
-                    book = book,
-                    partIndex = RecordingCommands.partIndex(args),
-                    partOffsetMs = RecordingCommands.partOffsetMs(args),
-                    speed = RecordingCommands.speed(args),
-                    startPlaying = RecordingCommands.startPlaying(args),
-                )
+                transitionMutex.withLock {
+                    loadBook(
+                        recording = recording,
+                        book = book,
+                        partIndex = RecordingCommands.partIndex(args),
+                        partOffsetMs = RecordingCommands.partOffsetMs(args),
+                        speed = RecordingCommands.speed(args),
+                        startPlaying = RecordingCommands.startPlaying(args),
+                    )
+                }
                 SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.success(operationId))
             }
             RecordingCommands.SEEK -> {
@@ -300,13 +306,15 @@ class PlaybackService : MediaSessionService() {
             }
             RecordingCommands.STOP_AND_FLUSH -> {
                 val operationId = RecordingCommands.operationId(args)
-                stoppingPlayback = true
-                try {
-                    recording.stopAndFlush()
-                    closeRemoteSessionAndWait()
-                    remoteCatalogBookId = null
-                } finally {
-                    stoppingPlayback = false
+                transitionMutex.withLock {
+                    stoppingPlayback = true
+                    try {
+                        recording.stopAndFlush()
+                        closeRemoteSessionAndWait()
+                        remoteCatalogBookId = null
+                    } finally {
+                        stoppingPlayback = false
+                    }
                 }
                 SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.success(operationId))
             }
@@ -328,79 +336,126 @@ class PlaybackService : MediaSessionService() {
         startPlaying: Boolean,
     ) {
         require(book.parts.isNotEmpty()) { "Book has no playable parts" }
-        recording.load(book)
         val index = partIndex.coerceIn(0, book.parts.lastIndex)
         val sourceRef = book.sourceRef
-        val items = if (sourceRef == null) {
-            closeRemoteSessionAndWait()
-            remoteCatalogBookId = null
-            MediaItems.forBook(book)
+        val prepared = if (sourceRef == null) {
+            PreparedPlaylist(MediaItems.forBook(book), null, null)
         } else {
-            remoteResolver = dependencies.remotePlaybackResolver()
-            val resolver = remoteResolver ?: error("Remote playback is not configured")
-            closeRemoteSessionAndWait()
+            val resolver = dependencies.remotePlaybackResolver()
+                ?: error("Remote playback is not configured")
             val resolved = resolver.openBook(sourceRef)
             require(resolved.book == sourceRef) { "Remote playback returned a different book" }
             require(resolved.parts.isNotEmpty()) { "Remote playback returned no parts" }
-            remoteSessionId = resolved.id
-            remoteCatalogBookId = book.id
-            remoteRecoveryUsed = false
-            MediaItems.forResolvedSession(book, resolved)
+            PreparedPlaylist(
+                items = MediaItems.forResolvedSession(book, resolved),
+                resolver = resolver,
+                session = resolved,
+            )
         }
-        recording.replacePlaylist(items, index, partOffsetMs, speed, startPlaying)
+
+        // Resolve and build all new media before touching the outgoing recording or session.
+        // RecordingPlayer.replaceBook holds its own operation lock while it samples/flushes the
+        // outgoing position, attaches the new identity, and installs this prepared playlist.
+        val oldSessionId = remoteSessionId
+        val oldResolver = remoteResolver
+        try {
+            recording.replaceBook(
+                book = book,
+                mediaItems = prepared.items,
+                startIndex = index,
+                startPositionMs = partOffsetMs,
+                speed = speed,
+                startPlaying = startPlaying,
+            )
+        } catch (failure: Throwable) {
+            // The old source is still active here. Dispose only the newly opened session so a
+            // failed player/coordinator transition does not leak it or disturb the old state.
+            prepared.session?.let { runCatching { prepared.resolver?.closeSession(it.id) } }
+            throw failure
+        }
+
+        if (oldSessionId != null && oldSessionId != prepared.session?.id) {
+            runCatching { oldResolver?.closeSession(oldSessionId) }
+        }
+        remoteResolver = prepared.resolver
+        remoteSessionId = prepared.session?.id
+        remoteCatalogBookId = prepared.session?.let { book.id }
+        remoteRecoveryUsed = false
     }
 
     /** Reopens an expired source session once, preserving transport, speed, part, and offset. */
     private fun recoverRemotePlayback() {
-        val catalogBookId = remoteCatalogBookId ?: return
-        val resolver = remoteResolver ?: return
-        val player = exoPlayer ?: return
-        val recording = recordingPlayer ?: return
-        remoteRecoveryUsed = true
-        recoveringRemotePlayback = true
-        val partIndex = player.currentMediaItemIndex.coerceAtLeast(0)
-        val partOffsetMs = player.currentPosition.coerceAtLeast(0L)
-        val speed = player.playbackParameters.speed
-        val startPlaying = player.playWhenReady
+        val expectedCatalogBookId = remoteCatalogBookId ?: return
+        val expectedSessionId = remoteSessionId
         serviceScope.launch {
-            try {
-                val book = dependencies.recordingBook(catalogBookId)
-                    ?: error("Remote book is no longer in the catalog")
-                val oldSessionId = remoteSessionId
-                remoteSessionId = null
-                if (oldSessionId != null) runCatching { resolver.closeSession(oldSessionId) }
-                val resolved = resolver.openBook(requireNotNull(book.sourceRef))
-                require(resolved.book == book.sourceRef) { "Remote playback returned a different book" }
-                require(resolved.parts.isNotEmpty()) { "Remote playback returned no parts" }
-                remoteSessionId = resolved.id
-                recording.replacePlaylist(
-                    MediaItems.forResolvedSession(book, resolved),
-                    partIndex.coerceIn(0, resolved.parts.lastIndex),
-                    partOffsetMs,
-                    speed,
-                    startPlaying,
-                )
-            } catch (_: Exception) {
-                player.playWhenReady = false
-            } finally {
-                recoveringRemotePlayback = false
+            transitionMutex.withLock {
+                if (remoteCatalogBookId != expectedCatalogBookId ||
+                    remoteSessionId != expectedSessionId ||
+                    remoteRecoveryUsed
+                ) return@withLock
+                val resolver = remoteResolver ?: return@withLock
+                val player = exoPlayer ?: return@withLock
+                val recording = recordingPlayer ?: return@withLock
+                remoteRecoveryUsed = true
+                recoveringRemotePlayback = true
+                val partIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+                val partOffsetMs = player.currentPosition.coerceAtLeast(0L)
+                val speed = player.playbackParameters.speed
+                val startPlaying = player.playWhenReady
+                var openedSessionId: String? = null
+                try {
+                    val book = dependencies.recordingBook(expectedCatalogBookId)
+                        ?: error("Remote book is no longer in the catalog")
+                    val resolved = resolver.openBook(requireNotNull(book.sourceRef))
+                    require(resolved.book == book.sourceRef) { "Remote playback returned a different book" }
+                    require(resolved.parts.isNotEmpty()) { "Remote playback returned no parts" }
+                    openedSessionId = resolved.id
+                    recording.replacePlaylist(
+                        MediaItems.forResolvedSession(book, resolved),
+                        partIndex.coerceIn(0, resolved.parts.lastIndex),
+                        partOffsetMs,
+                        speed,
+                        startPlaying,
+                    )
+                    val oldSessionId = remoteSessionId
+                    remoteSessionId = resolved.id
+                    if (oldSessionId != null && oldSessionId != resolved.id) {
+                        runCatching { resolver.closeSession(oldSessionId) }
+                    }
+                    openedSessionId = null
+                } catch (_: Exception) {
+                    openedSessionId?.let { id ->
+                        if (id != remoteSessionId) runCatching { resolver.closeSession(id) }
+                    }
+                    // Keep the current identity and playlist in place; pause so the caller can
+                    // retry recovery without ever installing a mismatched source.
+                    player.playWhenReady = false
+                } finally {
+                    recoveringRemotePlayback = false
+                }
             }
         }
     }
 
     private fun closeRemoteSession() {
-        val id = remoteSessionId ?: return
-        remoteSessionId = null
-        remoteCatalogBookId = null
-        val resolver = remoteResolver ?: return
-        serviceScope.launch { runCatching { resolver.closeSession(id) } }
+        serviceScope.launch {
+            transitionMutex.withLock { closeRemoteSessionAndWait() }
+        }
     }
 
     private suspend fun closeRemoteSessionAndWait() {
         val id = remoteSessionId ?: return
+        val resolver = remoteResolver
         remoteSessionId = null
-        remoteResolver?.let { runCatching { it.closeSession(id) } }
+        remoteCatalogBookId = null
+        resolver?.let { runCatching { it.closeSession(id) } }
     }
+
+    private data class PreparedPlaylist(
+        val items: List<androidx.media3.common.MediaItem>,
+        val resolver: RemotePlaybackResolver?,
+        val session: ResolvedPlaybackSession?,
+    )
 
     private class DynamicRemoteDataSourceFactory(
         private val resolver: () -> RemotePlaybackResolver?,

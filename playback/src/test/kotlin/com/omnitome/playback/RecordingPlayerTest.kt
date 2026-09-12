@@ -19,6 +19,7 @@ import com.omnitome.model.source.SourcePartRef
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
@@ -437,6 +438,63 @@ class RecordingPlayerTest {
         assertEquals(9_000L, repository.appendProgress.last()?.positionMs)
     }
 
+    @Test
+    fun replacementFlushesOutgoingPositionBeforeInstallingNewIdentity() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val first = fixtureBook().copy(id = "catalog-1")
+        val second = fixtureBook().copy(id = "catalog-2")
+        val target = FakeRecordingPlayerDispatch(first, trace).apply {
+            replacementCatalogBookId = second.id
+            snapshot = snapshot.copy(isPlaying = true, playWhenReady = true, offsetMs = 37_000L)
+        }
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock)
+        dispatcher.load(first)
+        dispatcher.observeCurrent()
+
+        dispatcher.replaceBook(
+            second,
+            emptyList(),
+            startIndex = 0,
+            startPositionMs = 0L,
+            speed = 1f,
+            startPlaying = true,
+        )
+
+        val stop = repository.events.first { it.kind == com.omnitome.model.records.EventKind.STOP }
+        assertEquals(37_000L, stop.actual?.wholeBookMs)
+        assertEquals("catalog-2", dispatcher.currentBook()?.id)
+        assertEquals(listOf("persist-stop", "replace-playlist"), trace.takeLast(2))
+    }
+
+    @Test
+    fun concurrentReplacementsLeaveOneCompleteFinalIdentity() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val first = fixtureBook().copy(id = "catalog-1")
+        val second = fixtureBook().copy(id = "catalog-2")
+        val third = fixtureBook().copy(id = "catalog-3")
+        val target = FakeRecordingPlayerDispatch(first, trace).apply {
+            replacementCatalogBookIds.addLast(second.id)
+            replacementCatalogBookIds.addLast(third.id)
+        }
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock)
+        dispatcher.load(first)
+        dispatcher.observeCurrent()
+
+        listOf(second, third).map { book ->
+            backgroundScope.async {
+                dispatcher.replaceBook(book, emptyList(), 0, 0L, 1f, false)
+            }
+        }.awaitAll()
+
+        assertEquals(third.id, dispatcher.currentBook()?.id)
+        assertEquals(third.id, target.snapshot.catalogBookId)
+        assertEquals(2, trace.count { it == "replace-playlist" })
+    }
+
     private class FakeRecordingPlayerDispatch(
         book: Book,
         private val trace: MutableList<String>,
@@ -453,6 +511,8 @@ class RecordingPlayerTest {
         )
         var failSnapshots = false
         var onDispatch: (() -> Unit)? = null
+        var replacementCatalogBookId: String? = null
+        val replacementCatalogBookIds = ArrayDeque<String>()
 
         override suspend fun snapshot(): RecordingPlayerSnapshot {
             check(!failSnapshots) { "player looper is unavailable" }
@@ -495,6 +555,27 @@ class RecordingPlayerTest {
         }
 
         override suspend fun stopAndClear() = Unit
+
+        override suspend fun replacePlaylist(
+            mediaItems: List<androidx.media3.common.MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+            speed: Float,
+            startPlaying: Boolean,
+        ) {
+            trace += "replace-playlist"
+            val item = mediaItems.getOrNull(startIndex)
+            snapshot = snapshot.copy(
+                catalogBookId = replacementCatalogBookIds.removeFirstOrNull()
+                    ?: replacementCatalogBookId
+                    ?: requireNotNull(item).let { requireNotNull(MediaItems.catalogBookId(it)) },
+                partId = item?.let { MediaItems.partId(it) } ?: "part-1",
+                mediaItemIndex = startIndex,
+                offsetMs = startPositionMs,
+                isPlaying = startPlaying,
+                playWhenReady = startPlaying,
+            )
+        }
     }
 
     private class TraceRecordsRepository(
@@ -562,6 +643,7 @@ class RecordingPlayerTest {
         }
 
         override suspend fun endSession(sessionId: String, atMs: Long, interrupted: Boolean) {
+            trace += "persist-stop"
             sessions[sessionId]?.let { sessions[sessionId] = it.copy(endedAtMs = atMs, interrupted = interrupted) }
         }
 

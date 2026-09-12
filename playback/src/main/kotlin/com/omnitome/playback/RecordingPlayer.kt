@@ -184,6 +184,17 @@ internal interface RecordingPlayerDispatch {
     ): Long? = null
 
     suspend fun stopAndClear()
+
+    /** Installs a fully prepared playlist on the player's application looper. */
+    suspend fun replacePlaylist(
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+        speed: Float,
+        startPlaying: Boolean,
+    ) {
+        error("Playlist replacement is not supported by this player dispatch")
+    }
 }
 
 /**
@@ -209,6 +220,41 @@ internal class RecordingNavigationDispatcher(
         val record = coordinator.load(book)
         loaded = LoadedRecordingBook(book, record)
         record
+    }
+
+    /**
+     * Flushes the outgoing recording from a fresh player snapshot and installs the next
+     * recording/playlist while holding the same operation lock used by seeks and stop.
+     */
+    suspend fun replaceBook(
+        book: Book,
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+        speed: Float,
+        startPlaying: Boolean,
+    ): RecordBook = operations.withLock {
+        val current = loaded
+        val latest = target.snapshot()
+        if (current != null && latest != null && latest.belongsTo(current)) {
+            coordinator.observe(latest.toObservation(current, stopped = true, reason = "stop"))
+        }
+        val record = coordinator.load(book)
+        loaded = LoadedRecordingBook(book, record)
+        target.replacePlaylist(mediaItems, startIndex, startPositionMs, speed, startPlaying)
+        observeCurrent("load")
+        record
+    }
+
+    suspend fun replacePlaylist(
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+        speed: Float,
+        startPlaying: Boolean,
+    ) = operations.withLock {
+        target.replacePlaylist(mediaItems, startIndex, startPositionMs, speed, startPlaying)
+        observeCurrent("load")
     }
 
     suspend fun observeCurrent(reason: String? = null) {
@@ -532,11 +578,27 @@ internal class RecordingPlayer(
     ) {
         rebuildingPlaylist = true
         try {
-            dispatch.replacePlaylist(mediaItems, startIndex, startPositionMs, speed, startPlaying)
+            navigation.replacePlaylist(mediaItems, startIndex, startPositionMs, speed, startPlaying)
         } finally {
             rebuildingPlaylist = false
         }
-        navigation.observeCurrent("load")
+    }
+
+    /** Flushes the outgoing recording before changing identity and playlist. */
+    suspend fun replaceBook(
+        book: Book,
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+        speed: Float,
+        startPlaying: Boolean,
+    ): RecordBook {
+        rebuildingPlaylist = true
+        return try {
+            navigation.replaceBook(book, mediaItems, startIndex, startPositionMs, speed, startPlaying)
+        } finally {
+            rebuildingPlaylist = false
+        }
     }
 
     suspend fun recordedSeek(request: RecordingSeekRequest): Result<HistoryEvent> = navigation.seek(request)
@@ -767,12 +829,7 @@ private class Media3RecordingPlayerDispatch(
         stopAndClearNow()
     }
 
-    fun stopAndClearNow() {
-        player.stop()
-        player.clearMediaItems()
-    }
-
-    suspend fun replacePlaylist(
+    override suspend fun replacePlaylist(
         mediaItems: List<MediaItem>,
         startIndex: Int,
         startPositionMs: Long,
@@ -783,6 +840,11 @@ private class Media3RecordingPlayerDispatch(
         player.setPlaybackSpeed(speed)
         player.prepare()
         player.playWhenReady = startPlaying
+    }
+
+    fun stopAndClearNow() {
+        player.stop()
+        player.clearMediaItems()
     }
 
     private fun MediaItem.snapshot(
