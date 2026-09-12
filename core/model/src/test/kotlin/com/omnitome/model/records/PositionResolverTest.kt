@@ -102,4 +102,84 @@ class PositionResolverTest {
 
         assertTrue(PositionResolver.resolve(saved, layout) is PositionResolution.Unresolved)
     }
+
+    @Test
+    fun approvedMappingResolvesChangedRevisionToTargetIndex() {
+        val saved = SavedPosition("book", "source-p2", 1200, null, "source-revision")
+        val layout = MediaLayout(
+            "target-revision",
+            listOf(LayoutPart("target-p1", 5000), LayoutPart("target-p2", 5000)),
+        )
+
+        assertEquals(
+            PositionResolution.Resolved(1, 1200),
+            PositionResolver.resolve(
+                saved,
+                layout,
+                approvedMapping = mapOf("source-p2" to "target-p2"),
+                approvedRevision = "target-revision",
+            ),
+        )
+    }
+
+    @Test
+    fun changedRevisionRequiresCurrentApprovedRevision() {
+        val saved = SavedPosition("book", "source-p1", 1000, null, "source-revision")
+        val layout = MediaLayout("target-revision", listOf(LayoutPart("target-p1", 5000)))
+
+        assertTrue(
+            PositionResolver.resolve(
+                saved,
+                layout,
+                approvedMapping = mapOf("source-p1" to "target-p1"),
+                approvedRevision = "stale-target-revision",
+            ) is PositionResolution.Unresolved,
+        )
+    }
+
+    @Test
+    fun approvedMappingRejectsUnknownTarget() {
+        val saved = SavedPosition("book", "source-p1", 1000, null, "source-revision")
+        val layout = MediaLayout("target-revision", listOf(LayoutPart("target-p1", 5000)))
+
+        assertTrue(
+            PositionResolver.resolve(
+                saved,
+                layout,
+                approvedMapping = mapOf("source-p1" to "missing-target"),
+                approvedRevision = "target-revision",
+            ) is PositionResolution.Unresolved,
+        )
+    }
+
+    @Test
+    fun approvedMappingValidatesAgainstTargetDuration() {
+        val saved = SavedPosition("book", "source-p1", 5001, null, "source-revision")
+        val layout = MediaLayout("target-revision", listOf(LayoutPart("target-p1", 5000)))
+
+        assertTrue(
+            PositionResolver.resolve(
+                saved,
+                layout,
+                approvedMapping = mapOf("source-p1" to "target-p1"),
+                approvedRevision = "target-revision",
+            ) is PositionResolution.Unresolved,
+        )
+    }
+
+    @Test
+    fun sameRevisionIgnoresApprovedMappingAndUsesStablePart() {
+        val saved = SavedPosition("book", "p1", 1200, null, "same-revision")
+        val layout = MediaLayout("same-revision", listOf(LayoutPart("p1", 5000)))
+
+        assertEquals(
+            PositionResolution.Resolved(0, 1200),
+            PositionResolver.resolve(
+                saved,
+                layout,
+                approvedMapping = mapOf("p1" to "missing-target"),
+                approvedRevision = "wrong-revision",
+            ),
+        )
+    }
 }

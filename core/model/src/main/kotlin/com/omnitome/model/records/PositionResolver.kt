@@ -7,9 +7,32 @@ sealed interface PositionResolution {
 
 /** Resolves saved coordinates only when the current layout proves they are safe to use. */
 object PositionResolver {
-    fun resolve(position: SavedPosition, layout: MediaLayout): PositionResolution {
-        val index = layout.parts.indexOfFirst { it.id == position.partId }
-        if (position.offsetMs < 0L || index < 0 || position.layoutRevision != layout.revision) {
+    /**
+     * Resolves a saved position against [layout].
+     *
+     * A position from the same layout revision keeps the original stable part
+     * ID. A position from another revision requires an explicit mapping that
+     * was validated by the record-linking workflow, and the approved revision
+     * must be this layout's revision. No part title, duration, or index is
+     * treated as identity.
+     */
+    fun resolve(
+        position: SavedPosition,
+        layout: MediaLayout,
+        approvedMapping: Map<String, String> = emptyMap(),
+        approvedRevision: String? = null,
+    ): PositionResolution {
+        val targetPartId = if (position.layoutRevision == layout.revision) {
+            position.partId
+        } else {
+            if (approvedRevision != layout.revision) {
+                return PositionResolution.Unresolved("Audio layout needs review")
+            }
+            approvedMapping[position.partId]
+                ?: return PositionResolution.Unresolved("Audio layout needs review")
+        }
+        val index = layout.parts.indexOfFirst { it.id == targetPartId }
+        if (position.offsetMs < 0L || index < 0) {
             return PositionResolution.Unresolved("Audio layout needs review")
         }
 
