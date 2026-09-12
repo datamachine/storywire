@@ -58,4 +58,15 @@ class RecordsArchiveTest {
         assertThrows(IllegalStateException::class.java) { runBlocking { roomy.create(ArchiveDocument()) } }
         Unit
     }
+
+    @Test
+    fun cumulativePrivateByteLimitRejectsSeveralIndividuallyAllowedStages() = runBlocking {
+        val store = InMemoryArchiveStagingStore(maxStages = 4, maxBytes = 14_000L)
+
+        store.create(ArchiveDocument())
+        store.create(ArchiveDocument())
+        store.create(ArchiveDocument())
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { store.create(ArchiveDocument()) } }
+        Unit
+    }
 }

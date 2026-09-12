@@ -82,32 +82,46 @@ class InMemoryArchiveStagingStore(
     }
 }
 
-/** Conservative, allocation-free estimate used to bound private document retention. */
+/**
+ * Deliberately conservative, allocation-free retained-size budget. It includes fixed object,
+ * list, JSON punctuation, and field overhead plus worst-case escaped UTF-8 width, so short-string
+ * documents cannot evade the aggregate staging cap through per-record overhead.
+ */
 private fun ArchiveDocument.estimatedArchiveBytes(): Long {
-    var total = 1024L
+    var total = 4096L
     fun string(value: String?) {
-        if (value != null) total = total.saturatingAdd(value.length.toLong().saturatingMultiply(4L))
+        if (value != null) {
+            // Six bytes covers JSON escapes; eight also covers UTF-8 expansion/surrogate pairs.
+            total = total.saturatingAdd(16L + value.length.toLong().saturatingMultiply(8L))
+        }
     }
     fun position(value: ArchivePosition?) {
         if (value == null) return
         string(value.recordBookId); string(value.partId); string(value.layoutRevision)
-        total = total.saturatingAdd(32L)
+        total = total.saturatingAdd(256L)
     }
     books.forEach { book ->
+        total = total.saturatingAdd(512L)
         string(book.id); string(book.catalogBookId); string(book.title); string(book.author); string(book.currentLayoutRevision)
-        book.legacyRecovery?.let { string(it.position.recordBookId); string(it.position.partId); string(it.position.layoutRevision); total = total.saturatingAdd(24L) }
+        book.legacyRecovery?.let { position(it.position); total = total.saturatingAdd(128L) }
     }
     layouts.forEach { layout ->
+        total = total.saturatingAdd(512L)
         string(layout.recordBookId); string(layout.revision)
-        layout.parts.forEach { part -> string(part.id); total = total.saturatingAdd(16L) }
+        layout.parts.forEach { part -> string(part.id); total = total.saturatingAdd(256L) }
     }
     bookmarks.forEach { bookmark ->
-        string(bookmark.id); position(bookmark.position); string(bookmark.title); string(bookmark.note); total = total.saturatingAdd(24L)
+        total = total.saturatingAdd(768L)
+        string(bookmark.id); position(bookmark.position); string(bookmark.title); string(bookmark.note)
     }
-    sessions.forEach { session -> string(session.id); string(session.recordBookId); total = total.saturatingAdd(32L) }
+    sessions.forEach { session ->
+        total = total.saturatingAdd(512L)
+        string(session.id); string(session.recordBookId)
+    }
     events.forEach { event ->
+        total = total.saturatingAdd(1_024L)
         string(event.id); string(event.sessionId); position(event.origin); position(event.requested); position(event.actual)
-        string(event.reason); string(event.relatedEventId); total = total.saturatingAdd(48L)
+        string(event.reason); string(event.relatedEventId)
     }
     return total
 }

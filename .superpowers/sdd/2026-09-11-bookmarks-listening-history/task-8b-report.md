@@ -22,8 +22,10 @@ resolve conflicts, modify resume progress, or add document-picker UI.
   100 MiB total retained-size estimate; cancellation after private-store creation removes the
   stage in a non-cancellable cleanup section, including suspending stores.
 - Private retention is explicitly bounded: four concurrent stages and a conservative 100 MiB
-  aggregate estimate. Task 8A's codec independently bounds each input/output to 100 MiB and
-  decoded records to one million before any stage is created.
+  aggregate retained-size budget. The budget includes fixed per-record/list/JSON overhead and
+  worst-case escaped character width, so many short-string records cannot evade the cap. Task
+  8A's codec independently bounds each input/output to 100 MiB and decoded records to one
+  million before any stage is created.
 - `commit` atomically consumes the default private stage, revalidates it, returns a validated
   `ArchiveReport`, and deliberately performs no live-record writes. Task 9 owns merge behavior.
 - Output and input failures/cancellation propagate through the existing bounded `ArchiveCodec`;
@@ -49,7 +51,8 @@ Additional verification:
   output failure propagation, snapshot consistency while a concurrent write occurs after the
   snapshot, discard lifecycle, and cancellation cleanup.
 - Added regression coverage for parser cancellation identity and private staging count/byte
-  limits; the cancellation store test uses a suspending cleanup operation.
+  limits, including cumulative bytes across individually allowed stages; the cancellation store
+  test uses a suspending cleanup operation.
 
 ## Concerns / follow-up
 
