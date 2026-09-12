@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,8 +57,15 @@ import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.app.ui.formatSpeed
 import com.omnitome.app.ui.formatTime
 import com.omnitome.app.ui.formatTimeRemaining
+import com.omnitome.app.ui.records.BookmarkEditor
+import com.omnitome.app.ui.records.BookmarksUiState
+import com.omnitome.app.ui.records.BookmarksViewModel
+import com.omnitome.app.ui.records.bookmarkActionEnabled
+import com.omnitome.app.ui.records.bookmarkFeedbackSlotHeightDp
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
+import java.util.UUID
+import kotlinx.coroutines.launch
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val TIMER_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 60)
@@ -69,12 +77,21 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
     val book by container.playbackController.currentBook.collectAsStateWithLifecycle()
     val sleepRemaining by container.sleepTimer.remainingMs.collectAsStateWithLifecycle()
     val skipIntervalMs by container.skipIntervalMs.collectAsStateWithLifecycle()
+    val b = book
+    val currentBookmarkViewModel: BookmarksViewModel? = b?.let { current ->
+        androidx.lifecycle.viewmodel.compose.viewModel(
+            key = "player-bookmarks-${current.id}",
+            factory = BookmarksViewModel.factory(current),
+        )
+    }
+    val bookmarkUiState by (currentBookmarkViewModel?.uiState ?: kotlinx.coroutines.flow.MutableStateFlow(BookmarksUiState()))
+        .collectAsStateWithLifecycle()
+    val bookmarkScope = rememberCoroutineScope()
+    var editingBookmark by remember { mutableStateOf<com.omnitome.model.records.Bookmark?>(null) }
 
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showTimer by remember { mutableStateOf(false) }
-
-    val b = book
 
     Scaffold(
         topBar = {
@@ -106,6 +123,18 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
                 onShowChapters = { showChapters = true },
                 onShowSpeed = { showSpeed = true },
                 onShowTimer = { showTimer = true },
+                bookmarkState = bookmarkUiState,
+                onBookmark = {
+                    currentBookmarkViewModel?.let { vm ->
+                        bookmarkScope.launch { vm.saveCurrent(UUID.randomUUID().toString()) }
+                    }
+                },
+                onRetryBookmark = {
+                    currentBookmarkViewModel?.let { vm ->
+                        bookmarkScope.launch { vm.saveCurrent(UUID.randomUUID().toString()) }
+                    }
+                },
+                onEditBookmark = { editingBookmark = it },
                 modifier = Modifier.padding(padding),
             )
         }
@@ -135,6 +164,16 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
             onDismiss = { showTimer = false },
         )
     }
+    editingBookmark?.let { bookmark ->
+        BookmarkEditor(
+            bookmark = bookmark,
+            onSave = { edited ->
+                currentBookmarkViewModel?.let { vm -> bookmarkScope.launch { vm.edit(edited) } }
+                editingBookmark = null
+            },
+            onDismiss = { editingBookmark = null },
+        )
+    }
 }
 
 @Composable
@@ -152,6 +191,10 @@ private fun PlayerContent(
     onShowChapters: () -> Unit,
     onShowSpeed: () -> Unit,
     onShowTimer: () -> Unit,
+    bookmarkState: BookmarksUiState = BookmarksUiState(),
+    onBookmark: () -> Unit = {},
+    onRetryBookmark: () -> Unit = {},
+    onEditBookmark: (com.omnitome.model.records.Bookmark) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val duration = state.wholeBookDurationMs
@@ -218,7 +261,7 @@ private fun PlayerContent(
             TextButton(onClick = onRetry) { Text("Retry playback") }
         }
 
-        Spacer(Modifier.height(8.dp))
+        BookmarkFeedbackSlot(state = bookmarkState, onEdit = onEditBookmark, onRetry = onRetryBookmark)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -238,6 +281,9 @@ private fun PlayerContent(
         Spacer(Modifier.height(24.dp))
 
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            FilledTonalButton(onClick = onBookmark, enabled = bookmarkActionEnabled(bookmarkState)) {
+                Text(if (bookmarkState.isSaving) "Saving…" else "Bookmark")
+            }
             FilledTonalButton(onClick = onShowChapters) { Text(if (usesParts(book)) "Parts" else "Chapters") }
             FilledTonalButton(onClick = onShowSpeed) { Text(formatSpeed(state.playbackSpeed)) }
             FilledTonalButton(onClick = onShowTimer) {
@@ -245,6 +291,49 @@ private fun PlayerContent(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun BookmarkFeedbackSlot(
+    state: BookmarksUiState,
+    onEdit: (com.omnitome.model.records.Bookmark) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val hasMessage = state.isSaving || state.bookmarkSaved || state.saveError != null
+    Surface(
+        modifier = Modifier.fillMaxWidth().height(bookmarkFeedbackSlotHeightDp(hasMessage).dp),
+        color = if (state.saveError != null) MaterialTheme.colorScheme.errorContainer
+        else MaterialTheme.colorScheme.surface,
+    ) {
+        when {
+            state.isSaving -> Row(
+                Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Saving bookmark…", style = MaterialTheme.typography.bodySmall)
+            }
+            state.bookmarkSaved -> Row(
+                Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Bookmark saved", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                state.savedBookmark?.let { bookmark ->
+                    TextButton(onClick = { onEdit(bookmark) }) { Text("Edit") }
+                }
+            }
+            state.saveError != null -> Row(
+                Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(state.saveError, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                // Reusing the original operation ID is handled by BookmarksViewModel.
+                TextButton(onClick = onRetry) { Text("Retry") }
+            }
+            else -> Spacer(Modifier.fillMaxSize())
+        }
     }
 }
 

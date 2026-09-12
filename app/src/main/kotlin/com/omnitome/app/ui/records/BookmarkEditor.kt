@@ -1,0 +1,70 @@
+package com.omnitome.app.ui.records
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.omnitome.app.ui.formatTime
+import com.omnitome.model.records.Bookmark
+
+/** Small editor for the personal fields of a bookmark. Position and identity are read-only. */
+@Composable
+fun BookmarkEditor(
+    bookmark: Bookmark,
+    onSave: (Bookmark) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var title by remember(bookmark.id, bookmark.updatedAtMs) { mutableStateOf(bookmark.title.orEmpty()) }
+    var note by remember(bookmark.id, bookmark.updatedAtMs) { mutableStateOf(bookmark.note.orEmpty()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit bookmark") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "${bookmark.position.partId} · ${formatTime(bookmark.position.offsetMs)}",
+                    modifier = Modifier.semantics { contentDescription = "Bookmark position, cannot be edited" },
+                )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note") },
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(editedBookmark(bookmark, title, note)) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

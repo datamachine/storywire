@@ -1,0 +1,315 @@
+package com.omnitome.app.ui.records
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.formatTime
+import com.omnitome.model.Book
+import com.omnitome.model.records.Bookmark
+import com.omnitome.model.records.PositionResolution
+import com.omnitome.model.records.PositionResolver
+import com.omnitome.model.records.RecordBook
+import kotlinx.coroutines.launch
+
+/** Lists personal bookmarks for either a stable catalog ID or an already-known record ID. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BookmarksScreen(
+    container: AppContainer,
+    catalogBookId: String? = null,
+    recordBookId: String? = null,
+    onBack: () -> Unit,
+    onOpenPlayer: () -> Unit = {},
+) {
+    val books by container.libraryRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
+    val catalogBook = catalogBookId?.let { id -> books.firstOrNull { it.id == id } }
+    val vm: BookmarksViewModel? = when {
+        catalogBook != null -> viewModel(
+            key = "bookmarks-catalog-${catalogBook.id}",
+            factory = BookmarksViewModel.factory(catalogBook),
+        )
+        recordBookId != null -> viewModel(
+            key = "bookmarks-record-$recordBookId",
+            factory = BookmarksViewModel.factory(recordBookId),
+        )
+        else -> null
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Bookmarks") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (vm == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                if (catalogBookId != null) CircularProgressIndicator()
+                else Text("No bookmark record selected")
+            }
+        } else {
+            BookmarksContent(
+                vm = vm,
+                catalogBook = catalogBook,
+                container = container,
+                onOpenPlayer = onOpenPlayer,
+                modifier = Modifier.padding(padding),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookmarksContent(
+    vm: BookmarksViewModel,
+    catalogBook: Book?,
+    container: AppContainer,
+    onOpenPlayer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val recordState by vm.recordState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf<Bookmark?>(null) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+
+    val recordBook = recordState.recordBook
+    val title = recordBook?.title ?: catalogBook?.title ?: "Book bookmarks"
+    val mediaUnavailable = catalogBook == null || recordBook == null || recordState.isUnavailable
+
+    Column(modifier.fillMaxSize()) {
+        if (recordState.isUnavailable) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Bookmarks are temporarily unavailable", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        recordState.attachmentError ?: "Try again when this book is available.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (recordState.retainedBooks.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Retained records", style = MaterialTheme.typography.labelMedium)
+                        recordState.retainedBooks.forEach { retained ->
+                            Text(
+                                "${retained.title} · ${retained.id}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        uiState.editError?.let { error ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                Text(error, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (actionError != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(actionError!!, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { actionError = null }) { Text("Dismiss") }
+                }
+            }
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+        if (bookmarks.isEmpty()) {
+            Text(
+                "No bookmarks yet. Save one from the player while listening.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(bookmarks, key = { it.id }) { bookmark ->
+                    BookmarkRow(
+                        bookmark = bookmark,
+                        recordBook = recordBook,
+                        catalogBook = catalogBook,
+                        playbackEnabled = !mediaUnavailable,
+                        onJump = {
+                            scope.launch {
+                                val result = jumpToBookmark(container, catalogBook, recordBook, bookmark)
+                                if (result.isSuccess) onOpenPlayer()
+                                else actionError = result.exceptionOrNull()?.message ?: "Could not restore bookmark"
+                            }
+                        },
+                        onEdit = { editing = bookmark },
+                        onDelete = { scope.launch { vm.delete(bookmark.id) } },
+                    )
+                    HorizontalDivider()
+                }
+            }
+        }
+        uiState.deletedBookmark?.let { deleted ->
+            Surface(
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Bookmark deleted", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { scope.launch { vm.undoDelete() } }) { Text("Undo") }
+                }
+            }
+        }
+    }
+
+    editing?.let { bookmark ->
+        BookmarkEditor(
+            bookmark = bookmark,
+            onSave = { edited ->
+                scope.launch {
+                    vm.edit(edited)
+                    editing = null
+                }
+            },
+            onDismiss = { editing = null },
+        )
+    }
+}
+
+@Composable
+internal fun BookmarkRow(
+    bookmark: Bookmark,
+    recordBook: RecordBook?,
+    catalogBook: Book?,
+    playbackEnabled: Boolean,
+    onJump: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val partTitle = catalogBook?.chapters?.firstOrNull { it.id == bookmark.position.partId }?.title
+        ?: catalogBook?.parts?.firstOrNull { it.id == bookmark.position.partId }?.title
+        ?: recordBook?.layout?.parts?.firstOrNull { it.id == bookmark.position.partId }?.id
+        ?: bookmark.position.partId
+    val context = "$partTitle · ${formatTime(bookmark.position.offsetMs)}"
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(
+            bookmark.title?.takeIf { it.isNotBlank() } ?: "Untitled bookmark",
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(context, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        bookmark.note?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = onJump,
+                enabled = playbackEnabled,
+                modifier = Modifier.semantics { contentDescription = "Jump to bookmark at $context" },
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(Modifier.width(4.dp))
+                Text(if (playbackEnabled) "Jump" else "Unavailable")
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.semantics { contentDescription = "Edit bookmark" }) {
+                Icon(Icons.Filled.Edit, contentDescription = null)
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.semantics { contentDescription = "Delete bookmark" }) {
+                Icon(Icons.Filled.Delete, contentDescription = null)
+            }
+        }
+    }
+}
+
+private suspend fun jumpToBookmark(
+    container: AppContainer,
+    catalogBook: Book?,
+    recordBook: RecordBook?,
+    bookmark: Bookmark,
+): Result<Unit> {
+    val book = catalogBook ?: return Result.failure(IllegalStateException("Book media is unavailable"))
+    val record = recordBook ?: return Result.failure(IllegalStateException("Bookmark record is unavailable"))
+    val resolution = PositionResolver.resolve(bookmark.position, record.layout)
+    if (resolution !is PositionResolution.Resolved) {
+        return Result.failure(IllegalStateException((resolution as PositionResolution.Unresolved).reason))
+    }
+    if (container.playbackController.currentBookId() == book.id) {
+        return container.playbackController.restore(bookmark.position)
+    }
+    val startMs = bookmark.position.wholeBookMs
+        ?: book.wholeBookPosition(resolution.partIndex, resolution.offsetMs)
+    return runCatching {
+        container.playBook(
+            book = book,
+            positionMs = startMs,
+            partIndex = resolution.partIndex,
+            navigationCause = "bookmark",
+        )
+    }
+}

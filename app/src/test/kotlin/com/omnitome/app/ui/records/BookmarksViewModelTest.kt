@@ -62,6 +62,7 @@ class BookmarksViewModelTest {
         save.join()
 
         assertTrue(vm.uiState.value.bookmarkSaved)
+        assertEquals(savedBookmark, vm.uiState.value.savedBookmark)
         assertEquals(savedBookmark, vm.bookmarks.value.single())
     }
 

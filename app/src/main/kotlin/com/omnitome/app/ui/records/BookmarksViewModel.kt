@@ -42,6 +42,7 @@ private val systemBookmarkClock = BookmarkClock { System.currentTimeMillis() }
 data class BookmarksUiState(
     val isSaving: Boolean = false,
     val bookmarkSaved: Boolean = false,
+    val savedBookmark: Bookmark? = null,
     val saveError: String? = null,
     val editError: String? = null,
     val deletedBookmark: Bookmark? = null,
@@ -179,7 +180,7 @@ class BookmarksViewModel(
                 retainedOperationId = null
                 retainedBookmark = null
             }
-            _uiState.update { it.copy(isSaving = false, bookmarkSaved = true, saveError = null) }
+            _uiState.update { it.copy(isSaving = false, bookmarkSaved = true, savedBookmark = result, saveError = null) }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             val captured = (error as? BookmarkCaptureFailure)?.capturedBookmark

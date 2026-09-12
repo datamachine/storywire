@@ -1,0 +1,31 @@
+package com.omnitome.app.ui.records
+
+import com.omnitome.model.records.Bookmark
+
+/** Pure interaction rules shared by bookmark Compose surfaces and their unit tests. */
+internal fun bookmarkActionEnabled(state: BookmarksUiState): Boolean = !state.isSaving
+
+/** The feedback slot is deliberately fixed so transport controls never move. */
+internal fun bookmarkFeedbackSlotHeightDp(hasMessage: Boolean): Int = 64
+
+internal enum class BookmarkRowAction { IncidentalContact, Jump, Edit, Delete }
+
+internal fun dispatchBookmarkRowAction(
+    action: BookmarkRowAction,
+    bookmark: Bookmark,
+    onJump: (String) -> Unit,
+    onEdit: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    when (action) {
+        BookmarkRowAction.IncidentalContact -> Unit
+        BookmarkRowAction.Jump -> onJump(bookmark.id)
+        BookmarkRowAction.Edit -> onEdit(bookmark.id)
+        BookmarkRowAction.Delete -> onDelete(bookmark.id)
+    }
+}
+
+internal fun editedBookmark(bookmark: Bookmark, title: String, note: String): Bookmark = bookmark.copy(
+    title = title.trim().takeIf { it.isNotEmpty() },
+    note = note.trim().takeIf { it.isNotEmpty() },
+)

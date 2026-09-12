@@ -17,16 +17,19 @@ import com.omnitome.app.ui.library.LibraryScreen
 import com.omnitome.app.ui.player.MiniPlayer
 import com.omnitome.app.ui.player.PlayerScreen
 import com.omnitome.app.ui.remote.RemoteLibraryScreen
+import com.omnitome.app.ui.records.BookmarksScreen
 import com.omnitome.app.ui.settings.SettingsScreen
 
 object Routes {
     const val LIBRARY = "library"
     const val BOOK_DETAILS = "book/{bookId}"
+    const val BOOKMARKS = "book/{bookId}/bookmarks"
     const val PLAYER = "player"
     const val SETTINGS = "settings"
     const val REMOTE_LIBRARY = "remote-library"
 
     fun bookDetails(id: String) = "book/$id"
+    fun bookmarks(catalogBookId: String) = "book/$catalogBookId/bookmarks"
 }
 
 @Composable
@@ -71,6 +74,16 @@ fun OmnitomeApp(container: AppContainer) {
                     bookId = bookId,
                     onBack = { navController.popBackStack() },
                     onPlay = { navController.navigate(Routes.PLAYER) },
+                    onBookmarks = { navController.navigate(Routes.bookmarks(bookId)) },
+                )
+            }
+            composable(Routes.BOOKMARKS) { entry ->
+                val bookId = entry.arguments?.getString("bookId").orEmpty()
+                BookmarksScreen(
+                    container = container,
+                    catalogBookId = bookId,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(Routes.PLAYER) },
                 )
             }
             composable(Routes.PLAYER) {
