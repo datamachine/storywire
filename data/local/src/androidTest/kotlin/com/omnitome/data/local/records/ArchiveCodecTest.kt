@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -19,6 +20,15 @@ class ArchiveCodecTest {
         codec.write(fixture(), output)
 
         val decoded = codec.read(ByteArrayInputStream(output.toByteArray()))
+
+        assertEquals(fixture(), decoded)
+        assertEquals("content://looks-like-a-uri-but-is-only-a-note", decoded.bookmarks.single().note)
+    }
+
+    @Test
+    fun sanitizedResourceFixtureIsReadableAndRemainsInert() = runBlocking {
+        val input = requireNotNull(ArchiveCodecTest::class.java.classLoader?.getResourceAsStream("records/multipart-interrupted-pending.json"))
+        val decoded = codec.read(input)
 
         assertEquals(fixture(), decoded)
         assertEquals("content://looks-like-a-uri-but-is-only-a-note", decoded.bookmarks.single().note)
@@ -55,6 +65,18 @@ class ArchiveCodecTest {
         val unknown = """{"format":"omnitome-records","version":1,"uri":"file:///secret","books":[],"layouts":[],"bookmarks":[],"sessions":[],"events":[]}"""
         assertThrows(IllegalArgumentException::class.java) { runBlocking { codec.read(unknown.bytes()) } }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { codec.read(WhitespaceStream(ArchiveValidator.MAX_BYTES + 1L)) } }
+    }
+
+    @Test
+    fun eachTopLevelRecordArrayEnforcesTheRecordBudgetBeforeMaterializingAnItem() = runBlocking {
+        val fixture = requireNotNull(ArchiveCodecTest::class.java.classLoader?.getResourceAsStream("records/oversized-record-limit.json"))
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val limited = ArchiveCodec(maxRecords = 0L)
+        listOf("books", "layouts", "bookmarks", "sessions", "events").forEach { arrayName ->
+            val input = fixture.replace("\"$arrayName\":[]", "\"$arrayName\":[{}]").bytes()
+            val error = assertThrows(IllegalArgumentException::class.java) { runBlocking { limited.read(input) } }
+            assertTrue(error.message.orEmpty().contains("record limit"))
+        }
     }
 
     private fun String.bytes() = ByteArrayInputStream(toByteArray(Charsets.UTF_8))

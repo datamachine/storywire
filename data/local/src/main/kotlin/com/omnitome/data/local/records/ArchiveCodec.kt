@@ -22,7 +22,12 @@ import kotlin.coroutines.coroutineContext
 /** Streaming JSON codec for the deliberately small and portable archive format. */
 class ArchiveCodec(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val maxRecords: Long = ArchiveValidator.MAX_RECORDS,
 ) {
+    init {
+        require(maxRecords in 0L..ArchiveValidator.MAX_RECORDS) { "Record limit is outside archive bounds" }
+    }
+
     suspend fun read(input: InputStream): ArchiveDocument = withContext(ioDispatcher) {
         val bounded = BoundedInputStream(input, ArchiveValidator.MAX_BYTES)
         val decoder = StandardCharsets.UTF_8.newDecoder()
@@ -31,7 +36,7 @@ class ArchiveCodec(
         val reader = JsonReader(InputStreamReader(bounded, decoder))
         reader.isLenient = false
         val document = try {
-            readDocument(reader, RecordBudget())
+            readDocument(reader, RecordBudget(maxRecords))
         } catch (error: ArchiveFormatException) {
             throw error
         } catch (error: ArchiveLimitException) {
@@ -105,9 +110,9 @@ class ArchiveCodec(
                 "version" -> version = integer(reader, "version")
                 "books" -> books = readArray(reader, budget) { readBook(reader, budget) }
                 "layouts" -> layouts = readArray(reader, budget) { readLayout(reader, budget) }
-                "bookmarks" -> bookmarks = readArray(reader, budget) { readBookmark(reader) }
-                "sessions" -> sessions = readArray(reader, budget) { readSession(reader) }
-                "events" -> events = readArray(reader, budget) { readEvent(reader) }
+                "bookmarks" -> bookmarks = readArray(reader, budget) { budget.consume(); readBookmark(reader) }
+                "sessions" -> sessions = readArray(reader, budget) { budget.consume(); readSession(reader) }
+                "events" -> events = readArray(reader, budget) { budget.consume(); readEvent(reader) }
             }
         }
         requireField(format, "format")
@@ -439,10 +444,10 @@ class ArchiveCodec(
         }
     }
 
-    private class RecordBudget(private var count: Long = 0L) {
+    private class RecordBudget(private val limit: Long, private var count: Long = 0L) {
         fun consume() {
             count++
-            if (count > ArchiveValidator.MAX_RECORDS) throw ArchiveLimitException("Archive record limit exceeded")
+            if (count > limit) throw ArchiveLimitException("Archive record limit exceeded")
         }
     }
 

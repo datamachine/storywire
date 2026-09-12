@@ -66,6 +66,7 @@ object ArchiveValidator {
             id(session.id, "session ID")
             require(session.recordBookId in books) { "Session references a missing book" }
             require(session.startedAtMs >= 0L) { "Session start time is negative" }
+            require(session.endedAtMs == null || session.endedAtMs >= 0L) { "Session end time is negative" }
             require(session.sessionOrdinal >= 0L) { "Session ordinal is negative" }
             require(ordinals.add(session.recordBookId to session.sessionOrdinal)) {
                 "Duplicate session ordinal for book ${session.recordBookId}"

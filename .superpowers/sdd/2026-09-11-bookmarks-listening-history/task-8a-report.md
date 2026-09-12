@@ -14,16 +14,18 @@ Implemented the v1 archive models, pure validator, streaming Android JSON codec,
 ## Validation and streaming behavior
 
 - `ArchiveValidator.MAX_BYTES` is 100 MiB and `MAX_RECORDS` is 1,000,000; `supportsVersion(1)` is true and version 2 is unsupported.
+- The streaming record budget is consumed before decoding each book/layout/part/bookmark/session/event item. A bounded test budget is available to exercise the same pre-materialization path without constructing a JSON payload larger than the byte cap.
 - Duplicate object keys, duplicate IDs, duplicate per-book session ordinals, duplicate per-session event sequences, unknown/resource-like fields, invalid enums, missing references, negative coordinates, offsets beyond known part duration, and malformed required fields are rejected.
+- All archive millisecond fields, including nullable session end times, reject negative values.
 - `ArchiveCodec` uses Android `JsonReader`/`JsonWriter`, strict UTF-8 decoding, a counted input stream, output byte bound, strict trailing-content detection, lexical integer parsing, and coroutine cancellation checks at record boundaries.
 - Input limits are enforced as the stream is consumed and before the decoded document is returned, with no live-record mutation or database dependency.
 
 ## Tests and verification
 
-- `./gradlew :data:local:testDebugUnitTest --console=plain`: passed, 25 tests, zero failures/errors.
+- `./gradlew :data:local:testDebugUnitTest --console=plain`: passed, 26 tests, zero failures/errors.
 - `./gradlew :data:local:compileDebugAndroidTestKotlin --console=plain`: passed.
 - `git diff --check`: passed after staging.
-- Instrumented codec runtime tests are present but were not executable in this environment because `adb devices` reported no connected/emulated device.
+- Instrumented codec runtime tests cover the sanitized resource fixture, strict malformed input, byte cap, and each top-level record-array budget path. They were not executable in this environment because `adb devices` reported no connected/emulated device.
 
 ## Concerns / follow-up
 

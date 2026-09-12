@@ -49,6 +49,14 @@ class ArchiveValidatorTest {
         }
     }
 
+    @Test
+    fun negativeSessionEndTimeIsRejected() {
+        val invalid = fixture().copy(
+            sessions = listOf(fixture().sessions.single().copy(endedAtMs = -1L)),
+        )
+        assertThrows(IllegalArgumentException::class.java) { ArchiveValidator.validate(invalid) }
+    }
+
     private val position = ArchivePosition("book-1", "part-2", 5_000L, 65_000L, "layout-1")
     private val book = ArchiveBook("book-1", null, "Multipart", "Author", "layout-1")
     private val bookmark = ArchiveBookmark("bookmark-1", position, "A place", "content://note-looking-text", 10L, 11L)
