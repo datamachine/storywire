@@ -515,6 +515,7 @@ internal class RecordingPlayer(
     private val scope: CoroutineScope,
     clock: RecordingClock = SystemRecordingClock,
     operationIdSupplier: () -> String = { UUID.randomUUID().toString() },
+    private val onExternalStop: (() -> Unit)? = null,
 ) : ForwardingPlayer(delegate) {
     private val dispatch = Media3RecordingPlayerDispatch(delegate)
     private val navigation = RecordingNavigationDispatcher(coordinator, dispatch, scope, clock)
@@ -678,7 +679,7 @@ internal class RecordingPlayer(
     )
 
     override fun stop() {
-        scope.launch { navigation.stopAndFlush() }
+        onExternalStop?.invoke() ?: scope.launch { navigation.stopAndFlush() }
     }
 
     private fun enqueue(request: RecordingSeekRequest) {
