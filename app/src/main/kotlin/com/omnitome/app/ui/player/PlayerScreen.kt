@@ -268,7 +268,7 @@ fun PlayerScreen(
                 container.startSleepTimer(minutes * 60_000L)
                 showTimer = false
             },
-            onCancelTimer = container.sleepTimer::cancel,
+            onCancelTimer = container::cancelSleepTimer,
             onDismiss = { showTimer = false },
         )
     }

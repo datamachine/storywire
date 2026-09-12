@@ -12,7 +12,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,6 +48,14 @@ class AppContainer(context: Context) {
 
     val sleepTimer = SleepTimer(applicationScope, AccelerometerMotionResetMonitor(appContext))
 
+    private val sleepTimerStarts = SleepTimerStartCoordinator(
+        scope = applicationScope,
+        readResetOnMovement = { preferencesStore.resetSleepTimerOnMovement.first() },
+        startTimer = { durationMs, resetOnMovement ->
+            sleepTimer.start(durationMs, resetOnMovement = resetOnMovement) { playbackController.pause() }
+        },
+    )
+
     val remoteConnectionCoordinator = RemoteConnectionCoordinator(
         context = appContext,
         scope = applicationScope,
@@ -56,7 +63,7 @@ class AppContainer(context: Context) {
         recordsRepository = recordsRepository,
         playbackController = playbackController,
         onResolverChanged = { remotePlaybackResolver = it },
-        onPlaybackStopped = { sleepTimer.cancel() },
+        onPlaybackStopped = ::cancelSleepTimer,
     )
 
     val skipIntervalMs = preferencesStore.skipIntervalMs.stateIn(applicationScope, SharingStarted.Eagerly, 30_000L)
@@ -67,10 +74,12 @@ class AppContainer(context: Context) {
 
     /** Starts the sleep timer to pause playback after [durationMs]. */
     fun startSleepTimer(durationMs: Long) {
-        applicationScope.launch {
-            val resetOnMovement = preferencesStore.resetSleepTimerOnMovement.first()
-            sleepTimer.start(durationMs, resetOnMovement = resetOnMovement) { playbackController.pause() }
-        }
+        sleepTimerStarts.start(durationMs)
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerStarts.cancel()
+        sleepTimer.cancel()
     }
 
     /** Restores the most recently played, unfinished book (paused) on app start. */
@@ -124,7 +133,7 @@ class AppContainer(context: Context) {
     suspend fun deleteBook(bookId: String) = operations.withLock {
         playbackController.connect()
         if (playbackController.currentBookId() == bookId) {
-            sleepTimer.cancel()
+            cancelSleepTimer()
             playbackController.stopAndFlush()
         }
         recordsRepository.detach(setOf(bookId))
@@ -133,7 +142,7 @@ class AppContainer(context: Context) {
 
     suspend fun clearLibrary() = operations.withLock {
         val bookIds = libraryRepository.observeBooks().first().mapTo(mutableSetOf()) { it.id }
-        sleepTimer.cancel()
+        cancelSleepTimer()
         playbackController.stopAndFlush()
         recordsRepository.detach(bookIds)
         libraryRepository.clearLibrary()
