@@ -3,6 +3,7 @@ package com.omnitome.app.di
 import android.content.Context
 import com.omnitome.data.local.PreferencesStore
 import com.omnitome.data.local.createLocalData
+import com.omnitome.playback.AccelerometerMotionResetMonitor
 import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.playback.SleepTimer
@@ -45,7 +46,7 @@ class AppContainer(context: Context) {
     @Volatile
     var remotePlaybackResolver: RemotePlaybackResolver? = null
 
-    val sleepTimer = SleepTimer(applicationScope)
+    val sleepTimer = SleepTimer(applicationScope, AccelerometerMotionResetMonitor(appContext))
 
     val remoteConnectionCoordinator = RemoteConnectionCoordinator(
         context = appContext,
