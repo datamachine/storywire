@@ -170,6 +170,7 @@ class DatabaseMigrationTest {
                 OmnitomeDatabase.MIGRATION_1_2,
                 OmnitomeDatabase.MIGRATION_2_3,
                 OmnitomeDatabase.MIGRATION_3_4,
+                OmnitomeDatabase.MIGRATION_4_5,
             )
             .build()
         try {
