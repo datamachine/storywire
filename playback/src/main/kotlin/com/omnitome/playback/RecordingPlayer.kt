@@ -156,6 +156,12 @@ internal interface RecordingPlayerDispatch {
     suspend fun resolve(request: RecordingSeekRequest): RecordingPlayerSnapshot?
     suspend fun dispatch(request: RecordingSeekRequest)
 
+    /** Synchronous application-looper snapshot used by service teardown when available. */
+    fun snapshotNow(): RecordingPlayerSnapshot? = null
+
+    /** Snapshot a Media3 callback position when the concrete dispatch can decode its metadata. */
+    fun snapshot(position: Player.PositionInfo): RecordingPlayerSnapshot? = null
+
     /** Starts a correlated dispatch; legacy test doubles may use the basic dispatch implementation. */
     suspend fun dispatch(
         request: RecordingSeekRequest,
@@ -184,6 +190,9 @@ internal interface RecordingPlayerDispatch {
     ): Long? = null
 
     suspend fun stopAndClear()
+
+    /** Synchronous application-looper stop used by service teardown when available. */
+    fun stopAndClearNow() = Unit
 
     /** Installs a fully prepared playlist on the player's application looper. */
     suspend fun replacePlaylist(
@@ -516,8 +525,9 @@ internal class RecordingPlayer(
     clock: RecordingClock = SystemRecordingClock,
     operationIdSupplier: () -> String = { UUID.randomUUID().toString() },
     private val onExternalStop: (() -> Unit)? = null,
+    dispatchOverride: RecordingPlayerDispatch? = null,
 ) : ForwardingPlayer(delegate) {
-    private val dispatch = Media3RecordingPlayerDispatch(delegate)
+    private val dispatch = dispatchOverride ?: Media3RecordingPlayerDispatch(delegate)
     private val navigation = RecordingNavigationDispatcher(coordinator, dispatch, scope, clock)
     private val nextOperationId = operationIdSupplier
 
@@ -628,6 +638,52 @@ internal class RecordingPlayer(
         delegate.removeListener(listener)
     }
 
+    // Playlist ownership stays in PlaybackService. MediaSession normally enforces this through
+    // the negotiated player commands, but keep the forwarding player safe if a caller reaches it
+    // directly or a stale controller invokes a command after reconnecting.
+    override fun isCommandAvailable(command: Int): Boolean =
+        !PlaybackCommandPolicy.isPlaylistMutation(command) && super.isCommandAvailable(command)
+
+    override fun getAvailableCommands(): Player.Commands =
+        PlaybackCommandPolicy.withoutPlaylistMutation(super.getAvailableCommands())
+
+    override fun setMediaItems(mediaItems: List<MediaItem>) = rejectPlaylistMutation()
+
+    override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) =
+        rejectPlaylistMutation()
+
+    override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) =
+        rejectPlaylistMutation()
+
+    override fun setMediaItem(mediaItem: MediaItem) = rejectPlaylistMutation()
+
+    override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) = rejectPlaylistMutation()
+
+    override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) = rejectPlaylistMutation()
+
+    override fun addMediaItem(mediaItem: MediaItem) = rejectPlaylistMutation()
+
+    override fun addMediaItem(index: Int, mediaItem: MediaItem) = rejectPlaylistMutation()
+
+    override fun addMediaItems(mediaItems: List<MediaItem>) = rejectPlaylistMutation()
+
+    override fun addMediaItems(index: Int, mediaItems: List<MediaItem>) = rejectPlaylistMutation()
+
+    override fun moveMediaItem(currentIndex: Int, newIndex: Int) = rejectPlaylistMutation()
+
+    override fun moveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int) = rejectPlaylistMutation()
+
+    override fun replaceMediaItem(index: Int, mediaItem: MediaItem) = rejectPlaylistMutation()
+
+    override fun replaceMediaItems(fromIndex: Int, toIndex: Int, mediaItems: List<MediaItem>) =
+        rejectPlaylistMutation()
+
+    override fun removeMediaItem(index: Int) = rejectPlaylistMutation()
+
+    override fun removeMediaItems(fromIndex: Int, toIndex: Int) = rejectPlaylistMutation()
+
+    override fun clearMediaItems() = rejectPlaylistMutation()
+
     override fun seekToDefaultPosition() = enqueue(
         RecordingSeekRequest(nextOperationId(), RecordingSeekKind.DEFAULT_CURRENT, cause = "external_default"),
     )
@@ -686,6 +742,9 @@ internal class RecordingPlayer(
         scope.launch { navigation.seek(request) }
     }
 
+    private fun rejectPlaylistMutation(): Nothing =
+        throw UnsupportedOperationException("Playlist mutation is owned by PlaybackService")
+
     private fun playWhenReadyCause(reason: Int): String = when (reason) {
         Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "audio_focus"
         Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "audio_becoming_noisy"
@@ -723,12 +782,12 @@ private class Media3RecordingPlayerDispatch(
         snapshotNow()
     }
 
-    fun snapshotNow(): RecordingPlayerSnapshot? {
+    override fun snapshotNow(): RecordingPlayerSnapshot? {
         val item = player.currentMediaItem ?: return null
         return item.snapshot(player.currentMediaItemIndex, player.currentPosition, player)
     }
 
-    fun snapshot(position: Player.PositionInfo): RecordingPlayerSnapshot? {
+    override fun snapshot(position: Player.PositionInfo): RecordingPlayerSnapshot? {
         val item = position.mediaItem ?: return null
         return item.snapshot(
             mediaItemIndex = position.mediaItemIndex,
@@ -846,7 +905,7 @@ private class Media3RecordingPlayerDispatch(
         player.playWhenReady = startPlaying
     }
 
-    fun stopAndClearNow() {
+    override fun stopAndClearNow() {
         player.stop()
         player.clearMediaItems()
     }

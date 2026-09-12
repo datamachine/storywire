@@ -182,9 +182,12 @@ class PlaybackService : MediaSessionService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
+            val defaults = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
             val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            builder.setAvailablePlayerCommands(
+                PlaybackCommandPolicy.withoutPlaylistMutation(defaults.availablePlayerCommands),
+            )
             if (controller.packageName == packageName) {
-                val defaults = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
                 builder.setAvailableSessionCommands(
                     defaults.availableSessionCommands.buildUpon()
                         .addSessionCommands(RecordingCommands.commands)
@@ -192,6 +195,17 @@ class PlaybackService : MediaSessionService() {
                 )
             }
             return builder.build()
+        }
+
+        @Suppress("DEPRECATION")
+        override fun onPlayerCommandRequest(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            playerCommand: Int,
+        ): Int = if (PlaybackCommandPolicy.isPlaylistMutation(playerCommand)) {
+            SessionError.ERROR_PERMISSION_DENIED
+        } else {
+            SessionResult.RESULT_SUCCESS
         }
 
         override fun onCustomCommand(

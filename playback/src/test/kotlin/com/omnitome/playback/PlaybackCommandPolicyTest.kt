@@ -1,0 +1,147 @@
+package com.omnitome.playback
+
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import com.omnitome.model.Book
+import com.omnitome.model.PlaybackProgress
+import com.omnitome.model.records.Bookmark
+import com.omnitome.model.records.HistoryEvent
+import com.omnitome.model.records.HistorySession
+import com.omnitome.model.records.RecordBook
+import com.omnitome.model.records.RecordsRepository
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlaybackCommandPolicyTest {
+
+    @Test
+    fun trustedControllerNegotiationKeepsTransportButDeniesPlaylistMutation() {
+        val trustedDefaults = setOf(
+            Player.COMMAND_SET_MEDIA_ITEM,
+            Player.COMMAND_CHANGE_MEDIA_ITEMS,
+            Player.COMMAND_PLAY_PAUSE,
+            Player.COMMAND_STOP,
+            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_SEEK_BACK,
+            Player.COMMAND_SEEK_FORWARD,
+        )
+
+        val negotiated = PlaybackCommandPolicy.withoutPlaylistMutation(trustedDefaults)
+
+        assertFalse(Player.COMMAND_SET_MEDIA_ITEM in negotiated)
+        assertFalse(Player.COMMAND_CHANGE_MEDIA_ITEMS in negotiated)
+        assertTrue(Player.COMMAND_PLAY_PAUSE in negotiated)
+        assertTrue(Player.COMMAND_STOP in negotiated)
+        assertTrue(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM in negotiated)
+        assertTrue(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM in negotiated)
+        assertTrue(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM in negotiated)
+        assertTrue(Player.COMMAND_SEEK_BACK in negotiated)
+        assertTrue(Player.COMMAND_SEEK_FORWARD in negotiated)
+    }
+
+    @Test
+    fun aTrustedControllerMutationAttemptLeavesPlaylistAndRecordingIdentityUnchanged() = runTest {
+        assertTrue(PlaybackCommandPolicy.isPlaylistMutation(Player.COMMAND_SET_MEDIA_ITEM))
+        assertTrue(PlaybackCommandPolicy.isPlaylistMutation(Player.COMMAND_CHANGE_MEDIA_ITEMS))
+        assertFalse(PlaybackCommandPolicy.isPlaylistMutation(Player.COMMAND_PLAY_PAUSE))
+
+        val originalPlaylist = listOf(MediaItem.Builder().setMediaId("part-0").build())
+        val delegate = playerProxy()
+        val dispatch = TestDispatch(originalPlaylist.toMutableList())
+        val coordinator = RecordingCoordinator(UnusedRecordsRepository, scope = backgroundScope)
+        val recording = RecordingPlayer(
+            delegate = delegate,
+            coordinator = coordinator,
+            scope = backgroundScope,
+            dispatchOverride = dispatch,
+        )
+        try {
+            val result = runCatching {
+                recording.setMediaItems(
+                    listOf(MediaItem.Builder().setMediaId("attacker-item").build()),
+                )
+            }
+
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is UnsupportedOperationException)
+            assertEquals(originalPlaylist, dispatch.playlist)
+            assertEquals(null, recording.currentBook())
+        } finally {
+            recording.close()
+        }
+    }
+
+    private fun playerProxy(): Player = Proxy.newProxyInstance(
+        Player::class.java.classLoader,
+        arrayOf(Player::class.java),
+    ) { _, method, _ ->
+        when (method.returnType) {
+            Boolean::class.javaPrimitiveType -> false
+            Int::class.javaPrimitiveType -> 0
+            Long::class.javaPrimitiveType -> 0L
+            Float::class.javaPrimitiveType -> 0f
+            Double::class.javaPrimitiveType -> 0.0
+            else -> null
+        }
+    } as Player
+
+    private class TestDispatch(
+        var playlist: MutableList<MediaItem>,
+    ) : RecordingPlayerDispatch {
+        override suspend fun snapshot(): RecordingPlayerSnapshot? = null
+        override suspend fun resolve(request: RecordingSeekRequest): RecordingPlayerSnapshot? = null
+        override suspend fun dispatch(request: RecordingSeekRequest) = Unit
+        override suspend fun stopAndClear() {
+            playlist.clear()
+        }
+
+        override suspend fun replacePlaylist(
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+            speed: Float,
+            startPlaying: Boolean,
+        ) {
+            playlist = mediaItems.toMutableList()
+        }
+    }
+
+    private object UnusedRecordsRepository : RecordsRepository {
+        override suspend fun attach(book: Book): RecordBook = error("unused")
+        override suspend fun putBookmark(bookmark: Bookmark): Bookmark = error("unused")
+        override suspend fun deleteBookmark(id: String): Bookmark? = error("unused")
+        override fun bookmarks(recordBookId: String): Flow<List<Bookmark>> = emptyFlow()
+        override suspend fun sessions(recordBookId: String, before: Long?, limit: Int): List<HistorySession> =
+            error("unused")
+        override suspend fun events(sessionId: String, afterSequence: Long, limit: Int): List<HistoryEvent> =
+            error("unused")
+        override suspend fun beginSession(session: HistorySession): Long = error("unused")
+        override suspend fun append(
+            event: HistoryEvent,
+            generation: Long,
+            progress: PlaybackProgress?,
+        ): Boolean = error("unused")
+        override suspend fun finish(
+            event: HistoryEvent,
+            generation: Long,
+            progress: PlaybackProgress?,
+        ): Boolean = error("unused")
+        override suspend fun endSession(sessionId: String, atMs: Long, interrupted: Boolean) = Unit
+        override suspend fun interruptOpenSessions(atMs: Long) = Unit
+        override suspend fun clearHistory(recordBookId: String): Long = error("unused")
+        override suspend fun detach(catalogBookIds: Set<String>) = Unit
+        override suspend fun retainedBooks(): List<RecordBook> = error("unused")
+        override suspend fun deleteRecords(recordBookId: String) = Unit
+    }
+}
