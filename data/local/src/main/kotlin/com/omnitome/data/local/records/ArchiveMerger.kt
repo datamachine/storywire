@@ -67,14 +67,20 @@ class ArchiveMerger(private val database: OmnitomeDatabase) {
             }
         }
         document.bookmarks.forEach { bookmark ->
-            val existing = localBookmarks[bookmark.id] ?: return@forEach
+            val existing = localBookmarks[bookmark.id]
+            if (existing == null) {
+                // A choice means this bookmark existed when the stage was reviewed. Treat a
+                // subsequent deletion as a renewed conflict, not permission to re-import it.
+                if (bookmarkChoices.containsKey(bookmark.id)) immutableConflicts++
+                return@forEach
+            }
             if (!existing.sameCaptureAs(bookmark)) immutableConflicts++
             else if (existing.editableDiffers(bookmark)) {
                 val choice = bookmarkChoices[bookmark.id]
                 val expected = choice?.expected
                 // Choices are made against a concrete local snapshot. If the bookmark changed
                 // after that choice (or no choice was made), reject before writing any row.
-                if (choice == null || (expected != null && existing != expected)) immutableConflicts++
+                if (choice == null || expected == null || existing != expected) immutableConflicts++
             }
         }
         if (immutableConflicts > 0L) {

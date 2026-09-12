@@ -15,6 +15,8 @@ Status: implemented in the data-local module.
 - Review fix: editable bookmark conflicts (including a local edit after an explicit choice) are now
   preflighted before any writes, so conflicted commits cannot partially add books, layouts, sessions,
   or events. Regression coverage asserts all other row types remain untouched.
+- Follow-up hardening: direct merger calls with a null expected bookmark snapshot and deletion after
+  a staged choice are both renewed conflicts, with no re-import or partial writes.
 
 ## Verification
 

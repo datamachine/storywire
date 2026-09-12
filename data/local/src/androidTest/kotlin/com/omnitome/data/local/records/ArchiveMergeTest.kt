@@ -133,6 +133,37 @@ class ArchiveMergeTest {
         assertEquals("Local edit", database.recordsDao().bookmark("bookmark-1")!!.title)
     }
 
+    @Test
+    fun nullBookmarkChoiceSnapshotRejectsDirectMergeWithoutPartialWrites() = runBlocking {
+        archives.commit(archives.stage(ByteArrayInputStream(encoded(document("book-1", "Book")))).id)
+        val imported = documentWithBookmarkConflict("Imported")
+
+        val report = ArchiveMerger(database).merge(
+            imported,
+            mapOf("bookmark-1" to BookmarkConflictChoice(useImported = true, expected = null)),
+        )
+
+        assertTrue(report.conflicting > 0L)
+        assertNull(database.recordsDao().recordBook("book-new"))
+        assertNull(database.recordsDao().session("session-new"))
+        assertNull(database.recordsDao().event("event-new"))
+        assertEquals("Title", database.recordsDao().bookmark("bookmark-1")!!.title)
+    }
+
+    @Test
+    fun deletingBookmarkAfterDecisionIsConflictRatherThanReimport() = runBlocking {
+        archives.commit(archives.stage(ByteArrayInputStream(encoded(document("book-1", "Book")))).id)
+        val stage = archives.stage(ByteArrayInputStream(encoded(documentWithBookmarkConflict("Imported"))))
+        archives.resolveBookmarkConflict(stage.id, "bookmark-1", useImported = true)
+        database.recordsDao().deleteBookmark("bookmark-1")
+
+        assertTrue(archives.commit(stage.id).conflicting > 0L)
+        assertNull(database.recordsDao().recordBook("book-new"))
+        assertNull(database.recordsDao().session("session-new"))
+        assertNull(database.recordsDao().event("event-new"))
+        assertNull(database.recordsDao().bookmark("bookmark-1"))
+    }
+
     private fun encoded(document: ArchiveDocument): ByteArray {
         val output = ByteArrayOutputStream()
         runBlocking { ArchiveCodec().write(document, output) }
