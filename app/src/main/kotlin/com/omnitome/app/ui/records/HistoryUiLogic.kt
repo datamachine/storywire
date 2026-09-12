@@ -24,7 +24,7 @@ fun selectHistoryPosition(
 ): SavedPosition? = when (endpoint) {
     HistoryPositionEndpoint.ORIGIN -> event.origin
     HistoryPositionEndpoint.DESTINATION -> event.actual
-        ?.takeIf { event.status == OperationStatus.COMPLETED || event.kind == EventKind.RECOVERY }
+        ?.takeIf { event.status == OperationStatus.COMPLETED }
 }
 
 fun historySessionLabel(session: HistorySession): String = when {

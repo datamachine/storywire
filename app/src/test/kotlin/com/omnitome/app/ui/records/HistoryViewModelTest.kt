@@ -114,6 +114,18 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun failedAndPendingRecoveryEventsCannotSelectDestination() {
+        val origin = position(1_000L)
+        val destination = position(3_000L)
+        listOf(OperationStatus.FAILED, OperationStatus.PENDING, OperationStatus.INTERRUPTED).forEach { status ->
+            val event = event("recovery-$status", "session", 1L, EventKind.RECOVERY)
+                .copy(origin = origin, actual = destination, status = status)
+            assertEquals(origin, selectHistoryPosition(event, HistoryPositionEndpoint.ORIGIN))
+            assertNull(selectHistoryPosition(event, HistoryPositionEndpoint.DESTINATION))
+        }
+    }
+
+    @Test
     fun restoreValidatesCoordinatesAndReportsFailureWithoutClaimingSuccess() = runTest {
         val playback = FakePlayback()
         val vm = HistoryViewModel(FakeRecordsRepository(), playback, RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
@@ -183,11 +195,17 @@ class HistoryViewModelTest {
     }
 
     @Test
-    fun unavailableRecordsRemainInspectableButRestoreIsExplicitlyUnavailable() = runTest {
+    fun retainedRecordsRemainInspectableButRestoreIsExplicitlyUnavailable() = runTest {
         val playback = FakePlayback()
+        val retained = RecordBook(
+            id = RECORD_BOOK_ID,
+            catalogBookId = null,
+            title = "Retained",
+            author = null,
+            layout = MediaLayout("layout", listOf(com.omnitome.model.records.LayoutPart("part", 10_000L))),
+        )
         val vm = HistoryViewModel(
-            FakeRecordsRepository(), playback, RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter(),
-            isMediaAvailable = false,
+            FakeRecordsRepository(), playback, RECORD_BOOK_ID, recordBook = retained,
         )
         val result = vm.restore(position(1_000L))
         assertTrue(result.isFailure)

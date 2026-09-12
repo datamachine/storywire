@@ -57,3 +57,14 @@ Verification:
   deciding whether clear must go through the service/coordinator.
 - Default bookmark IDs use UUIDs; injected writers can provide deterministic IDs in tests or an
   app-specific capture/write coordinator.
+
+## Review follow-up
+
+- Detached/retained `RecordBook` values (`catalogBookId == null`) are now restore-disabled even
+  when their stored layout is complete. They remain available for inspection and bookmark/write
+  workflows.
+- Seek destination selection now requires `OperationStatus.COMPLETED` for every event kind;
+  failed, pending, interrupted, and non-completed recovery records expose their valid origin but
+  never an unobserved destination.
+- Added regression tests using a real retained `RecordBook` and failed/pending/interrupted
+  recovery events.

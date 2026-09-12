@@ -343,6 +343,8 @@ class HistoryViewModel(
             position.offsetMs < 0L -> "Position offset cannot be negative"
             wholeBookMs != null && wholeBookMs < 0L -> "Whole-book position cannot be negative"
             requireMedia && !isMediaAvailable -> "Audio media is unavailable; relink the book before restoring"
+            requireMedia && recordBook != null && recordBook.catalogBookId == null ->
+                "Audio media is unavailable for this retained record; relink the book before restoring"
             recordBook != null && PositionResolver.resolve(position, recordBook.layout) is PositionResolution.Unresolved ->
                 (PositionResolver.resolve(position, recordBook.layout) as PositionResolution.Unresolved).reason
             else -> null
