@@ -56,6 +56,7 @@ fun BookDetailsScreen(
     onBack: () -> Unit,
     onPlay: () -> Unit,
     onBookmarks: () -> Unit = {},
+    onHistory: () -> Unit = {},
 ) {
     val vm: BookDetailsViewModel = viewModel(factory = BookDetailsViewModel.factory(bookId))
     val book by vm.book.collectAsStateWithLifecycle()
@@ -111,6 +112,7 @@ fun BookDetailsScreen(
                 onPlayAt = { pos -> vm.playAt(pos); onPlay() },
                 onPlayPart = { index -> vm.playPart(index); onPlay() },
                 onBookmarks = onBookmarks,
+                onHistory = onHistory,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -125,6 +127,7 @@ private fun BookDetailsContent(
     onPlayAt: (Long) -> Unit,
     onPlayPart: (Int) -> Unit,
     onBookmarks: () -> Unit,
+    onHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val progress = book.progress
@@ -182,6 +185,9 @@ private fun BookDetailsContent(
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onBookmarks, modifier = Modifier.fillMaxWidth()) {
                 Text("Bookmarks")
+            }
+            OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
+                Text("Listening history")
             }
         }
 

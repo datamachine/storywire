@@ -43,6 +43,22 @@ class HistoryViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
+    fun destinationRestoreIsEnabledOnlyForCompletedActualPosition() {
+        val completed = event("completed", "session", 1L).copy(
+            kind = EventKind.SEEK,
+            actual = position(2_000L),
+            status = OperationStatus.COMPLETED,
+        )
+        val pending = completed.copy(id = "pending", status = OperationStatus.PENDING)
+        val failed = completed.copy(id = "failed", status = OperationStatus.FAILED)
+
+        assertTrue(historyRestoreEnabled(completed, HistoryPositionEndpoint.DESTINATION))
+        assertFalse(historyRestoreEnabled(pending, HistoryPositionEndpoint.DESTINATION))
+        assertFalse(historyRestoreEnabled(failed, HistoryPositionEndpoint.DESTINATION))
+        assertTrue(historyRestoreEnabled(completed, HistoryPositionEndpoint.ORIGIN))
+    }
+
+    @Test
     fun sessionsUseOrdinalCursorAndFiftyItemPages() = runTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = (100L downTo 51L).map { session("s$it", it) }
@@ -87,6 +103,22 @@ class HistoryViewModelTest {
         vm.refresh()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.expandedSessionIds.contains("session"))
+    }
+
+    @Test
+    fun checkpointExpansionIsTrackedByStableEventId() = runTest {
+        val repository = FakeRecordsRepository()
+        repository.sessionPages[null] = listOf(session("session", 1L))
+        repository.eventPages["session" to 0L] = listOf(event("checkpoint", "session", 1L, EventKind.CHECKPOINT))
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        advanceUntilIdle()
+
+        vm.loadEvents("session")
+        advanceUntilIdle()
+        vm.setCheckpointExpanded("checkpoint", true)
+        assertTrue(vm.uiState.value.expandedCheckpointIds.contains("checkpoint"))
+        vm.setCheckpointExpanded("checkpoint", false)
+        assertFalse(vm.uiState.value.expandedCheckpointIds.contains("checkpoint"))
     }
 
     @Test

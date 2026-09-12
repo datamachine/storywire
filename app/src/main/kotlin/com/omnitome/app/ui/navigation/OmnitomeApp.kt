@@ -18,20 +18,27 @@ import com.omnitome.app.ui.player.MiniPlayer
 import com.omnitome.app.ui.player.PlayerScreen
 import com.omnitome.app.ui.remote.RemoteLibraryScreen
 import com.omnitome.app.ui.records.BookmarksScreen
+import com.omnitome.app.ui.records.HistoryScreen
+import com.omnitome.app.ui.records.RetainedRecordsScreen
 import com.omnitome.app.ui.settings.SettingsScreen
 
 object Routes {
     const val LIBRARY = "library"
     const val BOOK_DETAILS = "book/{bookId}"
     const val BOOKMARKS = "book/{bookId}/bookmarks"
+    const val HISTORY = "book/{bookId}/history"
     const val RECORD_BOOKMARKS = "record/{recordBookId}/bookmarks"
+    const val RECORD_HISTORY = "record/{recordBookId}/history"
+    const val RETAINED_RECORDS = "retained-records"
     const val PLAYER = "player"
     const val SETTINGS = "settings"
     const val REMOTE_LIBRARY = "remote-library"
 
     fun bookDetails(id: String) = "book/$id"
     fun bookmarks(catalogBookId: String) = "book/$catalogBookId/bookmarks"
+    fun history(catalogBookId: String) = "book/$catalogBookId/history"
     fun recordBookmarks(recordBookId: String) = "record/$recordBookId/bookmarks"
+    fun recordHistory(recordBookId: String) = "record/$recordBookId/history"
 }
 
 @Composable
@@ -77,6 +84,7 @@ fun OmnitomeApp(container: AppContainer) {
                     onBack = { navController.popBackStack() },
                     onPlay = { navController.navigate(Routes.PLAYER) },
                     onBookmarks = { navController.navigate(Routes.bookmarks(bookId)) },
+                    onHistory = { navController.navigate(Routes.history(bookId)) },
                 )
             }
             composable(Routes.BOOKMARKS) { entry ->
@@ -98,6 +106,24 @@ fun OmnitomeApp(container: AppContainer) {
                     onOpenPlayer = { navController.navigate(Routes.PLAYER) },
                 )
             }
+            composable(Routes.HISTORY) { entry ->
+                val bookId = entry.arguments?.getString("bookId").orEmpty()
+                HistoryScreen(
+                    container = container,
+                    catalogBookId = bookId,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(Routes.PLAYER) },
+                )
+            }
+            composable(Routes.RECORD_HISTORY) { entry ->
+                val recordBookId = entry.arguments?.getString("recordBookId").orEmpty()
+                HistoryScreen(
+                    container = container,
+                    recordBookId = recordBookId,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(Routes.PLAYER) },
+                )
+            }
             composable(Routes.PLAYER) {
                 PlayerScreen(
                     container = container,
@@ -108,6 +134,15 @@ fun OmnitomeApp(container: AppContainer) {
                 SettingsScreen(
                     container = container,
                     onBack = { navController.popBackStack() },
+                    onOpenRecords = { navController.navigate(Routes.RETAINED_RECORDS) },
+                )
+            }
+            composable(Routes.RETAINED_RECORDS) {
+                RetainedRecordsScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onOpenHistory = { id -> navController.navigate(Routes.recordHistory(id)) },
+                    onOpenBookmarks = { id -> navController.navigate(Routes.recordBookmarks(id)) },
                 )
             }
             composable(Routes.REMOTE_LIBRARY) {

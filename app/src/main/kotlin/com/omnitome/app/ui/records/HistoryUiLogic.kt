@@ -27,6 +27,11 @@ fun selectHistoryPosition(
         ?.takeIf { event.status == OperationStatus.COMPLETED }
 }
 
+/** Whether an explicit restore control may be offered for this event endpoint. */
+fun historyRestoreEnabled(event: HistoryEvent, endpoint: HistoryPositionEndpoint): Boolean =
+    selectHistoryPosition(event, endpoint) != null &&
+        (endpoint == HistoryPositionEndpoint.ORIGIN || event.status == OperationStatus.COMPLETED)
+
 fun historySessionLabel(session: HistorySession): String = when {
     session.navigationOnly -> "Navigation only"
     session.interrupted -> "Interrupted"

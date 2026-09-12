@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +53,7 @@ private val THEME_OPTIONS = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
+fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenRecords: () -> Unit = {}) {
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory)
     val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
     val skipMs by vm.skipIntervalMs.collectAsStateWithLifecycle()
@@ -134,6 +135,13 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                         onClick = { vm.setTheme(mode); close() },
                     )
                 }
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            SectionHeader("Records")
+            OutlinedButton(onClick = onOpenRecords, modifier = Modifier.fillMaxWidth()) {
+                Text("History & retained records")
             }
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
