@@ -41,6 +41,12 @@ internal data class RecordingPlayerSnapshot(
     val dispatchGeneration: Long = 0L,
 )
 
+internal data class RecordingBookLoadResult(
+    val recordBook: RecordBook,
+    val destination: RecordingPlayerSnapshot,
+    val wasPlaying: Boolean,
+)
+
 internal enum class RecordingSeekKind {
     DEFAULT_CURRENT,
     DEFAULT_MEDIA_ITEM,
@@ -251,7 +257,7 @@ internal class RecordingNavigationDispatcher(
         startPositionMs: Long,
         speed: Float,
         startPlaying: Boolean,
-    ): RecordBook = operations.withLock {
+    ): RecordingBookLoadResult = operations.withLock {
         val current = loaded
         val latest = target.snapshot()
         val outgoing = if (current != null && latest != null && latest.belongsTo(current)) {
@@ -265,7 +271,11 @@ internal class RecordingNavigationDispatcher(
         loaded = LoadedRecordingBook(book, record)
         undoPolicy.invalidate()
         observeCurrent("load")
-        record
+        RecordingBookLoadResult(
+            recordBook = record,
+            destination = requireNotNull(target.snapshot()) { "The player has no loaded destination" },
+            wasPlaying = latest?.isPlaying ?: false,
+        )
     }
 
     suspend fun replacePlaylist(
@@ -421,6 +431,7 @@ internal class RecordingNavigationDispatcher(
                         onNavigationCompleted?.invoke(
                             PlaybackNavigationEvent(
                                 bookId = current.book.id,
+                                recordBookId = current.record.id,
                                 cause = request.cause,
                                 wholeBookPositionMs = actual.wholeBookMs
                                     ?: current.book.wholeBookPosition(actualPartIndex, actual.offsetMs),
@@ -722,7 +733,7 @@ internal class RecordingPlayer(
         startPositionMs: Long,
         speed: Float,
         startPlaying: Boolean,
-    ): RecordBook {
+    ): RecordingBookLoadResult {
         rebuildingPlaylist = true
         return try {
             navigation.replaceBook(book, mediaItems, startIndex, startPositionMs, speed, startPlaying)

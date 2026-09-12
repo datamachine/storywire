@@ -255,7 +255,7 @@ class PlaybackService : MediaSessionService() {
                 val catalogBookId = RecordingCommands.catalogBookId(args)
                 val book = dependencies.recordingBook(catalogBookId)
                     ?: return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
-                withContext(Dispatchers.IO) {
+                val destination = withContext(Dispatchers.IO) {
                     transitionGuard.withTransition {
                         loadBook(
                             recording = recording,
@@ -267,7 +267,10 @@ class PlaybackService : MediaSessionService() {
                         )
                     }
                 }
-                SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.success(operationId))
+                SessionResult(
+                    SessionResult.RESULT_SUCCESS,
+                    RecordingCommands.success(operationId, navigation = destination),
+                )
             }
             RecordingCommands.SEEK -> {
                 val operationId = RecordingCommands.operationId(args)
@@ -380,7 +383,7 @@ class PlaybackService : MediaSessionService() {
         partOffsetMs: Long,
         speed: Float,
         startPlaying: Boolean,
-    ) {
+    ): RecordingNavigationDestination {
         transitionGuard.checkActive()
         require(book.parts.isNotEmpty()) { "Book has no playable parts" }
         val index = partIndex.coerceIn(0, book.parts.lastIndex)
@@ -405,9 +408,9 @@ class PlaybackService : MediaSessionService() {
         // outgoing position, attaches the new identity, and installs this prepared playlist.
         val oldSessionId = remoteSessionId
         val oldResolver = remoteResolver
-        try {
+        val loadResult = try {
             transitionGuard.checkActive()
-            recording.replaceBook(
+            val result = recording.replaceBook(
                 book = book,
                 mediaItems = prepared.items,
                 startIndex = index,
@@ -416,6 +419,7 @@ class PlaybackService : MediaSessionService() {
                 startPlaying = startPlaying,
             )
             transitionGuard.checkActive()
+            result
         } catch (failure: Throwable) {
             // The old source is still active here. Dispose only the newly opened session so a
             // failed player/coordinator transition does not leak it or disturb the old state.
@@ -430,6 +434,18 @@ class PlaybackService : MediaSessionService() {
         remoteSessionId = prepared.session?.id
         remoteCatalogBookId = prepared.session?.let { book.id }
         remoteRecoveryUsed = false
+        val destination = loadResult.destination
+        return RecordingNavigationDestination(
+            catalogBookId = book.id,
+            recordBookId = loadResult.recordBook.id,
+            partIndex = destination.mediaItemIndex,
+            partPositionMs = destination.offsetMs,
+            wholeBookPositionMs = book.wholeBookPosition(
+                destination.mediaItemIndex.coerceIn(0, book.parts.lastIndex),
+                destination.offsetMs,
+            ),
+            wasPlaying = loadResult.wasPlaying,
+        )
     }
 
     /** Reopens an expired source session once, preserving transport, speed, part, and offset. */

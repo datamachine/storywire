@@ -48,6 +48,68 @@ class PlaybackCommandPolicyTest {
     }
 
     @Test
+    fun loadResponseUsesServiceDestinationBeforeControllerStateReplicates() {
+        val destination = RecordingNavigationDestination(
+            catalogBookId = "catalog-book-2",
+            recordBookId = "record-book-2",
+            partIndex = 1,
+            partPositionMs = 2_500L,
+            wholeBookPositionMs = 62_500L,
+            wasPlaying = true,
+        )
+        val event = navigationEventFromDestination(
+            cause = "part",
+            eventId = "load-operation",
+            destination = destination,
+        )
+
+        assertEquals(
+            PlaybackNavigationEvent(
+                bookId = "catalog-book-2",
+                recordBookId = "record-book-2",
+                cause = "part",
+                wholeBookPositionMs = 62_500L,
+                partIndex = 1,
+                partPositionMs = 2_500L,
+                eventId = "load-operation",
+                wasPlaying = true,
+            ),
+            event,
+        )
+    }
+
+    @Test
+    fun failedLoadCannotCreateNavigationFromExistingControllerState() {
+        val event = navigationEventFromDestination(
+            cause = "part",
+            eventId = "failed-load",
+            destination = null,
+        )
+
+        assertEquals(null, event)
+    }
+
+    @Test
+    fun appAndExternalBridgeDeliveryOfOneEventIsPublishedOnlyOnce() {
+        val delivered = mutableListOf<PlaybackNavigationEvent>()
+        val publisher = PlaybackNavigationEventPublisher(delivered::add)
+        val bridge = PlaybackNavigationEventBridge(publisher::publish)
+        val event = PlaybackNavigationEvent(
+            bookId = "book",
+            cause = "external_seek",
+            wholeBookPositionMs = 4_000L,
+            partIndex = 0,
+            partPositionMs = 4_000L,
+            eventId = "same-operation",
+        )
+
+        publisher.publish(event)
+        bridge.receive(event)
+
+        assertEquals(listOf(event), delivered)
+    }
+
+    @Test
     fun controllerMapsUnavailableUndoSeparatelyFromIoFailure() {
         val unavailable = playbackCommandFailure(
             RecordingCommands.UNDO,

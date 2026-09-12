@@ -831,6 +831,28 @@ class RecordingPlayerTest {
         assertTrue(repository.events.none { it.kind == com.omnitome.model.records.EventKind.STOP })
     }
 
+    @Test
+    fun bookReplacementReturnsAuthoritativeDestinationAndPreNavigationTransportState() = runTest {
+        val repository = TraceRecordsRepository(mutableListOf())
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val first = fixtureBook().copy(id = "catalog-1")
+        val second = fixtureBook().copy(id = "catalog-2")
+        val target = FakeRecordingPlayerDispatch(first, mutableListOf()).apply {
+            snapshot = snapshot.copy(isPlaying = true, playWhenReady = true)
+            replacementCatalogBookId = second.id
+        }
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock)
+        dispatcher.load(first)
+        dispatcher.observeCurrent()
+
+        val result = dispatcher.replaceBook(second, emptyList(), 0, 2_500L, 1f, false)
+
+        assertEquals("catalog-2", result.destination.catalogBookId)
+        assertEquals(2_500L, result.destination.offsetMs)
+        assertEquals(true, result.wasPlaying)
+        assertEquals("record-book", result.recordBook.id)
+    }
+
     private class FakeRecordingPlayerDispatch(
         book: Book,
         private val trace: MutableList<String>,

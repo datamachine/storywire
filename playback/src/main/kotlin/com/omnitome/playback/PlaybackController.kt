@@ -17,6 +17,7 @@ import com.omnitome.model.BookMath
 import com.omnitome.model.records.Bookmark
 import com.omnitome.model.records.SavedPosition
 import java.io.IOException
+import java.util.LinkedHashSet
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,7 @@ data class PlaybackNavigationEvent(
     val partPositionMs: Long,
     val eventId: String,
     val wasPlaying: Boolean = false,
+    val recordBookId: String? = null,
 )
 
 /** Filters service-originated bridge deliveries before handing them to the controller flow. */
@@ -51,6 +53,22 @@ internal class PlaybackNavigationEventBridge(
 ) {
     fun receive(event: PlaybackNavigationEvent) {
         if (event.cause.startsWith("external_")) deliver(event)
+    }
+}
+
+/** Publishes each completed navigation operation at most once across app and bridge paths. */
+internal class PlaybackNavigationEventPublisher(
+    private val deliver: (PlaybackNavigationEvent) -> Unit,
+) {
+    private val eventIds = LinkedHashSet<String>()
+
+    fun publish(event: PlaybackNavigationEvent) {
+        if (!isEligibleNavigationCause(event.cause)) return
+        synchronized(eventIds) {
+            if (!eventIds.add(event.eventId)) return
+            while (eventIds.size > 64) eventIds.remove(eventIds.first())
+        }
+        deliver(event)
     }
 }
 
@@ -74,8 +92,11 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
     /** Completed, user-attributable navigation for transient player feedback. */
     private val _navigationEvents = MutableSharedFlow<PlaybackNavigationEvent>(extraBufferCapacity = 16)
     val navigationEvents: SharedFlow<PlaybackNavigationEvent> = _navigationEvents.asSharedFlow()
-    private val navigationEventBridge = PlaybackNavigationEventBridge { event ->
+    private val navigationEventPublisher = PlaybackNavigationEventPublisher { event ->
         _navigationEvents.tryEmit(event)
+    }
+    private val navigationEventBridge = PlaybackNavigationEventBridge { event ->
+        navigationEventPublisher.publish(event)
     }
 
     suspend fun connect() = connectionMutex.withLock {
@@ -143,12 +164,13 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
             ?: book.partIndexForPosition(startPositionMs)
         val offset = resumePartPositionMs?.coerceAtLeast(0L)
             ?: book.offsetInPart(startPositionMs)
+        val operationId = UUID.randomUUID().toString()
         return send(
             c,
             RecordingCommands.LOAD_BOOK,
             RecordingCommands.loadBook(
                 catalogBookId = book.id,
-                operationId = UUID.randomUUID().toString(),
+                operationId = operationId,
                 partIndex = partIndex,
                 partOffsetMs = offset,
                 speed = speed,
@@ -157,7 +179,15 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         ).map { response ->
             _currentBook.value = book
             updateState()
-            navigationCause?.let { cause -> emitNavigationIfEligible(cause, response) }
+            navigationCause?.let { cause ->
+                emitNavigationIfEligible(
+                    cause = cause,
+                    response = response,
+                    fallbackBookId = book.id,
+                    fallbackState = PlaybackState.Idle,
+                    fallbackEventId = operationId,
+                )
+            }
         }
     }
 
@@ -262,7 +292,11 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         ).fold(
             onSuccess = { response ->
                 updateState()
-                emitNavigationIfEligible("bookmark", response)
+                emitNavigationIfEligible(
+                    cause = "bookmark",
+                    response = response,
+                    fallbackBookId = _currentBook.value?.id,
+                )
                 Result.success(Unit)
             },
             onFailure = { Result.failure(it) },
@@ -320,7 +354,7 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
                 ),
             ).onSuccess { response ->
                 updateState()
-                emitNavigationIfEligible(cause, response, operationId)
+                emitNavigationIfEligible(cause, response, fallbackEventId = operationId)
             }
         }
     }
@@ -328,28 +362,22 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
     private fun emitNavigationIfEligible(
         cause: String,
         response: SessionResult,
+        fallbackBookId: String? = _currentBook.value?.id,
+        fallbackState: PlaybackState = _state.value,
         fallbackEventId: String = UUID.randomUUID().toString(),
     ) {
         if (!isEligibleNavigationCause(cause)) return
-        val snapshot = _state.value
-        if (!snapshot.isActive) return
-        val eventId = runCatching { RecordingCommands.operationId(response.extras) }
-            .getOrDefault(fallbackEventId)
-        emitNavigation(
-            PlaybackNavigationEvent(
-                bookId = _currentBook.value?.id ?: return,
-                cause = cause,
-                wholeBookPositionMs = snapshot.wholeBookPositionMs,
-                partIndex = snapshot.currentPartIndex,
-                partPositionMs = snapshot.currentPartPositionMs,
-                eventId = eventId,
-            ),
-        )
+        navigationEventFromResponse(
+            cause = cause,
+            response = response,
+            fallbackBookId = fallbackBookId,
+            fallbackState = fallbackState,
+            fallbackEventId = fallbackEventId,
+        )?.let(::emitNavigation)
     }
 
     private fun emitNavigation(event: PlaybackNavigationEvent) {
-        if (!isEligibleNavigationCause(event.cause)) return
-        _navigationEvents.tryEmit(event)
+        navigationEventPublisher.publish(event)
     }
 
     private suspend fun send(
@@ -456,3 +484,50 @@ internal fun playbackCommandFailure(action: String, resultCode: Int): Throwable 
 private fun isEligibleNavigationCause(cause: String): Boolean =
     cause == "scrub" || cause == "skip" || cause == "chapter" || cause == "part" ||
         cause == "bookmark" || cause.startsWith("external_")
+
+internal fun navigationEventFromResponse(
+    cause: String,
+    response: SessionResult,
+    fallbackBookId: String?,
+    fallbackState: PlaybackState,
+    fallbackEventId: String,
+): PlaybackNavigationEvent? {
+    if (response.resultCode != SessionResult.RESULT_SUCCESS) return null
+    val destination = RecordingCommands.navigationDestination(response.extras)
+    if (destination != null) {
+        return navigationEventFromDestination(
+            cause = cause,
+            eventId = runCatching { RecordingCommands.operationId(response.extras) }
+                .getOrDefault(fallbackEventId),
+            destination = destination,
+        )
+    }
+    if (!fallbackState.isActive || fallbackBookId == null) return null
+    return PlaybackNavigationEvent(
+        bookId = fallbackBookId,
+        cause = cause,
+        wholeBookPositionMs = fallbackState.wholeBookPositionMs,
+        partIndex = fallbackState.currentPartIndex,
+        partPositionMs = fallbackState.currentPartPositionMs,
+        eventId = runCatching { RecordingCommands.operationId(response.extras) }
+            .getOrDefault(fallbackEventId),
+        wasPlaying = fallbackState.isPlaying,
+    )
+}
+
+internal fun navigationEventFromDestination(
+    cause: String,
+    eventId: String,
+    destination: RecordingNavigationDestination?,
+): PlaybackNavigationEvent? = destination?.let {
+    PlaybackNavigationEvent(
+        bookId = it.catalogBookId,
+        recordBookId = it.recordBookId,
+        cause = cause,
+        wholeBookPositionMs = it.wholeBookPositionMs,
+        partIndex = it.partIndex,
+        partPositionMs = it.partPositionMs,
+        eventId = eventId,
+        wasPlaying = it.wasPlaying,
+    )
+}

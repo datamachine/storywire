@@ -4,6 +4,16 @@ import android.os.Bundle
 import androidx.media3.session.SessionCommand
 import com.omnitome.model.records.SavedPosition
 
+/** Authoritative destination returned after the service has installed a new playlist. */
+internal data class RecordingNavigationDestination(
+    val catalogBookId: String,
+    val recordBookId: String,
+    val partIndex: Int,
+    val partPositionMs: Long,
+    val wholeBookPositionMs: Long,
+    val wasPlaying: Boolean,
+)
+
 /** Compact app/service command codec. Bundles contain coordinates and opaque IDs, never books. */
 internal object RecordingCommands {
     const val LOAD_BOOK = "com.omnitome.playback.LOAD_BOOK"
@@ -90,6 +100,7 @@ internal object RecordingCommands {
 
     fun navigationCompleted(event: PlaybackNavigationEvent) = Bundle().apply {
         putString(CATALOG_BOOK_ID, required(event.bookId, "catalog book ID"))
+        event.recordBookId?.let { putString(RECORD_BOOK_ID, required(it, "record book ID")) }
         putString(EVENT_CAUSE, required(event.cause, "navigation cause"))
         putLong(WHOLE_BOOK_POSITION_MS, event.wholeBookPositionMs.coerceAtLeast(0L))
         putInt(PART_INDEX, event.partIndex.coerceAtLeast(0))
@@ -100,6 +111,7 @@ internal object RecordingCommands {
 
     fun navigationCompleted(bundle: Bundle): PlaybackNavigationEvent = PlaybackNavigationEvent(
         bookId = catalogBookId(bundle),
+        recordBookId = bundle.getString(RECORD_BOOK_ID)?.takeIf { it.isNotBlank() },
         cause = required(bundle.getString(EVENT_CAUSE), "navigation cause"),
         wholeBookPositionMs = bundle.getLong(WHOLE_BOOK_POSITION_MS).coerceAtLeast(0L),
         partIndex = partIndex(bundle),
@@ -108,9 +120,33 @@ internal object RecordingCommands {
         wasPlaying = bundle.getBoolean(WAS_PLAYING, false),
     )
 
-    fun success(operationId: String, bookmarkId: String? = null) = Bundle().apply {
+    fun success(
+        operationId: String,
+        bookmarkId: String? = null,
+        navigation: RecordingNavigationDestination? = null,
+    ) = Bundle().apply {
         putString(OPERATION_ID, operationId)
         bookmarkId?.let { putString(BOOKMARK_ID, it) }
+        navigation?.let {
+            putString(CATALOG_BOOK_ID, required(it.catalogBookId, "catalog book ID"))
+            putString(RECORD_BOOK_ID, required(it.recordBookId, "record book ID"))
+            putInt(PART_INDEX, it.partIndex.coerceAtLeast(0))
+            putLong(PART_OFFSET_MS, it.partPositionMs.coerceAtLeast(0L))
+            putLong(WHOLE_BOOK_POSITION_MS, it.wholeBookPositionMs.coerceAtLeast(0L))
+            putBoolean(WAS_PLAYING, it.wasPlaying)
+        }
+    }
+
+    fun navigationDestination(bundle: Bundle): RecordingNavigationDestination? {
+        if (!bundle.containsKey(RECORD_BOOK_ID) || !bundle.containsKey(WHOLE_BOOK_POSITION_MS)) return null
+        return RecordingNavigationDestination(
+            catalogBookId = catalogBookId(bundle),
+            recordBookId = recordBookId(bundle),
+            partIndex = partIndex(bundle),
+            partPositionMs = partOffsetMs(bundle),
+            wholeBookPositionMs = bundle.getLong(WHOLE_BOOK_POSITION_MS).coerceAtLeast(0L),
+            wasPlaying = bundle.getBoolean(WAS_PLAYING, false),
+        )
     }
 
     fun catalogBookId(bundle: Bundle): String = required(bundle.getString(CATALOG_BOOK_ID), "catalog book ID")
