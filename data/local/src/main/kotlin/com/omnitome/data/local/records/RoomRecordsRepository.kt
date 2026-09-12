@@ -53,6 +53,15 @@ class RoomRecordsRepository(
         entity.toDomain(layout)
     }
 
+    override suspend fun bookmark(id: String): Bookmark? = records.bookmark(id)?.toDomain()
+
+    override suspend fun recordBook(catalogBookId: String): RecordBook? = database.withTransaction {
+        val entity = records.recordBookByCatalogId(catalogBookId) ?: return@withTransaction null
+        val layout = records.layout(entity.id, entity.currentLayoutRevision)
+            ?: return@withTransaction null
+        entity.toDomain(layout.toDomain())
+    }
+
     override suspend fun putBookmark(bookmark: Bookmark): Bookmark = database.withTransaction {
         validatePosition(bookmark.position)
         require(records.recordBook(bookmark.position.recordBookId) != null) { "Unknown record book" }

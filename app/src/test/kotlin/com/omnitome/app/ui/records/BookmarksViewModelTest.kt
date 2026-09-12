@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -159,6 +160,61 @@ class BookmarksViewModelTest {
     }
 
     @Test
+    fun failedCatalogAttachmentRetainsLinkedRecordAndOriginalError() = runTest {
+        val repository = FakeRecordsRepository()
+        val catalog = testBook("catalog-book")
+        val personal = repository.attachResult.copy(catalogBookId = catalog.id)
+        val saved = bookmark("bookmark-1").copy(position = bookmark("bookmark-1").position.copy(recordBookId = personal.id))
+        repository.attachFailure = IllegalStateException("catalog temporarily unavailable")
+        repository.lookupResult = personal
+        repository.seed(personal.id, saved)
+
+        val vm = BookmarksViewModel(repository, DeferredCapture(), catalogBook = catalog)
+        advanceUntilIdle()
+
+        assertEquals(personal.id, vm.recordBookId.value)
+        assertEquals(listOf(saved), vm.bookmarks.value)
+        assertTrue(vm.recordState.value.isUnavailable)
+        assertEquals("catalog temporarily unavailable", vm.recordState.value.attachmentError)
+        assertEquals(personal, vm.recordState.value.recordBook)
+    }
+
+    @Test
+    fun failedCatalogAttachmentWithoutLookupDoesNotInventPersonalId() = runTest {
+        val repository = FakeRecordsRepository()
+        val catalog = testBook("catalog-book")
+        val retained = repository.attachResult.copy(id = "retained-book", catalogBookId = null)
+        repository.retainedResult = listOf(retained)
+        repository.attachFailure = IllegalStateException("catalog unavailable")
+
+        val vm = BookmarksViewModel(repository, DeferredCapture(), catalogBook = catalog)
+        advanceUntilIdle()
+
+        assertNull(vm.recordBookId.value)
+        assertTrue(vm.recordState.value.isUnavailable)
+        assertEquals(catalog, vm.recordState.value.catalogBook)
+        assertEquals("catalog unavailable", vm.recordState.value.attachmentError)
+        assertEquals(listOf(retained), vm.recordState.value.retainedBooks)
+    }
+
+    @Test
+    fun delayedBookmarkFlowDoesNotCauseDurableAcknowledgementToRecapture() = runTest {
+        val saved = bookmark("operation-1", offsetMs = 9_000)
+        val repository = DelayedBookmarkRepository(saved)
+        val capture = GenericFailThenReturnCapture(saved)
+        val vm = BookmarksViewModel(repository, capture, recordBookId = RECORD_BOOK_ID)
+
+        vm.saveCurrent("operation-1")
+        assertFalse(vm.uiState.value.bookmarkSaved)
+        vm.saveCurrent("new-operation")
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.bookmarkSaved)
+        assertEquals(1, capture.calls)
+        assertEquals(saved, vm.bookmarks.value.single())
+    }
+
+    @Test
     fun missingDeleteAndEditIdsDoNotCrash() = runTest {
         val vm = BookmarksViewModel(FakeRecordsRepository(), DeferredCapture(), recordBookId = RECORD_BOOK_ID)
         vm.delete("missing")
@@ -207,9 +263,22 @@ class BookmarksViewModelTest {
         }
     }
 
-    private class FakeRecordsRepository(initial: Bookmark? = null) : RecordsRepository {
+    private class GenericFailThenReturnCapture(private val durableBookmark: Bookmark) : BookmarkCaptureController {
+        var calls = 0
+
+        override suspend fun captureBookmark(operationId: String): Bookmark {
+            calls += 1
+            if (calls == 1) throw IllegalStateException("acknowledgement lost")
+            return durableBookmark
+        }
+    }
+
+    private open class FakeRecordsRepository(initial: Bookmark? = null) : RecordsRepository {
         private val values = linkedMapOf<String, MutableStateFlow<List<Bookmark>>>()
         var attachCalls = 0
+        var attachFailure: Throwable? = null
+        var lookupResult: RecordBook? = null
+        var retainedResult: List<RecordBook> = emptyList()
         var attachResult = RecordBook(
             id = RECORD_BOOK_ID,
             catalogBookId = null,
@@ -228,8 +297,14 @@ class BookmarksViewModelTest {
 
         override suspend fun attach(book: Book): RecordBook {
             attachCalls += 1
+            attachFailure?.let { throw it }
             return attachResult
         }
+
+        override suspend fun recordBook(catalogBookId: String): RecordBook? = lookupResult
+
+        override suspend fun bookmark(id: String): Bookmark? =
+            values.values.asSequence().flatMap { it.value.asSequence() }.firstOrNull { it.id == id }
 
         override suspend fun putBookmark(bookmark: Bookmark): Bookmark {
             val state = values.getOrPut(bookmark.position.recordBookId) { MutableStateFlow(emptyList()) }
@@ -261,8 +336,18 @@ class BookmarksViewModelTest {
         override suspend fun interruptOpenSessions(atMs: Long) = Unit
         override suspend fun clearHistory(recordBookId: String): Long = 0L
         override suspend fun detach(catalogBookIds: Set<String>) = Unit
-        override suspend fun retainedBooks(): List<RecordBook> = emptyList()
+        override suspend fun retainedBooks(): List<RecordBook> = retainedResult
         override suspend fun deleteRecords(recordBookId: String) = Unit
+    }
+
+    private class DelayedBookmarkRepository(private val durable: Bookmark) : FakeRecordsRepository() {
+        override suspend fun bookmark(id: String): Bookmark? = durable.takeIf { it.id == id }
+
+        override fun bookmarks(recordBookId: String): Flow<List<Bookmark>> = flow {
+            emit(emptyList())
+            kotlinx.coroutines.delay(10_000)
+            emit(listOf(durable))
+        }
     }
 
     private fun bookmark(id: String, offsetMs: Long = 500L) = Bookmark(

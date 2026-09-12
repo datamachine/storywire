@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.omnitome.app.di.appViewModelFactory
 import com.omnitome.model.Book
 import com.omnitome.model.records.Bookmark
+import com.omnitome.model.records.RecordBook
 import com.omnitome.model.records.RecordsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +47,15 @@ data class BookmarksUiState(
     val deletedBookmark: Bookmark? = null,
 )
 
+/** Stable record context for both playable and temporarily unavailable catalog books. */
+data class BookmarkRecordState(
+    val catalogBook: Book? = null,
+    val recordBook: RecordBook? = null,
+    val retainedBooks: List<RecordBook> = emptyList(),
+    val isUnavailable: Boolean = false,
+    val attachmentError: String? = null,
+)
+
 /**
  * Application workflow for a book's personal bookmarks.
  *
@@ -77,6 +87,9 @@ class BookmarksViewModel(
     private val _uiState = MutableStateFlow(BookmarksUiState())
     val uiState: StateFlow<BookmarksUiState> = _uiState.asStateFlow()
 
+    private val _recordState = MutableStateFlow(BookmarkRecordState(catalogBook = catalogBook))
+    val recordState: StateFlow<BookmarkRecordState> = _recordState.asStateFlow()
+
     /** Alias useful to callers that snapshot the complete UI state as `ui`. */
     val ui: StateFlow<BookmarksUiState> = uiState
 
@@ -101,8 +114,35 @@ class BookmarksViewModel(
                     val personal = recordsRepository.attach(catalogBook)
                     partOrder.value = personal.layout.parts.mapIndexed { index, part -> part.id to index }.toMap()
                     selectedRecordBookId.value = personal.id
+                    _recordState.value = BookmarkRecordState(
+                        catalogBook = catalogBook,
+                        recordBook = personal,
+                    )
                 } catch (error: Throwable) {
                     if (error is CancellationException) throw error
+                    val linked = try {
+                        recordsRepository.recordBook(catalogBook.id)
+                    } catch (lookupError: Throwable) {
+                        if (lookupError is CancellationException) throw lookupError
+                        null
+                    }
+                    val retained = try {
+                        recordsRepository.retainedBooks()
+                    } catch (lookupError: Throwable) {
+                        if (lookupError is CancellationException) throw lookupError
+                        emptyList()
+                    }
+                    if (linked != null) {
+                        partOrder.value = linked.layout.parts.mapIndexed { index, part -> part.id to index }.toMap()
+                        selectedRecordBookId.value = linked.id
+                    }
+                    _recordState.value = BookmarkRecordState(
+                        catalogBook = catalogBook,
+                        recordBook = linked,
+                        retainedBooks = retained,
+                        isUnavailable = true,
+                        attachmentError = error.message ?: "Book records are unavailable",
+                    )
                     _uiState.update {
                         it.copy(saveError = error.message ?: "Book records are unavailable")
                     }
@@ -210,7 +250,7 @@ class BookmarksViewModel(
     private suspend fun findPersisted(operationId: String): Bookmark? {
         val id = selectedRecordBookId.value ?: return null
         return try {
-            recordsRepository.bookmarks(id).map { values -> values.firstOrNull { it.id == operationId } }.firstOrNull()
+            recordsRepository.bookmark(operationId)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             null

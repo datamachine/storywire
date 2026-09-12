@@ -39,3 +39,9 @@ Implemented the bookmark ViewModel/application workflow and focused unit tests. 
 
 - The existing service contract returns a bookmark only on successful acknowledgement. `BookmarkCaptureFailure` provides an optional captured result for adapters/tests that can detect a write-then-acknowledgement failure; generic failures are recovered by looking up the original operation ID in the repository.
 - The ViewModel does not add screen routes or UI rendering; later screen work should use `BookmarksViewModel.factory(recordBookId)` or `BookmarksViewModel.factory(book)`.
+
+## Review follow-up
+
+- Added durable `RecordsRepository.bookmark(id)` and catalog-link `recordBook(catalogBookId)` lookups, implemented by Room. Acknowledgement recovery now uses the operation-ID lookup, so an initial empty/delayed Flow emission cannot trigger a duplicate capture.
+- Added `BookmarkRecordState`, retaining the catalog book, linked personal record (when lookup can recover it), unmatched retained records, unavailable status, and the original attachment error. No personal ID is generated when attachment and lookup both fail.
+- Added tests for linked/unavailable attachment failures, no-ID retention, and a delayed bookmark Flow where capture remains single-shot and the same durable bookmark is eventually observed.

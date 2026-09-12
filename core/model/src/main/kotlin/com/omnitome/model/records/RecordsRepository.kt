@@ -7,6 +7,10 @@ import kotlinx.coroutines.flow.Flow
 /** Persistence contract for device-owned bookmarks and listening history. */
 interface RecordsRepository {
     suspend fun attach(book: Book): RecordBook
+    /** Looks up a durable bookmark by its stable ID without relying on a Flow notification. */
+    suspend fun bookmark(id: String): Bookmark? = null
+    /** Looks up an existing personal record linked to a catalog book, without attaching metadata. */
+    suspend fun recordBook(catalogBookId: String): RecordBook? = null
     suspend fun putBookmark(bookmark: Bookmark): Bookmark
     suspend fun deleteBookmark(id: String): Bookmark?
     fun bookmarks(recordBookId: String): Flow<List<Bookmark>>
