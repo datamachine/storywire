@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,7 +67,10 @@ class AppContainer(context: Context) {
 
     /** Starts the sleep timer to pause playback after [durationMs]. */
     fun startSleepTimer(durationMs: Long) {
-        sleepTimer.start(durationMs) { playbackController.pause() }
+        applicationScope.launch {
+            val resetOnMovement = preferencesStore.resetSleepTimerOnMovement.first()
+            sleepTimer.start(durationMs, resetOnMovement = resetOnMovement) { playbackController.pause() }
+        }
     }
 
     /** Restores the most recently played, unfinished book (paused) on app start. */

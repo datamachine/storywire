@@ -28,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -62,6 +63,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenRecords: (
     val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
     val skipMs by vm.skipIntervalMs.collectAsStateWithLifecycle()
     val theme by vm.theme.collectAsStateWithLifecycle()
+    val resetSleepTimerOnMovement by vm.resetSleepTimerOnMovement.collectAsStateWithLifecycle()
     val connectionVm: ConnectionViewModel = viewModel(factory = ConnectionViewModel.factory)
     val connectionState by connectionVm.connection.collectAsStateWithLifecycle()
     val server by connectionVm.server.collectAsStateWithLifecycle()
@@ -113,6 +115,23 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenRecords: (
                         onClick = { vm.setSkipIntervalMs(option); close() },
                     )
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reset sleep timer on movement", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Restart the timer when the phone moves",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = resetSleepTimerOnMovement,
+                    onCheckedChange = vm::setResetSleepTimerOnMovement,
+                )
             }
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
