@@ -23,6 +23,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val theme: StateFlow<ThemeMode> = prefs.theme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)
 
+    val resetSleepTimerOnMovement: StateFlow<Boolean> = prefs.resetSleepTimerOnMovement
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     fun setDefaultSpeed(speed: Float) {
         viewModelScope.launch { prefs.setDefaultSpeed(speed) }
     }
@@ -33,6 +36,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setTheme(mode: ThemeMode) {
         viewModelScope.launch { prefs.setTheme(mode) }
+    }
+
+    fun setResetSleepTimerOnMovement(enabled: Boolean) {
+        viewModelScope.launch { prefs.setResetSleepTimerOnMovement(enabled) }
     }
 
     fun clearLibrary() {

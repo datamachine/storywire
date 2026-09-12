@@ -2,6 +2,7 @@ package com.omnitome.data.local
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -27,6 +28,7 @@ class PreferencesStore(private val context: Context) {
         val DEFAULT_SPEED = floatPreferencesKey("default_speed")
         val SKIP_INTERVAL_MS = longPreferencesKey("skip_interval_ms")
         val THEME = stringPreferencesKey("theme")
+        val RESET_SLEEP_TIMER_ON_MOVEMENT = booleanPreferencesKey("reset_sleep_timer_on_movement")
     }
 
     val defaultSpeed: Flow<Float> = context.dataStore.data.map { it[Keys.DEFAULT_SPEED] ?: 1.0f }
@@ -34,6 +36,9 @@ class PreferencesStore(private val context: Context) {
     val skipIntervalMs: Flow<Long> = context.dataStore.data.map { it[Keys.SKIP_INTERVAL_MS] ?: 30_000L }
 
     val theme: Flow<ThemeMode> = context.dataStore.data.map { ThemeMode.from(it[Keys.THEME]) }
+
+    val resetSleepTimerOnMovement: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.RESET_SLEEP_TIMER_ON_MOVEMENT] ?: false }
 
     suspend fun setDefaultSpeed(speed: Float) {
         context.dataStore.edit { it[Keys.DEFAULT_SPEED] = speed }
@@ -45,5 +50,9 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setTheme(theme: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME] = theme.name }
+    }
+
+    suspend fun setResetSleepTimerOnMovement(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.RESET_SLEEP_TIMER_ON_MOVEMENT] = enabled }
     }
 }
