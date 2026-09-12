@@ -8,7 +8,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -573,15 +572,6 @@ class PlaybackService : MediaSessionService() {
         val resolver: RemotePlaybackResolver?,
         val session: ResolvedPlaybackSession?,
     )
-
-    private class DynamicRemoteDataSourceFactory(
-        private val resolver: () -> RemotePlaybackResolver?,
-    ) : DataSource.Factory {
-        override fun createDataSource(): DataSource {
-            val activeResolver = resolver() ?: throw java.io.IOException("Remote playback is not configured")
-            return activeResolver.dataSourceFactory().createDataSource()
-        }
-    }
 
     private fun launchPendingIntent(): PendingIntent? {
         val launchIntent: Intent = packageManager.getLaunchIntentForPackage(packageName) ?: return null
