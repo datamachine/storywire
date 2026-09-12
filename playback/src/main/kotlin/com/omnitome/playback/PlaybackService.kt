@@ -348,7 +348,22 @@ class PlaybackService : MediaSessionService() {
                 recording.clearHistory(RecordingCommands.recordBookId(args))
                 SessionResult(SessionResult.RESULT_SUCCESS)
             }
-            RecordingCommands.UNDO -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+            RecordingCommands.UNDO -> {
+                val operationId = RecordingCommands.operationId(args)
+                val result = withContext(Dispatchers.IO) {
+                    transitionGuard.withTransition { recording.undo(operationId) }
+                }
+                result.fold(
+                    onSuccess = { SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.success(operationId)) },
+                    onFailure = { error ->
+                        if (error is UndoUnavailableException) {
+                            SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+                        } else {
+                            SessionResult(SessionError.ERROR_IO)
+                        }
+                    },
+                )
+            }
             else -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
         }
     }

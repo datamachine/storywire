@@ -27,6 +27,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+private const val DEFAULT_UNDO_TIMEOUT_MS = 8_000L
+
 internal data class RecordingPlayerSnapshot(
     val catalogBookId: String,
     val partId: String,
@@ -156,6 +158,9 @@ internal interface RecordingPlayerDispatch {
     suspend fun resolve(request: RecordingSeekRequest): RecordingPlayerSnapshot?
     suspend fun dispatch(request: RecordingSeekRequest)
 
+    /** Restores the transport intent captured before an undoable navigation. */
+    suspend fun setPlaying(playing: Boolean) = Unit
+
     /** Synchronous application-looper snapshot used by service teardown when available. */
     fun snapshotNow(): RecordingPlayerSnapshot? = null
 
@@ -218,6 +223,8 @@ internal class RecordingNavigationDispatcher(
     private val scope: CoroutineScope,
     private val clock: RecordingClock = SystemRecordingClock,
     private val operationTimeoutMs: Long = 1_000L,
+    private val undoPolicy: UndoPolicy = UndoPolicy(),
+    private val undoTimeoutMs: Long = DEFAULT_UNDO_TIMEOUT_MS,
 ) {
     private val operations = Mutex()
     private val inFlight = AtomicReference<PendingCallback?>(null)
@@ -226,6 +233,7 @@ internal class RecordingNavigationDispatcher(
     private var loaded: LoadedRecordingBook? = null
 
     suspend fun load(book: Book): RecordBook = operations.withLock {
+        undoPolicy.invalidate()
         val record = coordinator.load(book)
         loaded = LoadedRecordingBook(book, record)
         record
@@ -254,6 +262,7 @@ internal class RecordingNavigationDispatcher(
         target.replacePlaylist(mediaItems, startIndex, startPositionMs, speed, startPlaying)
         val record = coordinator.commitLoad(book, prepared, outgoing)
         loaded = LoadedRecordingBook(book, record)
+        undoPolicy.invalidate()
         observeCurrent("load")
         record
     }
@@ -286,6 +295,50 @@ internal class RecordingNavigationDispatcher(
     }
 
     suspend fun seek(request: RecordingSeekRequest): Result<HistoryEvent> = operations.withLock {
+        seekLocked(request)
+    }
+
+    /** Executes an immediate Undo while retaining the same operation serialization as seeks. */
+    suspend fun undo(operationId: String): Result<HistoryEvent> = operations.withLock {
+        val undoTarget = undoPolicy.liveTarget(elapsedNowMs())
+            ?: return@withLock Result.failure(UndoUnavailableException())
+        val current = loaded
+            ?: return@withLock Result.failure(UndoUnavailableException())
+        if (undoTarget.bookId != current.record.id || undoTarget.origin.recordBookId != current.record.id ||
+            undoTarget.origin.layoutRevision != current.record.layout.revision
+        ) {
+            undoPolicy.invalidate()
+            return@withLock Result.failure(UndoUnavailableException())
+        }
+        val partIndex = current.book.parts.indexOfFirst { it.id == undoTarget.origin.partId }
+        if (partIndex < 0) {
+            undoPolicy.invalidate()
+            return@withLock Result.failure(UndoUnavailableException())
+        }
+        val result = seekLocked(
+            RecordingSeekRequest.absolute(
+                operationId = operationId,
+                mediaItemIndex = partIndex,
+                positionMs = undoTarget.origin.offsetMs,
+                cause = "undo",
+                recovery = true,
+                relatedEventId = undoTarget.eventId,
+            ),
+            invalidateUndoOnFailure = false,
+        )
+        if (result.isSuccess) {
+            target.setPlaying(undoTarget.wasPlaying)
+            if (undoPolicy.consumeIfCurrent(undoTarget.eventId) == null) {
+                return@withLock Result.failure(UndoUnavailableException())
+            }
+        }
+        return result
+    }
+
+    private suspend fun seekLocked(
+        request: RecordingSeekRequest,
+        invalidateUndoOnFailure: Boolean = true,
+    ): Result<HistoryEvent> {
         val result = runCatching {
             val current = requireNotNull(loaded) { "No recording book is loaded" }
             val originSnapshot = requireNotNull(target.snapshot()) { "The player has no current media" }
@@ -349,6 +402,18 @@ internal class RecordingNavigationDispatcher(
             if (!completed && request.recovery) {
                 throw IOException("Unable to finalize recovery")
             }
+            if (completed && !request.recovery) {
+                undoPolicy.onSeek(
+                    event = event.copy(
+                        actual = actual,
+                        status = com.omnitome.model.records.OperationStatus.COMPLETED,
+                    ),
+                    cause = request.cause,
+                    nowElapsedMs = elapsedNowMs(),
+                    timeoutMs = undoTimeoutMs,
+                    wasPlaying = originSnapshot.isPlaying,
+                )
+            }
             event.copy(
                 actual = actual,
                 status = if (completed) {
@@ -361,7 +426,8 @@ internal class RecordingNavigationDispatcher(
         }
         val failure = result.exceptionOrNull()
         if (failure is CancellationException) throw failure
-        result
+        if (failure != null && invalidateUndoOnFailure) undoPolicy.invalidate()
+        return result
     }
 
     fun onPositionDiscontinuity(
@@ -388,6 +454,7 @@ internal class RecordingNavigationDispatcher(
         snapshot: RecordingPlayerSnapshot? = null,
         clearPlayer: Boolean = true,
     ) = operations.withLock {
+        undoPolicy.invalidate()
         val current = loaded
         val latest = snapshot ?: target.snapshot()
         if (current != null && latest != null && latest.belongsTo(current)) {
@@ -406,6 +473,7 @@ internal class RecordingNavigationDispatcher(
     }
 
     suspend fun clearHistory(recordBookId: String) = operations.withLock {
+        undoPolicy.invalidate()
         coordinator.clearHistory(recordBookId)
     }
 
@@ -414,20 +482,42 @@ internal class RecordingNavigationDispatcher(
         actualSnapshot: RecordingPlayerSnapshot,
         cause: String,
     ) = operations.withLock {
-        val current = loaded ?: return@withLock
-        if (!originSnapshot.belongsTo(current) || !actualSnapshot.belongsTo(current)) return@withLock
-        val event = coordinator.prepareSeek(
-            origin = originSnapshot.toSavedPosition(current),
-            requested = actualSnapshot.toSavedPosition(current),
-            reason = cause,
-        )
-        coordinator.observe(actualSnapshot.toObservation(current, reason = cause))
-        coordinator.completeSeek(
-            event.id,
-            actualSnapshot.toSavedPosition(current),
-            actualSnapshot.toProgress(current, clock.nowMs()),
-        )
+        try {
+            val current = loaded ?: return@withLock
+            if (!originSnapshot.belongsTo(current) || !actualSnapshot.belongsTo(current)) return@withLock
+            val event = coordinator.prepareSeek(
+                origin = originSnapshot.toSavedPosition(current),
+                requested = actualSnapshot.toSavedPosition(current),
+                reason = cause,
+            )
+            coordinator.observe(actualSnapshot.toObservation(current, reason = cause))
+            val completed = coordinator.completeSeek(
+                event.id,
+                actualSnapshot.toSavedPosition(current),
+                actualSnapshot.toProgress(current, clock.nowMs()),
+            )
+            if (completed) {
+                undoPolicy.onSeek(
+                    event = event.copy(
+                        actual = actualSnapshot.toSavedPosition(current),
+                        status = com.omnitome.model.records.OperationStatus.COMPLETED,
+                    ),
+                    cause = cause,
+                    nowElapsedMs = elapsedNowMs(),
+                    timeoutMs = undoTimeoutMs,
+                    wasPlaying = originSnapshot.isPlaying,
+                )
+            } else {
+                undoPolicy.invalidate()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            undoPolicy.invalidate()
+        }
     }
+
+    private fun elapsedNowMs(): Long = clock.elapsedMs()
 
     private data class LoadedRecordingBook(val book: Book, val record: RecordBook)
 
@@ -617,6 +707,8 @@ internal class RecordingPlayer(
 
     suspend fun recordedSeek(request: RecordingSeekRequest): Result<HistoryEvent> = navigation.seek(request)
 
+    suspend fun undo(operationId: String): Result<HistoryEvent> = navigation.undo(operationId)
+
     suspend fun stopAndFlush(
         snapshot: RecordingPlayerSnapshot? = null,
         clearPlayer: Boolean = true,
@@ -770,6 +862,8 @@ internal class RecordingPlayer(
     }
 }
 
+internal class UndoUnavailableException : IllegalStateException("No immediate Undo target is available")
+
 @UnstableApi
 private class Media3RecordingPlayerDispatch(
     private val player: Player,
@@ -835,6 +929,10 @@ private class Media3RecordingPlayerDispatch(
 
     override suspend fun dispatch(request: RecordingSeekRequest) = withContext(dispatcher) {
         dispatchPlayer(request)
+    }
+
+    override suspend fun setPlaying(playing: Boolean) = withContext(dispatcher) {
+        player.playWhenReady = playing
     }
 
     override suspend fun dispatch(

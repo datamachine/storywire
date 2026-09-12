@@ -107,6 +107,7 @@ class RecordingPlayerTest {
             coordinator = coordinator,
             target = target,
             scope = backgroundScope,
+            clock = FixedRecordingClock,
             operationTimeoutMs = 10_000L,
         )
         dispatcher.load(book)
@@ -136,6 +137,91 @@ class RecordingPlayerTest {
         assertTrue(result.await().isSuccess)
         assertEquals(listOf("persist-origin", "dispatch-seek", "persist-result"), trace)
         assertEquals(1, repository.completedEvents.count { it.id == operationId })
+    }
+
+    @Test
+    fun completedNavigationCanUndoThroughTheSameSerializedBoundary() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val book = fixtureBook()
+        val undoPolicy = UndoPolicy()
+        val target = FakeRecordingPlayerDispatch(book, trace).apply {
+            snapshot = snapshot.copy(isPlaying = true, playWhenReady = true)
+        }
+        val dispatcher = RecordingNavigationDispatcher(
+            coordinator = coordinator,
+            target = target,
+            scope = backgroundScope,
+            clock = FixedRecordingClock,
+            operationTimeoutMs = 10_000L,
+            undoPolicy = undoPolicy,
+        )
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+
+        val original = target.snapshot
+        val seek = backgroundScope.async {
+            dispatcher.seek(RecordingSeekRequest.absolute("seek-operation", 0, 2_000L, "skip"))
+        }
+        runCurrent()
+        target.snapshot = target.snapshot.copy(offsetMs = 2_000L, isPlaying = true, playWhenReady = true)
+        dispatcher.onPositionDiscontinuity(original, target.snapshot, "seek")
+        assertTrue(seek.await().isSuccess)
+
+        val recovery = backgroundScope.async { dispatcher.undo("undo-operation") }
+        runCurrent()
+        val recoveryOrigin = target.snapshot
+        target.snapshot = target.snapshot.copy(
+            catalogBookId = original.catalogBookId,
+            partId = original.partId,
+            mediaItemIndex = original.mediaItemIndex,
+            offsetMs = original.offsetMs,
+            isPlaying = true,
+            playWhenReady = true,
+        )
+        dispatcher.onPositionDiscontinuity(recoveryOrigin, target.snapshot, "seek")
+
+        val recoveryResult = recovery.await()
+        assertTrue(recoveryResult.isSuccess)
+        val recoveryEvent = repository.completedEvents.single { it.id == "undo-operation" }
+        assertEquals(com.omnitome.model.records.EventKind.RECOVERY, recoveryEvent.kind)
+        assertEquals("seek-operation", recoveryEvent.relatedEventId)
+        assertEquals(listOf("persist-origin", "dispatch-seek", "persist-result", "persist-origin", "dispatch-seek", "persist-result"), trace)
+        assertTrue(target.playingStates.last())
+        assertTrue(dispatcher.undo("second-undo").isFailure)
+    }
+
+    @Test
+    fun failedUndoDestinationKeepsTheUnconsumedTargetAvailable() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val book = fixtureBook()
+        val undoPolicy = UndoPolicy()
+        val target = FakeRecordingPlayerDispatch(book, trace)
+        val dispatcher = RecordingNavigationDispatcher(
+            coordinator = coordinator,
+            target = target,
+            scope = backgroundScope,
+            clock = FixedRecordingClock,
+            undoPolicy = undoPolicy,
+        )
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+        val origin = target.snapshot
+        val seek = backgroundScope.async {
+            dispatcher.seek(RecordingSeekRequest.absolute("seek-operation", 0, 2_000L, "scrub"))
+        }
+        runCurrent()
+        target.snapshot = target.snapshot.copy(offsetMs = 2_000L)
+        dispatcher.onPositionDiscontinuity(origin, target.snapshot, "seek")
+        assertTrue(seek.await().isSuccess)
+
+        target.failResolve = true
+        assertTrue(dispatcher.undo("undo-operation").isFailure)
+        assertEquals("seek-operation", undoPolicy.liveTarget(FixedRecordingClock.elapsedMs())?.eventId)
+        assertEquals(listOf("persist-origin", "dispatch-seek", "persist-result"), trace)
     }
 
     @Test
@@ -268,6 +354,7 @@ class RecordingPlayerTest {
             coordinator = coordinator,
             target = target,
             scope = backgroundScope,
+            clock = FixedRecordingClock,
             operationTimeoutMs = 1_000L,
         )
         dispatcher.load(book)
@@ -303,6 +390,7 @@ class RecordingPlayerTest {
             coordinator = coordinator,
             target = target,
             scope = backgroundScope,
+            clock = FixedRecordingClock,
             operationTimeoutMs = 1_000L,
         )
         dispatcher.load(book)
@@ -350,6 +438,7 @@ class RecordingPlayerTest {
             coordinator = coordinator,
             target = target,
             scope = backgroundScope,
+            clock = FixedRecordingClock,
             operationTimeoutMs = 1_000L,
         )
         dispatcher.load(book)
@@ -534,7 +623,9 @@ class RecordingPlayerTest {
             ended = false,
         )
         var failSnapshots = false
+        var failResolve = false
         var onDispatch: (() -> Unit)? = null
+        val playingStates = mutableListOf<Boolean>()
         var replacementCatalogBookId: String? = null
         val replacementCatalogBookIds = ArrayDeque<String>()
         var failPlaylistReplacement = false
@@ -544,15 +635,22 @@ class RecordingPlayerTest {
             return snapshot
         }
 
-        override suspend fun resolve(request: RecordingSeekRequest): RecordingPlayerSnapshot =
-            snapshot.copy(
+        override suspend fun resolve(request: RecordingSeekRequest): RecordingPlayerSnapshot {
+            check(!failResolve) { "seek destination unavailable" }
+            return snapshot.copy(
                 mediaItemIndex = requireNotNull(request.mediaItemIndex),
                 partId = "part-${requireNotNull(request.mediaItemIndex) + 1}",
                 offsetMs = requireNotNull(request.positionMs),
             )
+        }
 
         override suspend fun dispatch(request: RecordingSeekRequest) {
             trace += "dispatch-seek"
+        }
+
+        override suspend fun setPlaying(playing: Boolean) {
+            playingStates += playing
+            snapshot = snapshot.copy(isPlaying = playing, playWhenReady = playing)
         }
 
         override suspend fun dispatch(

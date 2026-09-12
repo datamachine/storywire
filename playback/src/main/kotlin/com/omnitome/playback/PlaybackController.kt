@@ -216,6 +216,20 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         )
     }
 
+    /** Requests the service-owned immediate Undo target, if one is still live. */
+    suspend fun undo(): Result<Unit> {
+        if (controller == null) connect()
+        val c = controller ?: return Result.failure(IllegalStateException("Playback is not connected"))
+        return send(
+            c,
+            RecordingCommands.UNDO,
+            RecordingCommands.operation(UUID.randomUUID().toString()),
+        ).fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
     suspend fun clearHistory(recordBookId: String): Result<Unit> {
         if (controller == null) connect()
         val c = controller ?: return Result.failure(IllegalStateException("Playback is not connected"))

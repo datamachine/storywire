@@ -62,11 +62,23 @@ class UndoPolicy {
         return target.origin
     }
 
+    /** Returns the live target metadata without consuming it, or null when expired. */
+    fun liveTarget(nowElapsedMs: Long): UndoTarget? {
+        target(nowElapsedMs)
+        return current
+    }
+
     /** Consumes and returns the complete target once, or null when none is live. */
     fun consume(): UndoTarget? {
         val result = current
         invalidate()
         return result
+    }
+
+    /** Consumes only when the caller still refers to the current event. */
+    fun consumeIfCurrent(eventId: String): UndoTarget? {
+        if (current?.eventId != eventId) return null
+        return consume()
     }
 
     /** Clears any pending target. */
