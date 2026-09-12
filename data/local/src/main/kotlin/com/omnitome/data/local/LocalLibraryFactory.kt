@@ -5,12 +5,14 @@ import com.omnitome.data.local.db.OmnitomeDatabase
 import com.omnitome.data.local.metadata.ChapterExtractor
 import com.omnitome.data.local.metadata.MetadataExtractor
 import com.omnitome.data.local.records.RoomRecordsRepository
+import com.omnitome.data.local.records.RecordLinker
 import com.omnitome.data.local.saf.SafBookImporter
 import com.omnitome.model.records.RecordsRepository
 
 data class LocalData(
     val library: LocalLibraryRepository,
     val records: RecordsRepository,
+    val recordLinker: RecordLinker,
 )
 
 /**
@@ -30,5 +32,6 @@ fun createLocalData(context: Context): LocalData {
     return LocalData(
         library = library,
         records = RoomRecordsRepository(database),
+        recordLinker = RecordLinker(database),
     )
 }

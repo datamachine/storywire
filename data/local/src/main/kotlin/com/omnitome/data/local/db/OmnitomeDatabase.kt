@@ -13,11 +13,12 @@ import androidx.room.RoomDatabase
         ProgressEntity::class,
         RecordBookEntity::class,
         RecordLayoutEntity::class,
+        RecordLinkEntity::class,
         BookmarkEntity::class,
         HistorySessionEntity::class,
         HistoryEventEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class OmnitomeDatabase : RoomDatabase() {
@@ -175,8 +176,31 @@ abstract class OmnitomeDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS record_links (
+                        recordBookId TEXT NOT NULL,
+                        catalogBookId TEXT NOT NULL,
+                        sourceRevision TEXT NOT NULL,
+                        targetRevision TEXT NOT NULL,
+                        partMappingEncoded TEXT NOT NULL,
+                        PRIMARY KEY(recordBookId),
+                        FOREIGN KEY(recordBookId) REFERENCES record_books(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_record_links_catalogBookId " +
+                        "ON record_links(catalogBookId)",
+                )
+            }
+        }
+
         fun create(context: Context): OmnitomeDatabase =
             Room.databaseBuilder(context, OmnitomeDatabase::class.java, "omnitome.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
     }
 }

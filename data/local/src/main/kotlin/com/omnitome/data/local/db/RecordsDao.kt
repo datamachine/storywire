@@ -41,6 +41,12 @@ interface RecordsDao {
     @Query("SELECT * FROM record_books WHERE catalogBookId = :catalogBookId")
     suspend fun recordBookByCatalogId(catalogBookId: String): RecordBookEntity?
 
+    @Query("SELECT * FROM record_links WHERE recordBookId = :recordBookId")
+    suspend fun recordLinkForRecord(recordBookId: String): RecordLinkEntity?
+
+    @Query("SELECT * FROM record_links WHERE catalogBookId = :catalogBookId")
+    suspend fun recordLinkForCatalog(catalogBookId: String): RecordLinkEntity?
+
     @Query("SELECT * FROM record_books WHERE catalogBookId IS NULL ORDER BY title COLLATE NOCASE, id")
     suspend fun retainedRecordBooks(): List<RecordBookEntity>
 
@@ -59,8 +65,25 @@ interface RecordsDao {
     @Query("UPDATE record_books SET catalogBookId = NULL WHERE catalogBookId IN (:catalogBookIds)")
     suspend fun detach(catalogBookIds: Set<String>)
 
+    /** Associates a retained personal record with a catalog book after explicit validation. */
+    @Query(
+        "UPDATE record_books SET catalogBookId = :catalogBookId " +
+            "WHERE id = :recordBookId AND catalogBookId IS NULL",
+    )
+    suspend fun associateCatalogBook(recordBookId: String, catalogBookId: String): Int
+
+    /** Replaces a stale catalog association after the caller has validated a new explicit link. */
+    @Query("UPDATE record_books SET catalogBookId = :catalogBookId WHERE id = :recordBookId")
+    suspend fun replaceCatalogBookAssociation(recordBookId: String, catalogBookId: String): Int
+
     @Query("DELETE FROM record_books WHERE id = :recordBookId")
     suspend fun deleteRecordBook(recordBookId: String)
+
+    @androidx.room.Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertRecordLink(link: RecordLinkEntity)
+
+    @Query("DELETE FROM record_links WHERE recordBookId = :recordBookId")
+    suspend fun deleteRecordLink(recordBookId: String)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertLayout(layout: RecordLayoutEntity): Long
