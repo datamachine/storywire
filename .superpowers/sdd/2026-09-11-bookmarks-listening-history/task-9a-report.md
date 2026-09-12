@@ -12,6 +12,9 @@ Status: implemented in the data-local module.
 - `RecordsArchive.commit` now consumes a stage only after a conflict-free merge; conflicted stages remain available for resolution/retry.
 - Added DAO queries/updates needed for merge preflight and reconciliation.
 - Added Android Room tests for idempotence, immutable rollback, bookmark decisions, finalization/stale snapshots, and unmatched retention.
+- Review fix: editable bookmark conflicts (including a local edit after an explicit choice) are now
+  preflighted before any writes, so conflicted commits cannot partially add books, layouts, sessions,
+  or events. Regression coverage asserts all other row types remain untouched.
 
 ## Verification
 

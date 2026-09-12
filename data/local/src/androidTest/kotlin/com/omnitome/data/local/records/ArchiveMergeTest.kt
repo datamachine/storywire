@@ -106,6 +106,33 @@ class ArchiveMergeTest {
         assertEquals(null, database.recordsDao().recordBook("foreign")!!.catalogBookId)
     }
 
+    @Test
+    fun unresolvedBookmarkConflictDoesNotPartiallyWriteAnyOtherRecordType() = runBlocking {
+        archives.commit(archives.stage(ByteArrayInputStream(encoded(document("book-1", "Book")))).id)
+        val stage = archives.stage(ByteArrayInputStream(encoded(documentWithBookmarkConflict("Imported"))))
+
+        assertTrue(archives.commit(stage.id).conflicting > 0L)
+        assertNull(database.recordsDao().recordBook("book-new"))
+        assertNull(database.recordsDao().session("session-new"))
+        assertNull(database.recordsDao().event("event-new"))
+        assertEquals("Title", database.recordsDao().bookmark("bookmark-1")!!.title)
+    }
+
+    @Test
+    fun concurrentBookmarkEditAfterDecisionRejectsWithoutPartialWrites() = runBlocking {
+        archives.commit(archives.stage(ByteArrayInputStream(encoded(document("book-1", "Book")))).id)
+        val stage = archives.stage(ByteArrayInputStream(encoded(documentWithBookmarkConflict("Imported"))))
+        archives.resolveBookmarkConflict(stage.id, "bookmark-1", useImported = true)
+        val current = database.recordsDao().bookmark("bookmark-1")!!
+        database.recordsDao().putBookmark(current.copy(title = "Local edit", updatedAtMs = 8L))
+
+        assertTrue(archives.commit(stage.id).conflicting > 0L)
+        assertNull(database.recordsDao().recordBook("book-new"))
+        assertNull(database.recordsDao().session("session-new"))
+        assertNull(database.recordsDao().event("event-new"))
+        assertEquals("Local edit", database.recordsDao().bookmark("bookmark-1")!!.title)
+    }
+
     private fun encoded(document: ArchiveDocument): ByteArray {
         val output = ByteArrayOutputStream()
         runBlocking { ArchiveCodec().write(document, output) }
@@ -134,6 +161,31 @@ class ArchiveMergeTest {
                 ArchivePosition("book-1", "part-1", 2_000L, 2_000L, "layout-1"),
                 if (status == OperationStatus.PENDING) null else ArchivePosition("book-1", "part-1", 2_000L, 2_000L, "layout-1"),
                 status, null, null,
+            ),
+        ),
+    )
+
+    private fun documentWithBookmarkConflict(title: String) = ArchiveDocument(
+        books = listOf(
+            ArchiveBook("book-1", null, "Book", "Author", "layout-1"),
+            ArchiveBook("book-new", null, "New", "Author", "layout-1"),
+        ),
+        layouts = listOf(
+            ArchiveLayout("book-1", "layout-1", listOf(ArchivePart("part-1", 60_000L))),
+            ArchiveLayout("book-new", "layout-1", listOf(ArchivePart("part-1", 60_000L))),
+        ),
+        bookmarks = listOf(
+            ArchiveBookmark(
+                "bookmark-1", ArchivePosition("book-1", "part-1", 5_000L, 5_000L, "layout-1"),
+                title, "Note", 1L, 9L,
+            ),
+        ),
+        sessions = listOf(ArchiveSession("session-new", "book-new", 1L, null, false, false, 1L)),
+        events = listOf(
+            ArchiveEvent(
+                "event-new", "session-new", 1L, 2L, EventKind.START,
+                ArchivePosition("book-new", "part-1", 0L, 0L, "layout-1"),
+                null, null, OperationStatus.COMPLETED, null, null,
             ),
         ),
     )

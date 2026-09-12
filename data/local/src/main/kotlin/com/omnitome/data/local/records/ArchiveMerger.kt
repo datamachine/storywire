@@ -69,6 +69,13 @@ class ArchiveMerger(private val database: OmnitomeDatabase) {
         document.bookmarks.forEach { bookmark ->
             val existing = localBookmarks[bookmark.id] ?: return@forEach
             if (!existing.sameCaptureAs(bookmark)) immutableConflicts++
+            else if (existing.editableDiffers(bookmark)) {
+                val choice = bookmarkChoices[bookmark.id]
+                val expected = choice?.expected
+                // Choices are made against a concrete local snapshot. If the bookmark changed
+                // after that choice (or no choice was made), reject before writing any row.
+                if (choice == null || (expected != null && existing != expected)) immutableConflicts++
+            }
         }
         if (immutableConflicts > 0L) {
             return@withTransaction ArchiveReport(conflicting = immutableConflicts)
@@ -158,13 +165,13 @@ class ArchiveMerger(private val database: OmnitomeDatabase) {
                 val expected = choice?.expected
                 val changedSinceChoice = expected != null && existing != expected
                 if (changedSinceChoice) {
-                    // A concurrent local edit wins over an imported choice.
+                    // Covered by preflight; retain a defensive guard if this code is changed.
                     conflicting++
                 } else if (choice?.useImported == true) {
                     records.updateBookmarkMetadata(bookmark.id, bookmark.title, bookmark.note, bookmark.updatedAtMs)
                     added++
                 } else if (choice == null) {
-                    // Keep-local is the safe default, while exposing the unresolved conflict to UI.
+                    // Covered by preflight; retain a defensive guard if this code is changed.
                     conflicting++
                 } else {
                     unchanged++
