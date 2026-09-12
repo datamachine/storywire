@@ -30,6 +30,10 @@ interface HistoryPlaybackController {
         Result.failure(IllegalStateException("Playback history service is unavailable"))
 
     fun isLoaded(recordBookId: String): Boolean = false
+
+    /** Uses the catalog identity when one exists; personal record IDs are not player IDs. */
+    fun isLoaded(recordBookId: String, catalogBookId: String?): Boolean =
+        isLoaded(catalogBookId ?: recordBookId)
 }
 
 /** Writes a bookmark for an already selected history coordinate. It must not move playback. */
@@ -306,7 +310,7 @@ class HistoryViewModel(
         eventCursors.clear()
         synchronized(eventLoading) { eventLoading.clear() }
         val result = try {
-            if (playbackController.isLoaded(recordBookId)) {
+            if (playbackController.isLoaded(recordBookId, recordBook?.catalogBookId)) {
                 playbackController.clearHistory(recordBookId)
             } else {
                 recordsRepository.clearHistory(recordBookId)

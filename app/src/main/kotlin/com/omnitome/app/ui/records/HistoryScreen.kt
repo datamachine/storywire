@@ -113,12 +113,11 @@ fun HistoryScreen(
                     override suspend fun restore(position: SavedPosition): Result<Unit> =
                         container.playbackController.restore(position)
 
-                    override suspend fun clearHistory(recordBookId: String): Result<Unit> = runCatching {
-                        container.playbackController.clearHistory(recordBookId)
-                    }
+                    override suspend fun clearHistory(recordBookId: String): Result<Unit> =
+                        propagateHistoryClear { container.playbackController.clearHistory(recordBookId) }
 
-                    override fun isLoaded(recordBookId: String): Boolean =
-                        container.playbackController.currentBookId() == recordBookId
+                    override fun isLoaded(recordBookId: String, catalogBookId: String?): Boolean =
+                        container.playbackController.currentBookId() == (catalogBookId ?: recordBookId)
                 },
                 recordBookId = it.id,
                 recordBook = it,
@@ -213,6 +212,14 @@ private fun HistoryContent(
         state.actionError?.let {
             Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        historyPagingErrorMessage(state)?.let { error ->
+            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(error, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = vm::loadMoreSessions) { Text("Retry") }
+                }
             }
         }
         when {

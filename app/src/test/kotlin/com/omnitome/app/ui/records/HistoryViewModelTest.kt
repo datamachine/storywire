@@ -218,6 +218,68 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun clearUsesCatalogIdentityWhenPersonalRecordIdDiffers() = runTest {
+        val repository = FakeRecordsRepository()
+        val playback = FakePlayback().apply { loadedCatalogBookId = "catalog-book" }
+        val record = RecordBook(
+            id = RECORD_BOOK_ID,
+            catalogBookId = "catalog-book",
+            title = "Book",
+            author = null,
+            layout = MediaLayout("layout", listOf(com.omnitome.model.records.LayoutPart("part", 10_000L))),
+        )
+        val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID, recordBook = record)
+
+        vm.clear()
+
+        assertEquals(1, playback.clearCalls)
+        assertEquals(0, repository.clearCalls)
+    }
+
+    @Test
+    fun failedLoadedServiceClearDoesNotClearUiOrRepository() = runTest {
+        val repository = FakeRecordsRepository().apply { sessionPages[null] = listOf(session("session", 1L)) }
+        val playback = FakePlayback().apply {
+            loadedRecordBookId = RECORD_BOOK_ID
+            clearFailure = IllegalStateException("service unavailable")
+        }
+        val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        advanceUntilIdle()
+
+        vm.clear()
+
+        assertEquals(1, vm.uiState.value.sessions.size)
+        assertEquals(0, repository.clearCalls)
+        assertEquals("service unavailable", vm.uiState.value.actionError)
+    }
+
+    @Test
+    fun serviceClearFailureIsNotCoercedToSuccess() = runTest {
+        val failure = IllegalStateException("service unavailable")
+
+        val result = propagateHistoryClear { Result.failure(failure) }
+
+        assertTrue(result.isFailure)
+        assertEquals(failure, result.exceptionOrNull())
+    }
+
+    @Test
+    fun pagingErrorRemainsAvailableWhenOlderPageFailsAfterRowsLoaded() = runTest {
+        val repository = FakeRecordsRepository().apply {
+            sessionPages[null] = (51L downTo 2L).map { session("session-$it", it) }
+        }
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        advanceUntilIdle()
+        repository.sessionFailure = IllegalStateException("older page unavailable")
+
+        vm.loadMoreSessions()
+        advanceUntilIdle()
+
+        assertEquals(50, vm.uiState.value.sessions.size)
+        assertEquals("older page unavailable", historyPagingErrorMessage(vm.uiState.value))
+    }
+
+    @Test
     fun clearUsesRepositoryWhenBookIsNotLoaded() = runTest {
         val repository = FakeRecordsRepository()
         val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
@@ -249,9 +311,14 @@ class HistoryViewModelTest {
         val restored = mutableListOf<SavedPosition>()
         var restoreFailure: Throwable? = null
         var loadedRecordBookId: String? = null
+        var loadedCatalogBookId: String? = null
+        var clearFailure: Throwable? = null
         var clearCalls = 0
 
         override fun isLoaded(recordBookId: String): Boolean = loadedRecordBookId == recordBookId
+
+        override fun isLoaded(recordBookId: String, catalogBookId: String?): Boolean =
+            (catalogBookId != null && loadedCatalogBookId == catalogBookId) || loadedRecordBookId == recordBookId
 
         override suspend fun restore(position: SavedPosition): Result<Unit> {
             restoreFailure?.let { return Result.failure(it) }
@@ -261,6 +328,7 @@ class HistoryViewModelTest {
 
         override suspend fun clearHistory(recordBookId: String): Result<Unit> {
             clearCalls += 1
+            clearFailure?.let { return Result.failure(it) }
             return Result.success(Unit)
         }
     }
@@ -277,12 +345,14 @@ class HistoryViewModelTest {
         val sessionPages = mutableMapOf<Long?, List<HistorySession>>()
         val eventPages = mutableMapOf<Pair<String, Long>, List<HistoryEvent>>()
         var sessionGate: CompletableDeferred<List<HistorySession>>? = null
+        var sessionFailure: Throwable? = null
         val sessionCalls = mutableListOf<SessionCall>()
         val eventCalls = mutableListOf<EventCall>()
         var clearCalls = 0
 
         override suspend fun sessions(recordBookId: String, before: Long?, limit: Int): List<HistorySession> {
             sessionCalls += SessionCall(before, limit)
+            sessionFailure?.let { throw it }
             return sessionGate?.await() ?: sessionPages[before].orEmpty()
         }
 

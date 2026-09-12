@@ -49,3 +49,15 @@ data class HistorySessionSummary(
     val impliesListening: Boolean = !session.navigationOnly,
     val stableId: String = historySessionStableId(session),
 )
+
+/** The inline error remains actionable even when an earlier page is already on screen. */
+fun historyPagingErrorMessage(state: HistoryUiState): String? = state.error
+
+/** Preserve a service Result.failure instead of treating the nested Result as success. */
+suspend fun propagateHistoryClear(operation: suspend () -> Result<Unit>): Result<Unit> = try {
+    operation()
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (error: Throwable) {
+    Result.failure(error)
+}

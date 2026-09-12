@@ -31,3 +31,14 @@ Implemented the Compose history and retained-record UI/navigation scope. Changes
 - No Compose instrumentation dependency exists in this project, so UI behavior is covered through pure workflow tests and compilation rather than device Compose tests.
 - Export/import is intentionally not included, per Task 7B scope.
 - Date/time text uses the device locale via `DateFormat`; no new localization resources were introduced in this task.
+
+## Review follow-up
+
+- Updated loaded-history detection to pass the personal record ID and catalog book ID separately; the playback adapter compares the catalog identity used by Media3.
+- Replaced the adapter's nested-`Result` `runCatching` expression with cancellation-safe propagation of the service's actual `Result<Unit>`.
+- Kept paging errors visible alongside already-loaded sessions with an inline retry action.
+- Added regression tests for all three review findings.
+
+Follow-up verification:
+
+- `./gradlew :app:testDebugUnitTest --tests com.omnitome.app.ui.records.HistoryViewModelTest.clearUsesCatalogIdentityWhenPersonalRecordIdDiffers --tests com.omnitome.app.ui.records.HistoryViewModelTest.failedLoadedServiceClearDoesNotClearUiOrRepository --tests com.omnitome.app.ui.records.HistoryViewModelTest.serviceClearFailureIsNotCoercedToSuccess --tests com.omnitome.app.ui.records.HistoryViewModelTest.pagingErrorRemainsAvailableWhenOlderPageFailsAfterRowsLoaded --console=plain` — passed.
