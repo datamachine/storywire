@@ -105,6 +105,124 @@ class PlayerFeedbackTest {
     }
 
     @Test
+    fun navigationDuringPendingUndoReplacesDisplayedTargetButKeepsUndoPending() {
+        val pending = beginPlayerFeedbackUndo(
+            PlayerFeedbackState.forNavigation(
+                PlayerNavigationFeedback("book", "skip", "Moved to 1:00", "event-1"), 0L,
+            ),
+        )
+
+        val newer = reducePlayerFeedback(
+            pending,
+            PlayerNavigationFeedback("book", "chapter", "Chapter 2", "event-2"),
+            nowElapsedMs = 100L,
+        )
+
+        assertEquals("event-2", newer.target?.eventId)
+        assertEquals(PlayerFeedbackPhase.Available, newer.phase)
+        assertFalse(newer.canUndo)
+        assertEquals("event-1", newer.pendingUndoTarget?.eventId)
+    }
+
+    @Test
+    fun oldUndoSuccessDoesNotClearNewerTarget() {
+        val first = PlayerFeedbackState.forNavigation(
+            PlayerNavigationFeedback("book", "skip", "Moved to 1:00", "event-1"), 0L,
+        )
+        val pending = beginPlayerFeedbackUndo(first)
+        val newer = reducePlayerFeedback(
+            pending,
+            PlayerNavigationFeedback("book", "chapter", "Chapter 2", "event-2"),
+            nowElapsedMs = 100L,
+        )
+
+        val finished = finishPlayerFeedbackUndo(newer, PlayerFeedbackUndoOutcome.Success)
+
+        assertEquals("event-2", finished.target?.eventId)
+        assertEquals(PlayerFeedbackPhase.Available, finished.phase)
+        assertTrue(finished.canUndo)
+    }
+
+    @Test
+    fun oldUndoFailureDoesNotReplaceNewerTarget() {
+        val first = PlayerFeedbackState.forNavigation(
+            PlayerNavigationFeedback("book", "skip", "Moved to 1:00", "event-1"), 0L,
+        )
+        val pending = beginPlayerFeedbackUndo(first)
+        val newer = reducePlayerFeedback(
+            pending,
+            PlayerNavigationFeedback("book", "chapter", "Chapter 2", "event-2"),
+            nowElapsedMs = 100L,
+        )
+
+        val finished = finishPlayerFeedbackUndo(newer, PlayerFeedbackUndoOutcome.Error("Old error"))
+
+        assertEquals("event-2", finished.target?.eventId)
+        assertEquals(PlayerFeedbackPhase.Available, finished.phase)
+        assertEquals(null, finished.message)
+        assertTrue(finished.canUndo)
+    }
+
+    @Test
+    fun sameBookPendingUndoStartsASeparateTargetForNewEvent() {
+        val pending = beginPlayerFeedbackUndo(
+            PlayerFeedbackState.forNavigation(
+                PlayerNavigationFeedback("book", "skip", "Moved", "event-1"), 0L,
+            ),
+        )
+
+        val newer = reducePlayerFeedback(
+            pending,
+            PlayerNavigationFeedback("book", "skip", "Moved again", "event-2"),
+            nowElapsedMs = 100L,
+        )
+
+        assertEquals("event-2", newer.target?.eventId)
+        assertNotEquals("event-1", newer.target?.groupId)
+    }
+
+    @Test
+    fun differentBookPendingUndoReplacesTargetAndEnablesOnlyAfterCompletion() {
+        val pending = beginPlayerFeedbackUndo(
+            PlayerFeedbackState.forNavigation(
+                PlayerNavigationFeedback("book", "skip", "Moved", "event-1"), 0L,
+            ),
+        )
+
+        val newer = reducePlayerFeedback(
+            pending,
+            PlayerNavigationFeedback("other", "skip", "Moved elsewhere", "event-2"),
+            nowElapsedMs = 100L,
+        )
+
+        assertEquals("other", newer.target?.bookId)
+        assertFalse(newer.canUndo)
+        assertTrue(finishPlayerFeedbackUndo(newer, PlayerFeedbackUndoOutcome.Unavailable).canUndo)
+    }
+
+    @Test
+    fun expiredSupersedingTargetClearsDisplayWithoutLeavingStaleRetry() {
+        val pending = beginPlayerFeedbackUndo(
+            PlayerFeedbackState.forNavigation(
+                PlayerNavigationFeedback("book", "skip", "Moved", "event-1"), 0L,
+            ),
+        )
+        val newer = reducePlayerFeedback(
+            pending,
+            PlayerNavigationFeedback("book", "chapter", "Chapter 2", "event-2"),
+            nowElapsedMs = 100L,
+            timeoutMs = 1_000L,
+        )
+
+        val expired = expirePlayerFeedback(newer, 1_100L)
+
+        assertEquals(PlayerFeedbackPhase.Hidden, expired.phase)
+        assertEquals(null, expired.target)
+        assertFalse(expired.canUndo)
+        assertEquals(PlayerFeedbackPhase.Hidden, finishPlayerFeedbackUndo(expired, PlayerFeedbackUndoOutcome.Error("Old error")).phase)
+    }
+
+    @Test
     fun undoSuccessRemovesBarButErrorKeepsRetryTarget() {
         val available = PlayerFeedbackState.forNavigation(
             PlayerNavigationFeedback("book", "skip", "Moved", "event-1"), 0L,

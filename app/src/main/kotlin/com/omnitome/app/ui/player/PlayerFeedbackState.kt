@@ -29,9 +29,12 @@ data class PlayerFeedbackState(
     val phase: PlayerFeedbackPhase = PlayerFeedbackPhase.Hidden,
     val expiresAtElapsedMs: Long? = null,
     val message: String? = null,
+    /** The target captured by the currently in-flight service Undo, if any. */
+    val pendingUndoTarget: PlayerFeedbackTarget? = null,
 ) {
     val isVisible: Boolean get() = phase != PlayerFeedbackPhase.Hidden
-    val canUndo: Boolean get() = target != null && phase != PlayerFeedbackPhase.Undoing &&
+    val canUndo: Boolean get() = target != null && pendingUndoTarget == null &&
+        phase != PlayerFeedbackPhase.Undoing &&
         phase != PlayerFeedbackPhase.Unavailable
     val messageIsActionable: Boolean get() = false
     val actionLabel: String get() = "Undo"
@@ -80,6 +83,26 @@ fun reducePlayerFeedback(
     nowElapsedMs: Long,
     timeoutMs: Long = PLAYER_FEEDBACK_TIMEOUT_MS,
 ): PlayerFeedbackState {
+    // Keep the latest navigation visible while an older Undo request is in flight. The request's
+    // captured target stays separately attached to the state so its eventual result cannot clear
+    // or overwrite this newer target.
+    if (current.pendingUndoTarget != null) {
+        if (!isEligiblePlayerFeedbackCause(feedback.cause)) return current
+        if (feedback.cause == "bookmark" && current.target != null && current.isVisible) return current
+        val target = PlayerFeedbackTarget(
+            bookId = feedback.bookId,
+            cause = feedback.cause,
+            destinationMessage = feedback.destinationMessage,
+            groupId = feedback.eventId,
+            eventId = feedback.eventId,
+        )
+        return current.copy(
+            target = target,
+            phase = PlayerFeedbackPhase.Available,
+            expiresAtElapsedMs = nowElapsedMs + timeoutMs.coerceAtLeast(1L),
+            message = null,
+        )
+    }
     if (current.phase == PlayerFeedbackPhase.Undoing) return current
     val currentAtNow = expirePlayerFeedback(current, nowElapsedMs)
     if (!isEligiblePlayerFeedbackCause(feedback.cause)) return currentAtNow
@@ -105,26 +128,55 @@ fun reducePlayerFeedback(
 }
 
 fun beginPlayerFeedbackUndo(state: PlayerFeedbackState): PlayerFeedbackState =
-    if (state.canUndo) state.copy(phase = PlayerFeedbackPhase.Undoing) else state
+    if (state.canUndo) {
+        state.copy(phase = PlayerFeedbackPhase.Undoing, pendingUndoTarget = state.target)
+    } else {
+        state
+    }
 
 fun finishPlayerFeedbackUndo(
     state: PlayerFeedbackState,
     outcome: PlayerFeedbackUndoOutcome,
-): PlayerFeedbackState = when (outcome) {
-    PlayerFeedbackUndoOutcome.Success -> PlayerFeedbackState()
-    PlayerFeedbackUndoOutcome.Unavailable -> state.copy(
-        phase = PlayerFeedbackPhase.Unavailable,
-        message = "Undo is no longer available",
-    )
-    is PlayerFeedbackUndoOutcome.Error -> state.copy(
-        phase = PlayerFeedbackPhase.Retry,
-        message = outcome.reason.ifBlank { "Could not undo navigation" },
-    )
+): PlayerFeedbackState {
+    val pending = state.pendingUndoTarget ?: return state
+    val currentTarget = state.target
+    val requestStillTargetsVisibleBar = currentTarget == pending
+
+    // A navigation arrived after this request started. Its result belongs to the old target and
+    // must only release the pending gate; the newer target and its deadline/message remain intact.
+    if (!requestStillTargetsVisibleBar) {
+        return state.copy(pendingUndoTarget = null)
+    }
+
+    return when (outcome) {
+        PlayerFeedbackUndoOutcome.Success -> PlayerFeedbackState()
+        PlayerFeedbackUndoOutcome.Unavailable -> state.copy(
+            phase = PlayerFeedbackPhase.Unavailable,
+            message = "Undo is no longer available",
+            pendingUndoTarget = null,
+        )
+        is PlayerFeedbackUndoOutcome.Error -> state.copy(
+            phase = PlayerFeedbackPhase.Retry,
+            message = outcome.reason.ifBlank { "Could not undo navigation" },
+            pendingUndoTarget = null,
+        )
+    }
 }
 
 fun expirePlayerFeedback(state: PlayerFeedbackState, nowElapsedMs: Long): PlayerFeedbackState =
     if (state.expiresAtElapsedMs != null && nowElapsedMs >= state.expiresAtElapsedMs) {
-        PlayerFeedbackState()
+        // Keep the in-flight identity until its completion arrives, even though the newer visible
+        // target has expired. This prevents a late old failure from creating a stale retry bar.
+        if (state.pendingUndoTarget != null) {
+            state.copy(
+                target = null,
+                phase = PlayerFeedbackPhase.Hidden,
+                expiresAtElapsedMs = null,
+                message = null,
+            )
+        } else {
+            PlayerFeedbackState()
+        }
     } else {
         state
     }
