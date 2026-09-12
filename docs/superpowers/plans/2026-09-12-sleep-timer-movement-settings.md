@@ -451,25 +451,18 @@ Import `AccelerometerMotionResetMonitor`, construct it with `appContext`, and pa
 
 - [ ] **Step 2: Pass the current preference when starting a timer**
 
-Expose an eager state flow in `AppContainer` beside `skipIntervalMs`:
-
-```kotlin
-val resetSleepTimerOnMovement = preferencesStore.resetSleepTimerOnMovement
-    .stateIn(applicationScope, SharingStarted.Eagerly, false)
-```
-
-Update `startSleepTimer`:
+Read the DataStore flow inside the application scope before starting the timer. Do not use a `StateFlow`'s initial fallback for this boundary, because the persisted DataStore value may not have emitted yet. Update `startSleepTimer`:
 
 ```kotlin
 fun startSleepTimer(durationMs: Long) {
-    sleepTimer.start(
-        durationMs = durationMs,
-        resetOnMovement = resetSleepTimerOnMovement.value,
-    ) { playbackController.pause() }
+    applicationScope.launch {
+        val resetOnMovement = preferencesStore.resetSleepTimerOnMovement.first()
+        sleepTimer.start(durationMs, resetOnMovement = resetOnMovement) { playbackController.pause() }
+    }
 }
 ```
 
-Do not read the setting from the Activity or Player screen.
+Import `kotlinx.coroutines.launch`. Do not read the setting from the Activity or Player screen. The timer begins only after the persisted preference read completes.
 
 - [ ] **Step 3: Add the switch row to Settings Playback**
 
