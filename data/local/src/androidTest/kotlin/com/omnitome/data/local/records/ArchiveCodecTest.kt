@@ -5,6 +5,8 @@ import com.omnitome.model.records.OperationStatus
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.concurrent.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -77,6 +79,19 @@ class ArchiveCodecTest {
             val error = assertThrows(IllegalArgumentException::class.java) { runBlocking { limited.read(input) } }
             assertTrue(error.message.orEmpty().contains("record limit"))
         }
+    }
+
+    @Test
+    fun parsingCancellationPropagatesUnchanged() = runBlocking {
+        val cancellation = CancellationException("cancel parsing")
+        val input = object : InputStream() {
+            override fun read(): Int = throw cancellation
+        }
+
+        val thrown = assertThrows(CancellationException::class.java) {
+            runBlocking { ArchiveCodec(ioDispatcher = Dispatchers.Unconfined).read(input) }
+        }
+        assertTrue(thrown === cancellation)
     }
 
     private fun String.bytes() = ByteArrayInputStream(toByteArray(Charsets.UTF_8))

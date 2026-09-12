@@ -16,6 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,6 +143,7 @@ class RecordsArchiveRoomTest {
         job.cancel()
         job.join()
 
+        withTimeout(1_000L) { store.discardedSignal.await() }
         assertTrue(store.discarded)
     }
 
@@ -177,6 +179,7 @@ class RecordsArchiveRoomTest {
 
     private class SlowStageStore : ArchiveStagingStore {
         val started = CompletableDeferred<Unit>()
+        val discardedSignal = CompletableDeferred<Unit>()
         var discarded = false
 
         override suspend fun create(document: ArchiveDocument): String {
@@ -188,7 +191,9 @@ class RecordsArchiveRoomTest {
         override suspend fun read(stageId: String): ArchiveDocument? = null
 
         override suspend fun discard(stageId: String) {
+            delay(10)
             discarded = true
+            discardedSignal.complete(Unit)
         }
     }
 }

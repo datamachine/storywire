@@ -42,4 +42,20 @@ class RecordsArchiveTest {
 
         assertEquals(1L, ArchiveReport.forDocument(document).added)
     }
+
+    @Test
+    fun stagingRejectsWhenPrivateCapacityIsExhausted() = runBlocking {
+        val store = InMemoryArchiveStagingStore(maxStages = 1, maxBytes = 64L)
+        val document = ArchiveDocument(
+            books = listOf(ArchiveBook("book-1", null, "A book", null, "layout-1")),
+            layouts = listOf(ArchiveLayout("book-1", "layout-1", listOf(ArchivePart("part-1", null)))),
+        )
+
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { store.create(document) } }
+
+        val roomy = InMemoryArchiveStagingStore(maxStages = 1, maxBytes = 10_000L)
+        roomy.create(ArchiveDocument())
+        assertThrows(IllegalStateException::class.java) { runBlocking { roomy.create(ArchiveDocument()) } }
+        Unit
+    }
 }

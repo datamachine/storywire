@@ -29,14 +29,34 @@ interface ArchiveStagingStore {
 /** Default process-local staging store. It never interprets a stage ID as a path or URI. */
 class InMemoryArchiveStagingStore(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val maxStages: Int = MAX_STAGES,
+    private val maxBytes: Long = ArchiveValidator.MAX_BYTES,
 ) : ArchiveStagingStore {
+    init {
+        require(maxStages > 0) { "Stage limit must be positive" }
+        require(maxBytes >= 0L) { "Stage byte limit must not be negative" }
+    }
+
     private val documents = ConcurrentHashMap<String, ArchiveDocument>()
+    private val sizes = ConcurrentHashMap<String, Long>()
+    private val lock = Any()
+    private var stagedBytes = 0L
 
     override suspend fun create(document: ArchiveDocument): String {
-        repeat(100) {
-            val id = idGenerator()
-            require(id.isNotBlank()) { "Stage ID is blank" }
-            if (documents.putIfAbsent(id, document) == null) return id
+        val size = document.estimatedArchiveBytes()
+        require(size <= maxBytes) { "Private archive staging byte limit exceeded" }
+        synchronized(lock) {
+            check(documents.size < maxStages) { "Private archive staging count limit exceeded" }
+            require(size <= maxBytes - stagedBytes) { "Private archive staging byte limit exceeded" }
+            repeat(100) {
+                val id = idGenerator()
+                require(id.isNotBlank()) { "Stage ID is blank" }
+                if (documents.putIfAbsent(id, document) == null) {
+                    sizes[id] = size
+                    stagedBytes += size
+                    return id
+                }
+            }
         }
         throw IllegalStateException("Unable to allocate a unique archive stage ID")
     }
@@ -44,12 +64,56 @@ class InMemoryArchiveStagingStore(
     override suspend fun read(stageId: String): ArchiveDocument? = documents[stageId]
 
     override suspend fun discard(stageId: String) {
-        documents.remove(stageId)
+        synchronized(lock) {
+            documents.remove(stageId)
+            stagedBytes -= sizes.remove(stageId) ?: 0L
+        }
     }
 
     /** Atomically removes and returns a stage for commit. */
-    override suspend fun take(stageId: String): ArchiveDocument? = documents.remove(stageId)
+    override suspend fun take(stageId: String): ArchiveDocument? = synchronized(lock) {
+        val document = documents.remove(stageId)
+        stagedBytes -= sizes.remove(stageId) ?: 0L
+        document
+    }
+
+    companion object {
+        const val MAX_STAGES = 4
+    }
 }
+
+/** Conservative, allocation-free estimate used to bound private document retention. */
+private fun ArchiveDocument.estimatedArchiveBytes(): Long {
+    var total = 1024L
+    fun string(value: String?) {
+        if (value != null) total = total.saturatingAdd(value.length.toLong().saturatingMultiply(4L))
+    }
+    fun position(value: ArchivePosition?) {
+        if (value == null) return
+        string(value.recordBookId); string(value.partId); string(value.layoutRevision)
+        total = total.saturatingAdd(32L)
+    }
+    books.forEach { book ->
+        string(book.id); string(book.catalogBookId); string(book.title); string(book.author); string(book.currentLayoutRevision)
+        book.legacyRecovery?.let { string(it.position.recordBookId); string(it.position.partId); string(it.position.layoutRevision); total = total.saturatingAdd(24L) }
+    }
+    layouts.forEach { layout ->
+        string(layout.recordBookId); string(layout.revision)
+        layout.parts.forEach { part -> string(part.id); total = total.saturatingAdd(16L) }
+    }
+    bookmarks.forEach { bookmark ->
+        string(bookmark.id); position(bookmark.position); string(bookmark.title); string(bookmark.note); total = total.saturatingAdd(24L)
+    }
+    sessions.forEach { session -> string(session.id); string(session.recordBookId); total = total.saturatingAdd(32L) }
+    events.forEach { event ->
+        string(event.id); string(event.sessionId); position(event.origin); position(event.requested); position(event.actual)
+        string(event.reason); string(event.relatedEventId); total = total.saturatingAdd(48L)
+    }
+    return total
+}
+
+private fun Long.saturatingAdd(value: Long): Long = if (Long.MAX_VALUE - this < value) Long.MAX_VALUE else this + value
+private fun Long.saturatingMultiply(value: Long): Long = if (this > Long.MAX_VALUE / value) Long.MAX_VALUE else this * value
 
 data class ArchiveReport(
     val added: Long = 0L,
@@ -105,7 +169,7 @@ class RecordsArchive(
             coroutineContext.ensureActive()
             return@withContext StagedArchive(id, ArchiveReport.forDocument(document))
         } catch (error: kotlinx.coroutines.CancellationException) {
-            id?.let { staging.discard(it) }
+            id?.let { stageId -> withContext(NonCancellable) { staging.discard(stageId) } }
             throw error
         }
     }

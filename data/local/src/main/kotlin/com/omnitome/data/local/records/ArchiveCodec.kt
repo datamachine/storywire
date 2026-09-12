@@ -14,6 +14,7 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -37,6 +38,8 @@ class ArchiveCodec(
         reader.isLenient = false
         val document = try {
             readDocument(reader, RecordBudget(maxRecords))
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: ArchiveFormatException) {
             throw error
         } catch (error: ArchiveLimitException) {
