@@ -4,16 +4,23 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.SessionError
 import com.omnitome.model.Book
+import com.omnitome.model.BookPart
 import com.omnitome.model.PlaybackProgress
+import com.omnitome.model.PlaybackResource
 import com.omnitome.model.records.Bookmark
 import com.omnitome.model.records.HistoryEvent
 import com.omnitome.model.records.HistorySession
 import com.omnitome.model.records.RecordBook
 import com.omnitome.model.records.RecordsRepository
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourcePartRef
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +30,91 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackCommandPolicyTest {
+
+    @Test
+    fun playPublishesServiceDestinationWhenReplicatedStateIsStillIdle() = runTest {
+        val destination = RecordingNavigationDestination(
+            catalogBookId = "catalog-book-2",
+            recordBookId = "record-book-2",
+            partIndex = 1,
+            partPositionMs = 2_500L,
+            wholeBookPositionMs = 62_500L,
+            wasPlaying = true,
+        )
+        val controller = PlaybackController(
+            backgroundScope,
+            PlaybackLoadCommand { request ->
+                Result.success(PlaybackLoadResponse(request.operationId, destination))
+            },
+        )
+        val events = mutableListOf<PlaybackNavigationEvent>()
+        val collector = backgroundScope.launch { controller.navigationEvents.collect(events::add) }
+        runCurrent()
+
+        assertTrue(controller.play(fixtureBook("catalog-book-2"), navigationCause = "part").isSuccess)
+        runCurrent()
+
+        assertEquals(1, events.size)
+        assertEquals("catalog-book-2", events.single().bookId)
+        assertEquals("record-book-2", events.single().recordBookId)
+        assertEquals(62_500L, events.single().wholeBookPositionMs)
+        assertEquals(2_500L, events.single().partPositionMs)
+        assertTrue(events.single().wasPlaying)
+        collector.cancel()
+    }
+
+    @Test
+    fun failedPlayDoesNotPublishOrClearTheExistingNavigationTarget() = runTest {
+        var attempts = 0
+        val destination = RecordingNavigationDestination("book", "record", 0, 1_000L, 1_000L, true)
+        val controller = PlaybackController(
+            backgroundScope,
+            PlaybackLoadCommand { request ->
+                if (attempts++ == 0) {
+                    Result.success(PlaybackLoadResponse(request.operationId, destination))
+                } else {
+                    Result.failure(IllegalStateException("rejected"))
+                }
+            },
+        )
+        val events = mutableListOf<PlaybackNavigationEvent>()
+        val collector = backgroundScope.launch { controller.navigationEvents.collect(events::add) }
+        val book = fixtureBook("book")
+        runCurrent()
+
+        assertTrue(controller.play(book, navigationCause = "part").isSuccess)
+        runCurrent()
+        val existingEventId = events.single().eventId
+        assertTrue(controller.play(book, navigationCause = "part").isFailure)
+        runCurrent()
+
+        assertEquals(1, events.size)
+        assertEquals(existingEventId, events.single().eventId)
+        collector.cancel()
+    }
+
+    @Test
+    fun initialRestorePlayWithNoCauseDoesNotPublishUndoNavigation() = runTest {
+        val controller = PlaybackController(
+            backgroundScope,
+            PlaybackLoadCommand { request ->
+                Result.success(
+                    PlaybackLoadResponse(
+                        request.operationId,
+                        RecordingNavigationDestination("book", "record", 0, 0L, 0L, false),
+                    ),
+                )
+            },
+        )
+        val events = mutableListOf<PlaybackNavigationEvent>()
+        val collector = backgroundScope.launch { controller.navigationEvents.collect(events::add) }
+
+        assertTrue(controller.play(fixtureBook("book")).isSuccess)
+        runCurrent()
+
+        assertTrue(events.isEmpty())
+        collector.cancel()
+    }
 
     @Test
     fun controllerBridgeDeliversOneExternalEventWithPersistedDestinationAndTransportIntent() {
@@ -96,7 +188,7 @@ class PlaybackCommandPolicyTest {
         val bridge = PlaybackNavigationEventBridge(publisher::publish)
         val event = PlaybackNavigationEvent(
             bookId = "book",
-            cause = "external_seek",
+            cause = "part",
             wholeBookPositionMs = 4_000L,
             partIndex = 0,
             partPositionMs = 4_000L,
@@ -104,7 +196,7 @@ class PlaybackCommandPolicyTest {
         )
 
         publisher.publish(event)
-        bridge.receive(event)
+        bridge.receive(event.copy(cause = "external_seek"))
 
         assertEquals(listOf(event), delivered)
     }
@@ -246,4 +338,45 @@ class PlaybackCommandPolicyTest {
         override suspend fun retainedBooks(): List<RecordBook> = error("unused")
         override suspend fun deleteRecords(recordBookId: String) = Unit
     }
+
+    private fun fixtureBook(id: String) = Book(
+        id = id,
+        title = "Book",
+        author = "Author",
+        seriesName = null,
+        seriesPosition = null,
+        description = null,
+        cover = null,
+        totalDurationMs = 120_000L,
+        parts = listOf(
+            BookPart(
+                id = "part-1",
+                title = "Part 1",
+                index = 0,
+                durationMs = 60_000L,
+                resource = PlaybackResource.Source(
+                    SourcePartRef(
+                        SourceBookRef(SourceAccount("connection", "user"), "library", id),
+                        "audio-1",
+                    ),
+                ),
+            ),
+            BookPart(
+                id = "part-2",
+                title = "Part 2",
+                index = 1,
+                durationMs = 60_000L,
+                resource = PlaybackResource.Source(
+                    SourcePartRef(
+                        SourceBookRef(SourceAccount("connection", "user"), "library", id),
+                        "audio-2",
+                    ),
+                ),
+            ),
+        ),
+        chapters = emptyList(),
+        progress = null,
+        addedAtMs = 0L,
+        lastPlayedAtMs = null,
+    )
 }

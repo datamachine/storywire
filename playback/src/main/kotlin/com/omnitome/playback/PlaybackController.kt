@@ -47,6 +47,24 @@ data class PlaybackNavigationEvent(
     val recordBookId: String? = null,
 )
 
+internal data class PlaybackLoadRequest(
+    val bookId: String,
+    val operationId: String,
+    val partIndex: Int,
+    val partPositionMs: Long,
+    val speed: Float,
+    val startPlaying: Boolean,
+)
+
+internal data class PlaybackLoadResponse(
+    val operationId: String,
+    val destination: RecordingNavigationDestination?,
+)
+
+internal fun interface PlaybackLoadCommand {
+    suspend operator fun invoke(request: PlaybackLoadRequest): Result<PlaybackLoadResponse>
+}
+
 /** Filters service-originated bridge deliveries before handing them to the controller flow. */
 internal class PlaybackNavigationEventBridge(
     private val deliver: (PlaybackNavigationEvent) -> Unit,
@@ -74,9 +92,24 @@ internal class PlaybackNavigationEventPublisher(
 
 /** UI client for the service-owned player and recording command boundary. */
 @UnstableApi
-class PlaybackController(context: Context, private val scope: CoroutineScope) {
+class PlaybackController private constructor(
+    private val appContext: Context?,
+    private val scope: CoroutineScope,
+    private val loadBookCommand: PlaybackLoadCommand?,
+) {
 
-    private val appContext = context.applicationContext
+    constructor(context: Context, scope: CoroutineScope) : this(
+        context.applicationContext,
+        scope,
+        null,
+    )
+
+    internal constructor(scope: CoroutineScope, loadBookCommand: PlaybackLoadCommand) : this(
+        null,
+        scope,
+        loadBookCommand,
+    )
+
     private val recordDependencies = appContext as? PlaybackRecordDependencies
     private var controller: MediaController? = null
     private val connectionMutex = Mutex()
@@ -101,8 +134,9 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
 
     suspend fun connect() = connectionMutex.withLock {
         if (controller != null) return@withLock
-        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-        val connected = MediaController.Builder(appContext, token)
+        val context = requireNotNull(appContext) { "Playback context is unavailable" }
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val connected = MediaController.Builder(context, token)
             .setListener(object : MediaController.Listener {
                 override fun onCustomCommand(
                     controller: MediaController,
@@ -158,15 +192,27 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         speed: Float = 1f,
         navigationCause: String? = null,
     ): Result<Unit> {
-        val c = controller ?: return Result.failure(IllegalStateException("Playback is not connected"))
+        val c = controller
+        if (c == null && loadBookCommand == null) {
+            return Result.failure(IllegalStateException("Playback is not connected"))
+        }
         if (book.parts.isEmpty()) return Result.failure(IllegalArgumentException("Book has no playable parts"))
         val partIndex = resumePartIndex?.coerceIn(0, book.parts.lastIndex)
             ?: book.partIndexForPosition(startPositionMs)
         val offset = resumePartPositionMs?.coerceAtLeast(0L)
             ?: book.offsetInPart(startPositionMs)
         val operationId = UUID.randomUUID().toString()
-        return send(
-            c,
+        val response = loadBookCommand?.invoke(
+            PlaybackLoadRequest(
+                bookId = book.id,
+                operationId = operationId,
+                partIndex = partIndex,
+                partPositionMs = offset,
+                speed = speed,
+                startPlaying = startPlaying,
+            ),
+        ) ?: send(
+            requireNotNull(c),
             RecordingCommands.LOAD_BOOK,
             RecordingCommands.loadBook(
                 catalogBookId = book.id,
@@ -176,17 +222,24 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
                 speed = speed,
                 startPlaying = startPlaying,
             ),
-        ).map { response ->
+        ).map { result ->
+            PlaybackLoadResponse(
+                operationId = runCatching { RecordingCommands.operationId(result.extras) }
+                    .getOrDefault(operationId),
+                destination = RecordingCommands.navigationDestination(result.extras),
+            )
+        }
+        return response.map { loadResponse ->
             _currentBook.value = book
             updateState()
             navigationCause?.let { cause ->
-                emitNavigationIfEligible(
-                    cause = cause,
-                    response = response,
-                    fallbackBookId = book.id,
-                    fallbackState = PlaybackState.Idle,
-                    fallbackEventId = operationId,
-                )
+                if (isEligibleNavigationCause(cause)) {
+                    navigationEventFromDestination(
+                        cause = cause,
+                        eventId = loadResponse.operationId,
+                        destination = loadResponse.destination,
+                    )?.let(::emitNavigation)
+                }
             }
         }
     }
@@ -399,7 +452,12 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
 
     private fun updateState() {
         val c = controller
-        if (c == null || c.mediaItemCount == 0) {
+        if (c == null) {
+            if (loadBookCommand != null) return
+            clearClientState()
+            return
+        }
+        if (c.mediaItemCount == 0) {
             clearClientState()
             return
         }

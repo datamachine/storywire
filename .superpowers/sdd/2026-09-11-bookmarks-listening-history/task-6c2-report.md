@@ -2,7 +2,8 @@
 
 ## Status
 
-Implemented and verified. The focused change is committed as `fix: publish state-authoritative cross-book navigation events`.
+Implemented and verified. The production change is committed as `94bdd4b`; the follow-up
+controller-path coverage and test seam are committed as `12fe1c3`.
 
 ## Scope
 
@@ -32,15 +33,19 @@ Implemented and verified. The focused change is committed as `fix: publish state
 
 Added deterministic coverage for:
 
-- service destination winning over idle/unreplicated controller state;
-- failed-load destination omission producing no event;
+- `PlaybackController.play` publishing the service destination while replicated state is still idle;
+- failed `play` preserving the previously published navigation target;
+- initial restore `play` with no cause producing no Undo navigation;
 - app and external bridge delivery of one operation publishing once;
 - replacement returning the installed destination and pre-navigation playing state.
+
+The controller now has an internal typed load-command seam used only by deterministic JVM tests;
+the production constructor continues to use the Media3 controller/session command path.
 
 Verification:
 
 - `./gradlew :playback:testDebugUnitTest --tests com.omnitome.playback.PlaybackCommandPolicyTest --console=plain` — passed.
-- `./gradlew :playback:testDebugUnitTest --console=plain` — passed (67 tests).
+- `./gradlew :playback:testDebugUnitTest --console=plain` — passed (70 tests).
 - `./gradlew :playback:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin --console=plain` — passed.
 - `git diff --check` — passed.
 - TDD red run initially failed because the new destination/event helpers were absent; the green
@@ -49,6 +54,6 @@ Verification:
 ## Concerns
 
 - JVM unit tests do not provide Android `Bundle` method implementations in this project, so the
-  response test exercises the typed destination-to-event boundary directly; production codec
-  wiring is compiled and covered through the full playback/app build.
+  controller integration tests use the internal typed load-command seam; production codec wiring
+  is compiled and covered through the full playback/app build.
 - The response payload is an in-memory command contract only; no persistence schema was changed.
