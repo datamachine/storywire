@@ -191,7 +191,15 @@ class LinearAccelerationDetectorTest {
         val detector = LinearAccelerationDetector()
         detector.onSample(0L, 0f, 0f, 9.81f)
 
-        assertTrue(detector.onSample(100L, 0f, 0f, 12.5f))
+        assertTrue(detector.onSample(100L, 0f, 0f, 12.31f))
+    }
+
+    @Test
+    fun lateralAccelerationAtThresholdCountsAsMovement() {
+        val detector = LinearAccelerationDetector()
+        detector.onSample(0L, 0f, 0f, 9.81f)
+
+        assertTrue(detector.onSample(100L, 2.5f, 0f, 9.81f))
     }
 
     @Test
@@ -220,7 +228,7 @@ class LinearAccelerationDetectorTest {
 }
 ```
 
-The detector must initialize its gravity estimate from the first sample, remove gravity with a low-pass vector, use a `2.5f` threshold, and suppress reports for `1_000L` milliseconds after a report. When the raw acceleration magnitude remains at normal gravity, it must update the gravity estimate without reporting movement; this prevents stationary orientation changes from producing a reset callback. The test sequence for orientation changes must remain stationary once the estimate settles and must not produce a callback.
+The detector must initialize its gravity estimate from the first sample, remove gravity with a low-pass vector, use a `2.5f` threshold, and suppress reports for `1_000L` milliseconds after a report. When the raw acceleration magnitude remains within a narrow `9.81 ± 0.25 m/s²` normal-gravity band, it must update the gravity estimate without reporting movement; this prevents stationary orientation changes from producing a reset callback. It must still evaluate acceleration vectors whose magnitude leaves that band, including lateral acceleration at the threshold. The test sequence for orientation changes must remain stationary once the estimate settles and must not produce a callback.
 
 - [ ] **Step 2: Run the detector tests and confirm they fail**
 
@@ -246,7 +254,7 @@ internal class LinearAccelerationDetector(
 }
 ```
 
-Keep mutable gravity state and the last-report timestamp inside this class. The first sample initializes gravity and returns `false`. Subsequent samples update gravity using a low-pass coefficient. If the raw sample's magnitude remains within the stationary-gravity band around `9.81 m/s²`, update the gravity estimate and return `false`; otherwise subtract gravity from the sample, compute the linear vector magnitude, and return `true` only when the magnitude reaches the threshold and the cooldown has elapsed. Keep `reset()` available for each new sensor registration.
+Keep mutable gravity state and the last-report timestamp inside this class. The first sample initializes gravity and returns `false`. Subsequent samples update gravity using a low-pass coefficient. If the raw sample's magnitude remains within the stationary-gravity band of `9.81 ± 0.25 m/s²`, update the gravity estimate and return `false`; otherwise subtract gravity from the sample, compute the linear vector magnitude, and return `true` only when the magnitude reaches the threshold and the cooldown has elapsed. Keep `reset()` available for each new sensor registration.
 
 - [ ] **Step 4: Run the detector tests and verify they pass**
 
