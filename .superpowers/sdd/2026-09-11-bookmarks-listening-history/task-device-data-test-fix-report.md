@@ -17,11 +17,10 @@ No production code or unrelated tests were modified.
   - Passed: `Starting 6 tests ... Finished 6 tests`; `BUILD SUCCESSFUL` on Pixel 9 Pro XL/API 36.
 - `./gradlew :data:local:testDebugUnitTest --console=plain`
   - Passed: `BUILD SUCCESSFUL`.
-- `git diff --check`
-  - Passed with no output.
+- `git diff --check b53eee7..HEAD`
+  - Passed with no output after the focused commit.
 
 The unfiltered `:data:local:connectedDebugAndroidTest` task also compiled and ran,
 but remains red for unrelated pre-existing failures: five migration tests lack
 Room schema assets (`2.json`/`3.json`), and `ArchiveCodecTest` has four other
 non-void methods. The focused `RecordsArchiveRoomTest` run is green.
-
