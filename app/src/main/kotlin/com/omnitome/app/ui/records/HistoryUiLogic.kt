@@ -1,0 +1,46 @@
+package com.omnitome.app.ui.records
+
+import com.omnitome.model.records.EventKind
+import com.omnitome.model.records.HistoryEvent
+import com.omnitome.model.records.HistorySession
+import com.omnitome.model.records.OperationStatus
+import com.omnitome.model.records.SavedPosition
+
+/** The two safe coordinates a seek record can expose to an explicit restore action. */
+enum class HistoryPositionEndpoint { ORIGIN, DESTINATION }
+
+/** Stable keys used by lazy lists; IDs are never derived from titles or timestamps. */
+fun historySessionStableId(session: HistorySession): String = "history-session:${session.id}"
+
+fun historyEventStableId(event: HistoryEvent): String = "history-event:${event.id}"
+
+fun historyEndpointStableId(event: HistoryEvent, endpoint: HistoryPositionEndpoint): String =
+    "${historyEventStableId(event)}:${endpoint.name.lowercase()}"
+
+/** Returns an endpoint only when the persisted event has a usable, completed destination. */
+fun selectHistoryPosition(
+    event: HistoryEvent,
+    endpoint: HistoryPositionEndpoint,
+): SavedPosition? = when (endpoint) {
+    HistoryPositionEndpoint.ORIGIN -> event.origin
+    HistoryPositionEndpoint.DESTINATION -> event.actual
+        ?.takeIf { event.status == OperationStatus.COMPLETED || event.kind == EventKind.RECOVERY }
+}
+
+fun historySessionLabel(session: HistorySession): String = when {
+    session.navigationOnly -> "Navigation only"
+    session.interrupted -> "Interrupted"
+    else -> "Listening session"
+}
+
+/** A compact, UI-ready summary that remains useful before events are expanded. */
+data class HistorySessionSummary(
+    val session: HistorySession,
+    val startPosition: SavedPosition?,
+    val lastPosition: SavedPosition?,
+    val eventKinds: List<EventKind>,
+    val label: String = historySessionLabel(session),
+    val isNavigationOnly: Boolean = session.navigationOnly,
+    val impliesListening: Boolean = !session.navigationOnly,
+    val stableId: String = historySessionStableId(session),
+)
