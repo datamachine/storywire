@@ -76,6 +76,21 @@ class RecordingPlayerTest {
     }
 
     @Test
+    fun previousResolutionUsesTheInclusiveMedia3Threshold() {
+        val resolved = resolveRecordingSeek(
+            RecordingSeekRequest("previous", RecordingSeekKind.PREVIOUS, cause = "previous"),
+            navigationState(
+                currentIndex = 4,
+                currentPositionMs = 3_000L,
+                previousIndex = 1,
+            ),
+        )
+
+        assertEquals(1, resolved?.mediaItemIndex)
+        assertEquals(0L, resolved?.offsetMs)
+    }
+
+    @Test
     fun persistencePrecedesDispatchAndMatchingCallbackFinalizesOnce() = runTest {
         val trace = mutableListOf<String>()
         val repository = TraceRecordsRepository(trace)
@@ -324,6 +339,60 @@ class RecordingPlayerTest {
     }
 
     @Test
+    fun callbackDuringDispatchCannotCompleteBeforeItsGenerationIsReserved() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, trace)
+        val dispatcher = RecordingNavigationDispatcher(
+            coordinator = coordinator,
+            target = target,
+            scope = backgroundScope,
+            operationTimeoutMs = 1_000L,
+        )
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+
+        val firstOrigin = target.snapshot
+        var dispatchCount = 0
+        target.onDispatch = {
+            dispatchCount += 1
+            if (dispatchCount == 2) {
+                dispatcher.onPositionDiscontinuity(
+                    firstOrigin,
+                    firstOrigin.copy(offsetMs = 2_000L, dispatchGeneration = 1L),
+                    "seek",
+                )
+            }
+        }
+
+        val first = backgroundScope.async {
+            dispatcher.seek(RecordingSeekRequest.absolute("first", 0, 2_000L, "scrub"))
+        }
+        runCurrent()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertTrue(first.await().isFailure)
+
+        val secondOrigin = target.snapshot
+        val second = backgroundScope.async {
+            dispatcher.seek(RecordingSeekRequest.absolute("second", 0, 5_000L, "scrub"))
+        }
+        runCurrent()
+
+        assertFalse(second.isCompleted)
+        dispatcher.onPositionDiscontinuity(
+            secondOrigin,
+            secondOrigin.copy(offsetMs = 5_000L, dispatchGeneration = 2L),
+            "seek",
+        )
+        runCurrent()
+
+        assertTrue(second.await().isSuccess)
+    }
+
+    @Test
     fun serviceSampleAdvancesTheDurableCheckpointWhilePlaybackRuns() = runTest {
         val trace = mutableListOf<String>()
         val repository = TraceRecordsRepository(trace)
@@ -359,6 +428,7 @@ class RecordingPlayerTest {
             buffering = false,
             ended = false,
         )
+        var onDispatch: (() -> Unit)? = null
 
         override suspend fun snapshot(): RecordingPlayerSnapshot = snapshot
 
@@ -382,6 +452,19 @@ class RecordingPlayerTest {
             snapshot = snapshot.copy(dispatchGeneration = generation)
             dispatch(request)
             return generation
+        }
+
+        override suspend fun dispatch(
+            request: RecordingSeekRequest,
+            origin: RecordingPlayerSnapshot,
+            requested: RecordingPlayerSnapshot,
+            onGenerationReserved: (Long) -> Unit,
+        ) {
+            val generation = snapshot.dispatchGeneration + 1L
+            onGenerationReserved(generation)
+            snapshot = snapshot.copy(dispatchGeneration = generation)
+            onDispatch?.invoke()
+            dispatch(request)
         }
 
         override suspend fun stopAndClear() = Unit

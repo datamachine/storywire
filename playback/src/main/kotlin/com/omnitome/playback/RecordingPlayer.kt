@@ -138,7 +138,7 @@ internal fun resolveRecordingSeek(
             ?.let { RecordingSeekResolution(it, 0L) }
         RecordingSeekKind.PREVIOUS -> if (
             state.previousMediaItemIndex != C.INDEX_UNSET &&
-                currentPosition < state.maxSeekToPreviousPositionMs
+                currentPosition <= state.maxSeekToPreviousPositionMs
         ) {
             RecordingSeekResolution(state.previousMediaItemIndex, 0L)
         } else {
@@ -164,6 +164,17 @@ internal interface RecordingPlayerDispatch {
     ): Long {
         dispatch(request)
         return 0L
+    }
+
+    /** Dispatches after installing its generation, allowing synchronous callbacks to correlate. */
+    suspend fun dispatch(
+        request: RecordingSeekRequest,
+        origin: RecordingPlayerSnapshot,
+        requested: RecordingPlayerSnapshot,
+        onGenerationReserved: (Long) -> Unit,
+    ) {
+        val generation = dispatch(request, origin, requested)
+        onGenerationReserved(generation)
     }
 
     /** Identifies which dispatch produced a discontinuity callback, when the adapter can know it. */
@@ -247,7 +258,12 @@ internal class RecordingNavigationDispatcher(
                 "A navigation callback is already pending"
             }
             try {
-                pending.dispatchGeneration = target.dispatch(request, originSnapshot, requestedSnapshot)
+                target.dispatch(
+                    request,
+                    originSnapshot,
+                    requestedSnapshot,
+                    onGenerationReserved = { pending.dispatchGeneration = it },
+                )
             } catch (error: Throwable) {
                 inFlight.set(null)
                 coordinator.failSeek(event.id, "player_rejected")
@@ -685,13 +701,32 @@ private class Media3RecordingPlayerDispatch(
         origin: RecordingPlayerSnapshot,
         requested: RecordingPlayerSnapshot,
     ): Long = withContext(dispatcher) {
+        val generation = registerDispatchCorrelation(origin, requested)
+        dispatchPlayer(request)
+        generation
+    }
+
+    override suspend fun dispatch(
+        request: RecordingSeekRequest,
+        origin: RecordingPlayerSnapshot,
+        requested: RecordingPlayerSnapshot,
+        onGenerationReserved: (Long) -> Unit,
+    ) = withContext(dispatcher) {
+        val generation = registerDispatchCorrelation(origin, requested)
+        onGenerationReserved(generation)
+        dispatchPlayer(request)
+    }
+
+    private fun registerDispatchCorrelation(
+        origin: RecordingPlayerSnapshot,
+        requested: RecordingPlayerSnapshot,
+    ): Long {
         val generation = ++nextDispatchGeneration
         dispatchCorrelations += DispatchCorrelation(generation, origin, requested)
         while (dispatchCorrelations.size > MAX_DISPATCH_CORRELATIONS) {
             dispatchCorrelations.removeFirst()
         }
-        dispatchPlayer(request)
-        generation
+        return generation
     }
 
     private fun dispatchPlayer(request: RecordingSeekRequest) {
