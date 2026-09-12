@@ -175,6 +175,10 @@ Do not silently replace a restore target as live playback advances. Refresh and 
 invalidate navigation, summaries, and event reads together. Refresh replaces loaded events,
 because pending events can finalize under the same ID.
 
+Now Playing keeps `Bookmark` as the primary save action. Its overflow menu offers `Bookmarks` and
+`Listening history` as secondary destinations whenever a book is loaded, without adding controls to
+the playback surface.
+
 Each session's newest view has a separate request identity. Refresh invalidates previous page requests
 and resets cursor/group expansion state; never append an old response to the new view. Clear and restore
 are mutually exclusive while either is pending.

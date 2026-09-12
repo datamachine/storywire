@@ -134,6 +134,16 @@ fun OmnitomeApp(container: AppContainer) {
                 PlayerScreen(
                     container = container,
                     onBack = { navController.popBackStack() },
+                    onOpenBookmarks = {
+                        container.playbackController.currentBook.value?.id?.let { bookId ->
+                            navController.navigate(Routes.bookmarks(bookId))
+                        }
+                    },
+                    onOpenHistory = {
+                        container.playbackController.currentBook.value?.id?.let { bookId ->
+                            navController.navigate(Routes.history(bookId))
+                        }
+                    },
                 )
             }
             composable(Routes.SETTINGS) {

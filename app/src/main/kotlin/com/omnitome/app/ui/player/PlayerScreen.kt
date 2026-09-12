@@ -27,10 +27,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -79,12 +82,18 @@ private val TIMER_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 60)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
+fun PlayerScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onOpenBookmarks: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
+) {
     val state by container.playbackController.state.collectAsStateWithLifecycle()
     val book by container.playbackController.currentBook.collectAsStateWithLifecycle()
     val sleepRemaining by container.sleepTimer.remainingMs.collectAsStateWithLifecycle()
     val skipIntervalMs by container.skipIntervalMs.collectAsStateWithLifecycle()
     val b = book
+    val playerMenuActions = playerOverflowActions(hasBook = b != null)
     val currentBookmarkViewModel: BookmarksViewModel? = b?.let { current ->
         androidx.lifecycle.viewmodel.compose.viewModel(
             key = "player-bookmarks-${current.id}",
@@ -132,6 +141,7 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showTimer by remember { mutableStateOf(false) }
+    var showPlayerMenu by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -140,6 +150,35 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (playerMenuActions.isNotEmpty()) {
+                        Box {
+                            IconButton(
+                                onClick = { showPlayerMenu = true },
+                                modifier = Modifier.semantics { contentDescription = "Now Playing options" },
+                            ) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = null)
+                            }
+                            DropdownMenu(
+                                expanded = showPlayerMenu,
+                                onDismissRequest = { showPlayerMenu = false },
+                            ) {
+                                playerMenuActions.forEach { action ->
+                                    DropdownMenuItem(
+                                        text = { Text(action.label) },
+                                        onClick = {
+                                            showPlayerMenu = false
+                                            when (action) {
+                                                PlayerOverflowAction.BOOKMARKS -> onOpenBookmarks()
+                                                PlayerOverflowAction.HISTORY -> onOpenHistory()
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 },
             )

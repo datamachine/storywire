@@ -82,6 +82,7 @@
 
 - [ ] Replace the latest-position hero with a compact `Before the last jump`/`Before the last restore` shortcut that restores its origin immediately and opens the player only after success.
 - [ ] Render `Recent sessions` rows with start/last context, status labels, newest-first expansion, `Load older events`, grouped disclosure, and direct endpoint restore actions. Show checkpoint ranges without losing individual event selection or exposing implementation IDs.
+- [ ] Expose `Bookmarks` and `Listening history` from the loaded book's Now Playing overflow while keeping the player `Bookmark` control as the primary save action.
 - [ ] Keep retained/unavailable explanations adjacent to disabled actions; use one scrolling surface consuming insets once; preserve large-text wrapping, dark contrast, stable semantics, and disclosure focus.
 - [ ] Add Compose tests for shortcut-before-expansion, normal browsing without navigation, immediate restore action, insets, unavailable controls, grouped disclosure, and no automatic restore.
 - [ ] Run `./gradlew :app:testDebugUnitTest --tests '*HistoryRecoveryTest' --console=plain` and compile the app.
