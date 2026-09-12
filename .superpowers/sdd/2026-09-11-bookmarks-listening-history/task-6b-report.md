@@ -19,17 +19,24 @@ Implemented the service-owned immediate Undo path. Compose feedback UI remains o
 - Added `PlaybackController.undo()` and service `UNDO` command handling. Empty, expired, or stale
   targets return `ERROR_NOT_SUPPORTED`; recovery/storage failures return `ERROR_IO`.
 - Added focused deterministic dispatcher tests for recovery ordering/linkage, transport-state
-  restoration, consume-once/no-chain behavior, failed destination retention, and fake-player seams.
+  restoration, consume-once/no-chain behavior, repeated skip grouping, book/stop/clear
+  invalidation, failed destination/dispatch/timeout retention, stale Undo callbacks, and fake-player
+  seams. Recovery assertions cover persisted origin, requested/actual coordinates, and linkage.
+- Added pure service/controller result mapping coverage. `PlaybackController.undo()` now exposes the
+  public `UndoUnavailableException` for an `ERROR_NOT_SUPPORTED` Undo response while preserving
+  generic I/O failures for storage/transport errors.
 
 ## Verification
 
-- `./gradlew :playback:testDebugUnitTest --console=plain` — PASS (54 tests)
-- `./gradlew :playback:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin --console=plain` — PASS
+- `./gradlew :playback:testDebugUnitTest --console=plain` — PASS (60 tests)
+- `./gradlew :playback:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin --console=plain` — previously PASS on the base Task 6B commit; the follow-up rerun is currently blocked by a concurrent unrelated syntax-breaking edit in `data/remote/.../RemoteContracts.kt`.
 - `git diff --check` — PASS
 
 ## Concerns / follow-up
 
 - No device or Media3 instrumentation run was performed; service result mapping and real callback
   timing still need the existing integration/device gates.
+- The follow-up full command cannot complete until the concurrent `data/remote` edit is repaired;
+  no files outside playback/tests/report were changed here.
 - The UI accessibility-adjusted timeout remains a later Compose/UI task; the service wiring uses
   the policy’s deterministic eight-second default.

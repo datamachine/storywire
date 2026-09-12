@@ -353,16 +353,12 @@ class PlaybackService : MediaSessionService() {
                 val result = withContext(Dispatchers.IO) {
                     transitionGuard.withTransition { recording.undo(operationId) }
                 }
-                result.fold(
-                    onSuccess = { SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.success(operationId)) },
-                    onFailure = { error ->
-                        if (error is UndoUnavailableException) {
-                            SessionResult(SessionError.ERROR_NOT_SUPPORTED)
-                        } else {
-                            SessionResult(SessionError.ERROR_IO)
-                        }
-                    },
-                )
+                val code = undoSessionResultCode(result)
+                if (code == SessionResult.RESULT_SUCCESS) {
+                    SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.success(operationId))
+                } else {
+                    SessionResult(code)
+                }
             }
             else -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
         }
@@ -576,3 +572,14 @@ class PlaybackService : MediaSessionService() {
         const val SHUTDOWN_DRAIN_MS = 2_000L
     }
 }
+
+internal fun undoSessionResultCode(result: Result<*>): Int = result.fold(
+    onSuccess = { SessionResult.RESULT_SUCCESS },
+    onFailure = { error ->
+        if (error is UndoUnavailableException) {
+            SessionError.ERROR_NOT_SUPPORTED
+        } else {
+            SessionError.ERROR_IO
+        }
+    },
+)

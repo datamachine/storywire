@@ -2,6 +2,7 @@ package com.omnitome.playback
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.session.SessionError
 import com.omnitome.model.Book
 import com.omnitome.model.PlaybackProgress
 import com.omnitome.model.records.Bookmark
@@ -22,6 +23,22 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackCommandPolicyTest {
+
+    @Test
+    fun controllerMapsUnavailableUndoSeparatelyFromIoFailure() {
+        val unavailable = playbackCommandFailure(
+            RecordingCommands.UNDO,
+            SessionError.ERROR_NOT_SUPPORTED,
+        )
+        val io = playbackCommandFailure(RecordingCommands.UNDO, SessionError.ERROR_IO)
+
+        assertTrue(unavailable is UndoUnavailableException)
+        assertFalse(io is UndoUnavailableException)
+
+        assertEquals(SessionError.ERROR_NOT_SUPPORTED, undoSessionResultCode(Result.failure<Unit>(unavailable)))
+        assertEquals(SessionError.ERROR_IO, undoSessionResultCode(Result.failure<Unit>(io)))
+        assertEquals(androidx.media3.session.SessionResult.RESULT_SUCCESS, undoSessionResultCode(Result.success(Unit)))
+    }
 
     @Test
     fun trustedControllerNegotiationKeepsTransportButDeniesPlaylistMutation() {

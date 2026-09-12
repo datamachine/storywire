@@ -7,6 +7,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.omnitome.model.Book
@@ -278,7 +279,7 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         if (response.resultCode == SessionResult.RESULT_SUCCESS) {
             Result.success(response)
         } else {
-            Result.failure(IOException("Playback command failed (${response.resultCode})"))
+            Result.failure(playbackCommandFailure(action, response.resultCode))
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -362,3 +363,10 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         return index.takeIf { it >= 0 }
     }
 }
+
+internal fun playbackCommandFailure(action: String, resultCode: Int): Throwable =
+    if (action == RecordingCommands.UNDO && resultCode == SessionError.ERROR_NOT_SUPPORTED) {
+        UndoUnavailableException()
+    } else {
+        IOException("Playback command failed ($resultCode)")
+    }

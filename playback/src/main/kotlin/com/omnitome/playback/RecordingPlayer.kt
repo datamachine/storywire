@@ -862,7 +862,8 @@ internal class RecordingPlayer(
     }
 }
 
-internal class UndoUnavailableException : IllegalStateException("No immediate Undo target is available")
+/** Returned by [PlaybackController.undo] when there is no live target to recover. */
+class UndoUnavailableException : IllegalStateException("No immediate Undo target is available")
 
 @UnstableApi
 private class Media3RecordingPlayerDispatch(

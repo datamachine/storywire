@@ -6,6 +6,7 @@ import com.omnitome.model.BookPart
 import com.omnitome.model.PlaybackProgress
 import com.omnitome.model.PlaybackResource
 import com.omnitome.model.records.Bookmark
+import com.omnitome.model.records.EventKind
 import com.omnitome.model.records.HistoryEvent
 import com.omnitome.model.records.HistorySession
 import com.omnitome.model.records.LayoutPart
@@ -187,9 +188,164 @@ class RecordingPlayerTest {
         val recoveryEvent = repository.completedEvents.single { it.id == "undo-operation" }
         assertEquals(com.omnitome.model.records.EventKind.RECOVERY, recoveryEvent.kind)
         assertEquals("seek-operation", recoveryEvent.relatedEventId)
+        assertEquals(2_000L, recoveryEvent.origin.offsetMs)
+        assertEquals(1_000L, recoveryEvent.requested?.offsetMs)
+        assertEquals(1_000L, recoveryEvent.actual?.offsetMs)
         assertEquals(listOf("persist-origin", "dispatch-seek", "persist-result", "persist-origin", "dispatch-seek", "persist-result"), trace)
         assertTrue(target.playingStates.last())
         assertTrue(dispatcher.undo("second-undo").isFailure)
+    }
+
+    @Test
+    fun completedSkipNavigationsGroupOneUndoTargetWithTheFirstOrigin() = runTest {
+        val repository = TraceRecordsRepository(mutableListOf())
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val policy = UndoPolicy()
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, mutableListOf())
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock, undoPolicy = policy)
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+
+        suspend fun completeSkip(id: String, destination: Long) {
+            val origin = target.snapshot
+            val seek = backgroundScope.async {
+                dispatcher.seek(RecordingSeekRequest.absolute(id, 0, destination, "skip"))
+            }
+            runCurrent()
+            target.snapshot = target.snapshot.copy(offsetMs = destination)
+            dispatcher.onPositionDiscontinuity(origin, target.snapshot, "seek")
+            assertTrue(seek.await().isSuccess)
+        }
+
+        completeSkip("first-skip", 2_000L)
+        completeSkip("second-skip", 3_000L)
+
+        val grouped = policy.liveTarget(FixedRecordingClock.elapsedMs())
+        assertEquals(1_000L, grouped?.origin?.offsetMs)
+        assertEquals("first-skip", grouped?.groupId)
+        assertEquals("second-skip", grouped?.eventId)
+    }
+
+    @Test
+    fun stopAndClearHistoryInvalidateUndoTargets() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val policy = UndoPolicy()
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, trace)
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock, undoPolicy = policy)
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+
+        policy.onSeek(completedEvent("manual", "record-book", 1_000L), "skip", 1_000L, 8_000L)
+        dispatcher.clearHistory("record-book")
+        assertEquals(null, policy.liveTarget(FixedRecordingClock.elapsedMs()))
+
+        policy.onSeek(completedEvent("manual-2", "record-book", 1_000L), "skip", 1_000L, 8_000L)
+        dispatcher.stopAndFlush(clearPlayer = false)
+        assertEquals(null, policy.liveTarget(FixedRecordingClock.elapsedMs()))
+
+        val secondBook = book.copy(id = "catalog-book-2")
+        dispatcher.load(book)
+        policy.onSeek(completedEvent("manual-3", "record-book", 1_000L), "skip", 1_000L, 8_000L)
+        target.replacementCatalogBookId = secondBook.id
+        dispatcher.replaceBook(secondBook, emptyList(), 0, 0L, 1f, false)
+        assertEquals(null, policy.liveTarget(FixedRecordingClock.elapsedMs()))
+    }
+
+    @Test
+    fun failedUndoDispatchAndTimeoutKeepTheTargetRecoverable() = runTest {
+        suspend fun runFailure(failDispatch: Boolean): UndoTarget? {
+            val repository = TraceRecordsRepository(mutableListOf())
+            val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+            val policy = UndoPolicy()
+            val book = fixtureBook()
+            val target = FakeRecordingPlayerDispatch(book, mutableListOf())
+            val dispatcher = RecordingNavigationDispatcher(
+                coordinator,
+                target,
+                backgroundScope,
+                FixedRecordingClock,
+                operationTimeoutMs = if (failDispatch) 1_000L else 10L,
+                undoPolicy = policy,
+            )
+            dispatcher.load(book)
+            dispatcher.observeCurrent()
+            val origin = target.snapshot
+            val seek = backgroundScope.async {
+                dispatcher.seek(RecordingSeekRequest.absolute("seek", 0, 2_000L, "scrub"))
+            }
+            runCurrent()
+            target.snapshot = target.snapshot.copy(offsetMs = 2_000L)
+            dispatcher.onPositionDiscontinuity(origin, target.snapshot, "seek")
+            assertTrue(seek.await().isSuccess)
+            target.failDispatch = failDispatch
+            val undo = backgroundScope.async { dispatcher.undo("undo") }
+            runCurrent()
+            if (!failDispatch) advanceTimeBy(10L)
+            runCurrent()
+            assertTrue(undo.await().isFailure)
+            return policy.liveTarget(FixedRecordingClock.elapsedMs())
+        }
+
+        assertEquals("seek", runFailure(failDispatch = true)?.eventId)
+        assertEquals("seek", runFailure(failDispatch = false)?.eventId)
+    }
+
+    @Test
+    fun staleCallbackDuringUndoCannotCompleteRecovery() = runTest {
+        val repository = TraceRecordsRepository(mutableListOf())
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val policy = UndoPolicy()
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, mutableListOf())
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock, undoPolicy = policy, operationTimeoutMs = 1_000L)
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+        val original = target.snapshot
+        val seek = backgroundScope.async { dispatcher.seek(RecordingSeekRequest.absolute("seek", 0, 2_000L, "scrub")) }
+        runCurrent()
+        target.snapshot = target.snapshot.copy(offsetMs = 2_000L)
+        dispatcher.onPositionDiscontinuity(original, target.snapshot, "seek")
+        assertTrue(seek.await().isSuccess)
+
+        val undo = backgroundScope.async { dispatcher.undo("undo") }
+        runCurrent()
+        val recoveryOrigin = target.snapshot
+        dispatcher.onPositionDiscontinuity(original, original.copy(offsetMs = 1_000L), "seek", dispatchGeneration = 1L)
+        runCurrent()
+        assertFalse(undo.isCompleted)
+        target.snapshot = target.snapshot.copy(offsetMs = 1_000L)
+        dispatcher.onPositionDiscontinuity(recoveryOrigin, target.snapshot, "seek")
+        assertTrue(undo.await().isSuccess)
+    }
+
+    @Test
+    fun undoRestoresPausedTransportState() = runTest {
+        val repository = TraceRecordsRepository(mutableListOf())
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val policy = UndoPolicy()
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, mutableListOf())
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock, undoPolicy = policy, operationTimeoutMs = 1_000L)
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+        val origin = target.snapshot.copy(isPlaying = false, playWhenReady = false)
+        target.snapshot = origin
+        val seek = backgroundScope.async { dispatcher.seek(RecordingSeekRequest.absolute("seek", 0, 2_000L, "part")) }
+        runCurrent()
+        target.snapshot = target.snapshot.copy(offsetMs = 2_000L)
+        dispatcher.onPositionDiscontinuity(origin, target.snapshot, "seek")
+        assertTrue(seek.await().isSuccess)
+        val undo = backgroundScope.async { dispatcher.undo("undo") }
+        runCurrent()
+        val recoveryOrigin = target.snapshot
+        target.snapshot = target.snapshot.copy(offsetMs = 1_000L)
+        dispatcher.onPositionDiscontinuity(recoveryOrigin, target.snapshot, "seek")
+        assertTrue(undo.await().isSuccess)
+        assertFalse(target.playingStates.last())
     }
 
     @Test
@@ -624,6 +780,7 @@ class RecordingPlayerTest {
         )
         var failSnapshots = false
         var failResolve = false
+        var failDispatch = false
         var onDispatch: (() -> Unit)? = null
         val playingStates = mutableListOf<Boolean>()
         var replacementCatalogBookId: String? = null
@@ -645,6 +802,7 @@ class RecordingPlayerTest {
         }
 
         override suspend fun dispatch(request: RecordingSeekRequest) {
+            check(!failDispatch) { "player rejected seek" }
             trace += "dispatch-seek"
         }
 
@@ -792,6 +950,20 @@ class RecordingPlayerTest {
     }
 
     private companion object {
+        fun completedEvent(id: String, recordBookId: String, offsetMs: Long) = HistoryEvent(
+            id = id,
+            sessionId = "session",
+            sequence = 1L,
+            atMs = 0L,
+            kind = EventKind.SEEK,
+            origin = com.omnitome.model.records.SavedPosition(recordBookId, "part-1", offsetMs, offsetMs, "layout"),
+            requested = null,
+            actual = null,
+            status = OperationStatus.COMPLETED,
+            reason = "skip",
+            relatedEventId = null,
+        )
+
         fun navigationState(
             currentIndex: Int,
             currentPositionMs: Long,
