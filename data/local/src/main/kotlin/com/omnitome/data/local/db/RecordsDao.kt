@@ -214,4 +214,65 @@ interface RecordsDao {
         """,
     )
     suspend fun events(sessionId: String, afterSequence: Long, limit: Int): List<HistoryEventEntity>
+
+    @Query(
+        """
+        SELECT history_events.* FROM history_events
+        INNER JOIN history_sessions ON history_sessions.id = history_events.sessionId
+        WHERE history_sessions.recordBookId = :recordBookId
+          AND history_events.kind IN ('SEEK', 'RECOVERY')
+        ORDER BY history_sessions.sessionOrdinal DESC, history_events.sequence DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun latestNavigation(recordBookId: String): HistoryEventEntity?
+
+    @Query(
+        """
+        SELECT candidate.* FROM history_events candidate
+        WHERE candidate.sessionId IN (:sessionIds)
+          AND (
+            candidate.sequence = (
+              SELECT MIN(firstEvent.sequence) FROM history_events firstEvent
+              WHERE firstEvent.sessionId = candidate.sessionId
+            )
+            OR candidate.sequence = (
+              SELECT MAX(newest.sequence) FROM history_events newest
+              WHERE newest.sessionId = candidate.sessionId
+                AND (
+                  newest.kind IN ('SEEK', 'RECOVERY')
+                  OR (newest.status = 'COMPLETED' AND newest.kind IN ('START', 'RESUME', 'PAUSE', 'STOP', 'COMPLETE', 'CHECKPOINT'))
+                )
+            )
+          )
+        ORDER BY candidate.sessionId, candidate.sequence
+        """,
+    )
+    suspend fun sessionSummaryEvents(sessionIds: List<String>): List<HistoryEventEntity>
+
+    @Query(
+        """
+        SELECT * FROM history_events
+        WHERE sessionId = :sessionId
+          AND (:beforeSequence IS NULL OR sequence < :beforeSequence)
+        ORDER BY sequence DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun eventsBefore(sessionId: String, beforeSequence: Long?, limit: Int): List<HistoryEventEntity>
+
+    @Query(
+        """
+        SELECT candidate.* FROM history_events candidate
+        WHERE candidate.sessionId = :sessionId
+          AND candidate.atMs <= :atMs
+          AND (
+            candidate.kind IN ('SEEK', 'RECOVERY')
+            OR (candidate.status = 'COMPLETED' AND candidate.kind IN ('START', 'RESUME', 'PAUSE', 'STOP', 'COMPLETE', 'CHECKPOINT'))
+          )
+        ORDER BY candidate.atMs DESC, candidate.sequence DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun eventAtOrBefore(sessionId: String, atMs: Long): HistoryEventEntity?
 }

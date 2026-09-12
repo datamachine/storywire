@@ -16,6 +16,18 @@ interface RecordsRepository {
     fun bookmarks(recordBookId: String): Flow<List<Bookmark>>
     suspend fun sessions(recordBookId: String, before: Long?, limit: Int): List<HistorySession>
     suspend fun events(sessionId: String, afterSequence: Long, limit: Int): List<HistoryEvent>
+
+    /** Returns the newest navigation/recovery operation for this personal record, if any. */
+    suspend fun latestNavigation(recordBookId: String): HistoryEvent? = null
+
+    /** Returns at most the first event and newest recovery candidate for each supplied session. */
+    suspend fun sessionSummaryEvents(sessionIds: List<String>): Map<String, List<HistoryEvent>> = emptyMap()
+
+    /** Loads a bounded newest-first page for one session. */
+    suspend fun eventsBefore(sessionId: String, beforeSequence: Long?, limit: Int): List<HistoryEvent> = emptyList()
+
+    /** Finds the newest candidate-bearing event at or before a recorded timestamp. */
+    suspend fun eventAtOrBefore(sessionId: String, atMs: Long): HistoryEvent? = null
     suspend fun beginSession(session: HistorySession): Long
     suspend fun append(event: HistoryEvent, generation: Long, progress: PlaybackProgress?): Boolean
     suspend fun finish(event: HistoryEvent, generation: Long, progress: PlaybackProgress?): Boolean

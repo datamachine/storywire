@@ -122,6 +122,24 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun latestNavigationAndRecordedTimeStayIndependentFromSessionPaging() = runTest {
+        val repository = FakeRecordsRepository().apply {
+            sessionPages[null] = listOf(session("session", 1L))
+            latestNavigationResult = event("jump", "session", 2L, EventKind.SEEK)
+            timeLookupResult = event("checkpoint", "session", 1L, EventKind.CHECKPOINT)
+        }
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        advanceUntilIdle()
+
+        assertEquals("jump", vm.uiState.value.latestNavigation?.id)
+        vm.findRecordedTime("session", 10_000L)
+        advanceUntilIdle()
+        assertEquals("checkpoint", vm.uiState.value.timeLookup?.event?.id)
+        assertEquals(10_000L, vm.uiState.value.timeLookup?.requestedAtMs)
+        assertEquals(1, vm.uiState.value.sessions.size)
+    }
+
+    @Test
     fun summariesLabelInterruptedAndNavigationOnlyWithoutInventingListening() = runTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = listOf(
@@ -346,6 +364,8 @@ class HistoryViewModelTest {
         val eventPages = mutableMapOf<Pair<String, Long>, List<HistoryEvent>>()
         var sessionGate: CompletableDeferred<List<HistorySession>>? = null
         var sessionFailure: Throwable? = null
+        var latestNavigationResult: HistoryEvent? = null
+        var timeLookupResult: HistoryEvent? = null
         val sessionCalls = mutableListOf<SessionCall>()
         val eventCalls = mutableListOf<EventCall>()
         var clearCalls = 0
@@ -360,6 +380,10 @@ class HistoryViewModelTest {
             eventCalls += EventCall(afterSequence, limit)
             return eventPages[sessionId to afterSequence].orEmpty()
         }
+
+        override suspend fun latestNavigation(recordBookId: String): HistoryEvent? = latestNavigationResult
+
+        override suspend fun eventAtOrBefore(sessionId: String, atMs: Long): HistoryEvent? = timeLookupResult
 
         override suspend fun clearHistory(recordBookId: String): Long {
             clearCalls += 1

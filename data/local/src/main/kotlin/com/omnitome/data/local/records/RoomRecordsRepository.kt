@@ -102,6 +102,29 @@ class RoomRecordsRepository(
         return records.events(sessionId, afterSequence, limit).map(HistoryEventEntity::toDomain)
     }
 
+    override suspend fun latestNavigation(recordBookId: String): HistoryEvent? =
+        records.latestNavigation(recordBookId)?.toDomain()
+
+    override suspend fun sessionSummaryEvents(sessionIds: List<String>): Map<String, List<HistoryEvent>> {
+        if (sessionIds.isEmpty()) return emptyMap()
+        return records.sessionSummaryEvents(sessionIds.distinct()).map(HistoryEventEntity::toDomain).groupBy { it.sessionId }
+    }
+
+    override suspend fun eventsBefore(
+        sessionId: String,
+        beforeSequence: Long?,
+        limit: Int,
+    ): List<HistoryEvent> {
+        require(limit > 0) { "limit must be positive" }
+        require(beforeSequence == null || beforeSequence > 0L) { "beforeSequence must be positive" }
+        return records.eventsBefore(sessionId, beforeSequence, limit).map(HistoryEventEntity::toDomain)
+    }
+
+    override suspend fun eventAtOrBefore(sessionId: String, atMs: Long): HistoryEvent? {
+        require(atMs >= 0L) { "atMs must not be negative" }
+        return records.eventAtOrBefore(sessionId, atMs)?.toDomain()
+    }
+
     override suspend fun beginSession(session: HistorySession): Long = database.withTransaction {
         val book = requireNotNull(records.recordBook(session.recordBookId)) { "Unknown record book" }
         val existing = records.session(session.id)
