@@ -19,6 +19,8 @@ class OmnitomeApplication : Application(), PlaybackServiceDependencies {
 
     override fun remotePlaybackResolver(): RemotePlaybackResolver? = container.remotePlaybackResolver
 
+    override fun onPlaybackStopped() = container.cancelSleepTimer()
+
     override fun recordsRepository(): RecordsRepository = container.recordsRepository
 
     override suspend fun recordingBook(catalogBookId: String): Book? =

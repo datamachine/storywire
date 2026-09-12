@@ -91,6 +91,7 @@ fun PlayerScreen(
     val state by container.playbackController.state.collectAsStateWithLifecycle()
     val book by container.playbackController.currentBook.collectAsStateWithLifecycle()
     val sleepRemaining by container.sleepTimer.remainingMs.collectAsStateWithLifecycle()
+    val sleepTimerStartPending by container.sleepTimerStartPending.collectAsStateWithLifecycle()
     val skipIntervalMs by container.skipIntervalMs.collectAsStateWithLifecycle()
     val b = book
     val playerMenuActions = playerOverflowActions(hasBook = b != null)
@@ -264,6 +265,7 @@ fun PlayerScreen(
     if (showTimer) {
         TimerDialog(
             remainingMs = sleepRemaining,
+            isStartPending = sleepTimerStartPending,
             onSelect = { minutes ->
                 container.startSleepTimer(minutes * 60_000L)
                 showTimer = false
@@ -544,6 +546,7 @@ private fun SpeedDialog(current: Float, onSelect: (Float) -> Unit, onDismiss: ()
 @Composable
 private fun TimerDialog(
     remainingMs: Long,
+    isStartPending: Boolean,
     onSelect: (Int) -> Unit,
     onCancelTimer: () -> Unit,
     onDismiss: () -> Unit,
@@ -558,7 +561,7 @@ private fun TimerDialog(
                         Text("${minutes} minutes")
                     }
                 }
-                if (remainingMs > 0L) {
+                if (remainingMs > 0L || isStartPending) {
                     OutlinedButton(onClick = onCancelTimer, modifier = Modifier.fillMaxWidth()) {
                         Text("Cancel timer")
                     }

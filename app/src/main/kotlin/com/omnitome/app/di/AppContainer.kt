@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import com.omnitome.model.Book
 
@@ -52,9 +53,14 @@ class AppContainer(context: Context) {
         scope = applicationScope,
         readResetOnMovement = { preferencesStore.resetSleepTimerOnMovement.first() },
         startTimer = { durationMs, resetOnMovement ->
-            sleepTimer.start(durationMs, resetOnMovement = resetOnMovement) { playbackController.pause() }
+            sleepTimer.start(durationMs, resetOnMovement = resetOnMovement) {
+                invalidatePendingSleepTimerStart()
+                playbackController.pause()
+            }
         },
     )
+
+    val sleepTimerStartPending: StateFlow<Boolean> = sleepTimerStarts.isPending
 
     val remoteConnectionCoordinator = RemoteConnectionCoordinator(
         context = appContext,
@@ -80,6 +86,10 @@ class AppContainer(context: Context) {
     fun cancelSleepTimer() {
         sleepTimerStarts.cancel()
         sleepTimer.cancel()
+    }
+
+    private fun invalidatePendingSleepTimerStart() {
+        sleepTimerStarts.cancelPendingStart()
     }
 
     /** Restores the most recently played, unfinished book (paused) on app start. */

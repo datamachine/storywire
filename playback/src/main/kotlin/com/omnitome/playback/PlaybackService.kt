@@ -139,6 +139,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (::dependencies.isInitialized) dependencies.onPlaybackStopped()
         // Invalidate queued transitions before waiting for the boundary. A transition that is
         // already in flight may finish, but it cannot start a new player operation after this
         // point; teardown owns the next boundary entry.
@@ -524,6 +525,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private suspend fun stopPlaybackAndFlush(recording: RecordingPlayer) {
+        dependencies.onPlaybackStopped()
         stoppingPlayback = true
         try {
             recording.stopAndFlush()
@@ -560,7 +562,10 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             withContext(Dispatchers.IO) {
                 transitionGuard.withTransitionIfActive {
-                    val recording = recordingPlayer ?: return@withTransitionIfActive
+                    val recording = recordingPlayer ?: run {
+                        dependencies.onPlaybackStopped()
+                        return@withTransitionIfActive
+                    }
                     runCatching { stopPlaybackAndFlush(recording) }
                 }
             }

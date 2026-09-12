@@ -28,4 +28,7 @@ data class ResolvedPlaybackPart(
 /** Application-to-service dependency seam; remote playback remains optional. */
 interface PlaybackServiceDependencies : PlaybackRecordDependencies {
     fun remotePlaybackResolver(): RemotePlaybackResolver?
+
+    /** Cancels app-owned timers when the service performs a terminal stop or is torn down. */
+    fun onPlaybackStopped() {}
 }
