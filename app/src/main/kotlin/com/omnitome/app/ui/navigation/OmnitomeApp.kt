@@ -18,7 +18,9 @@ import com.omnitome.app.ui.player.MiniPlayer
 import com.omnitome.app.ui.player.PlayerScreen
 import com.omnitome.app.ui.remote.RemoteLibraryScreen
 import com.omnitome.app.ui.records.BookmarksScreen
+import com.omnitome.app.ui.records.ArchiveScreen
 import com.omnitome.app.ui.records.HistoryScreen
+import com.omnitome.app.ui.records.RecordLinkScreen
 import com.omnitome.app.ui.records.RetainedRecordsScreen
 import com.omnitome.app.ui.settings.SettingsScreen
 
@@ -30,6 +32,8 @@ object Routes {
     const val RECORD_BOOKMARKS = "record/{recordBookId}/bookmarks"
     const val RECORD_HISTORY = "record/{recordBookId}/history"
     const val RETAINED_RECORDS = "retained-records"
+    const val ARCHIVE = "archive?recordBookId={recordBookId}"
+    const val RECORD_LINK = "record/{recordBookId}/link"
     const val PLAYER = "player"
     const val SETTINGS = "settings"
     const val REMOTE_LIBRARY = "remote-library"
@@ -39,6 +43,8 @@ object Routes {
     fun history(catalogBookId: String) = "book/$catalogBookId/history"
     fun recordBookmarks(recordBookId: String) = "record/$recordBookId/bookmarks"
     fun recordHistory(recordBookId: String) = "record/$recordBookId/history"
+    fun archive(recordBookId: String? = null) = recordBookId?.let { "archive?recordBookId=$it" } ?: "archive"
+    fun recordLink(recordBookId: String) = "record/$recordBookId/link"
 }
 
 @Composable
@@ -143,6 +149,24 @@ fun OmnitomeApp(container: AppContainer) {
                     onBack = { navController.popBackStack() },
                     onOpenHistory = { id -> navController.navigate(Routes.recordHistory(id)) },
                     onOpenBookmarks = { id -> navController.navigate(Routes.recordBookmarks(id)) },
+                    onOpenLink = { id -> navController.navigate(Routes.recordLink(id)) },
+                    onOpenArchive = { id -> navController.navigate(Routes.archive(id)) },
+                )
+            }
+            composable(Routes.ARCHIVE) { entry ->
+                ArchiveScreen(
+                    container = container,
+                    recordBookId = entry.arguments?.getString("recordBookId"),
+                    onBack = { navController.popBackStack() },
+                    onOpenUnmatched = { navController.navigate(Routes.RETAINED_RECORDS) },
+                )
+            }
+            composable(Routes.RECORD_LINK) { entry ->
+                RecordLinkScreen(
+                    container = container,
+                    recordBookId = entry.arguments?.getString("recordBookId").orEmpty(),
+                    onBack = { navController.popBackStack() },
+                    onLinked = { navController.popBackStack() },
                 )
             }
             composable(Routes.REMOTE_LIBRARY) {

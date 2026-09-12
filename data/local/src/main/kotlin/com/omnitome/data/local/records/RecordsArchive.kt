@@ -203,6 +203,18 @@ class RecordsArchive(
         report
     }
 
+    /**
+     * Returns the validated document currently held by private staging.
+     *
+     * The app uses this only to render an explicit import summary and editable bookmark
+     * conflicts before commit. The document is still owned by this staging instance and can
+     * only be consumed through [commit] or removed through [discard].
+     */
+    suspend fun stagedDocument(stageId: String): ArchiveDocument? {
+        require(stageId.isNotBlank()) { "Stage ID is blank" }
+        return staging.read(stageId)
+    }
+
     /** Records an explicit editable-bookmark choice against the value seen when chosen. */
     suspend fun resolveBookmarkConflict(stageId: String, bookmarkId: String, useImported: Boolean) {
         require(stageId.isNotBlank()) { "Stage ID is blank" }

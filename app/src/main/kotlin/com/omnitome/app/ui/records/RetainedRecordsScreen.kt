@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -49,6 +51,8 @@ fun RetainedRecordsScreen(
     onBack: () -> Unit,
     onOpenHistory: (String) -> Unit,
     onOpenBookmarks: (String) -> Unit,
+    onOpenLink: (String) -> Unit = {},
+    onOpenArchive: (String?) -> Unit = {},
 ) {
     var records by remember { mutableStateOf<List<RecordBook>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -91,8 +95,8 @@ fun RetainedRecordsScreen(
                 Text("No retained records. Removed catalog books keep their bookmarks and history here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> LazyColumn(
-                contentModifier,
-                contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp),
+                contentModifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars),
+                contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 48.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
@@ -104,7 +108,7 @@ fun RetainedRecordsScreen(
                     )
                 }
                 items(records!!, key = { "retained-record:${it.id}" }) { record ->
-                    RetainedRecordRow(record, onOpenHistory, onOpenBookmarks)
+                    RetainedRecordRow(record, onOpenHistory, onOpenBookmarks, onOpenLink, onOpenArchive)
                     HorizontalDivider()
                 }
             }
@@ -117,6 +121,8 @@ private fun RetainedRecordRow(
     record: RecordBook,
     onOpenHistory: (String) -> Unit,
     onOpenBookmarks: (String) -> Unit,
+    onOpenLink: (String) -> Unit,
+    onOpenArchive: (String?) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Text(record.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -131,6 +137,10 @@ private fun RetainedRecordRow(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { onOpenHistory(record.id) }, modifier = Modifier.semantics { contentDescription = "Inspect history for ${record.title}" }) { Text("History") }
             TextButton(onClick = { onOpenBookmarks(record.id) }, modifier = Modifier.semantics { contentDescription = "Inspect bookmarks for ${record.title}" }) { Text("Bookmarks") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { onOpenLink(record.id) }, modifier = Modifier.semantics { contentDescription = "Relink ${record.title}" }) { Text("Relink") }
+            TextButton(onClick = { onOpenArchive(record.id) }, modifier = Modifier.semantics { contentDescription = "Export records for ${record.title}" }) { Text("Export") }
         }
     }
 }

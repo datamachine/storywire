@@ -6,6 +6,7 @@ import com.omnitome.data.local.createLocalData
 import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.playback.SleepTimer
+import com.omnitome.app.ui.records.RecordsArchiveGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,8 @@ class AppContainer(context: Context) {
     val recordsRepository = localData.records
 
     val recordLinker = localData.recordLinker
+
+    val archiveGateway = RecordsArchiveGateway(localData.recordsArchive)
 
     val playbackController = PlaybackController(appContext, applicationScope)
 

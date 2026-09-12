@@ -6,6 +6,7 @@ import com.omnitome.data.local.metadata.ChapterExtractor
 import com.omnitome.data.local.metadata.MetadataExtractor
 import com.omnitome.data.local.records.RoomRecordsRepository
 import com.omnitome.data.local.records.RecordLinker
+import com.omnitome.data.local.records.RecordsArchive
 import com.omnitome.data.local.saf.SafBookImporter
 import com.omnitome.model.records.RecordsRepository
 
@@ -13,6 +14,8 @@ data class LocalData(
     val library: LocalLibraryRepository,
     val records: RecordsRepository,
     val recordLinker: RecordLinker,
+    /** App-facing archive facade; Room and staging details remain internal to this module. */
+    val recordsArchive: RecordsArchive,
 )
 
 /**
@@ -33,5 +36,6 @@ fun createLocalData(context: Context): LocalData {
         library = library,
         records = RoomRecordsRepository(database),
         recordLinker = RecordLinker(database),
+        recordsArchive = RecordsArchive(database),
     )
 }
