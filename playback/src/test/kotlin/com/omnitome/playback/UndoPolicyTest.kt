@@ -18,14 +18,16 @@ class UndoPolicyTest {
         policy.onSeek(first, "skip", 0, 8_000, wasPlaying = true)
         policy.onSeek(second, "skip", 1_000, 8_000, wasPlaying = false)
 
-        assertEquals(first.origin, policy.target(8_999))
-        assertNull(policy.target(9_000))
+        val grouped = policy.consume()
+        assertEquals(first.origin, grouped?.origin)
+        assertEquals("first", grouped?.groupId)
+        assertEquals("second", grouped?.eventId)
+        assertEquals(true, grouped?.wasPlaying)
 
         policy.onSeek(first, "skip", 0, 8_000, wasPlaying = true)
-        val consumed = policy.consume()
-        assertEquals(first.id, consumed?.eventId)
-        assertEquals("first", consumed?.groupId)
-        assertEquals(true, consumed?.wasPlaying)
+        policy.onSeek(second, "skip", 1_000, 8_000, wasPlaying = false)
+        assertEquals(first.origin, policy.target(8_999))
+        assertNull(policy.target(9_000))
     }
 
     @Test
