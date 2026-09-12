@@ -266,15 +266,22 @@ class ArchiveViewModel(
             return
         }
         if (!beginOperation()) return
-        _uiState.update { ArchiveUiState() }
         scope.launch(ioDispatcher) {
             try {
-                archive.discard(stageId)
+                withContext(NonCancellable) { archive.discard(stageId) }
+                _uiState.update { current -> if (current.stageId == stageId) ArchiveUiState() else current }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
-                // The stage is no longer reachable from the UI; process-local staging will clean
-                // itself up on process death and a later import gets a fresh stage.
+            } catch (failure: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        phase = ArchivePhase.READY,
+                        stageId = stageId,
+                        completed = false,
+                        error = failure.message ?: "Could not cancel staged import",
+                        message = "Import remains staged; retry or cancel it.",
+                    )
+                }
             } finally {
                 endOperation()
             }

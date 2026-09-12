@@ -142,6 +142,22 @@ class ArchiveViewModelTest {
     }
 
     @Test
+    fun cancelFailureRetainsStageAndSurfacesRetryAction() = runTest {
+        val archive = FakeArchiveGateway(discardFailure = java.io.IOException("stage store unavailable"))
+        val vm = ArchiveViewModel(archive, EmptyRecordsRepository(), FakeArchiveFileAccess(), this, StandardTestDispatcher(testScheduler))
+
+        vm.importArchiveInput(ByteArrayInputStream(ByteArray(0)))
+        advanceUntilIdle()
+        vm.cancelImport()
+        advanceUntilIdle()
+
+        assertEquals(ArchivePhase.READY, vm.uiState.value.phase)
+        assertEquals("stage-1", vm.uiState.value.stageId)
+        assertTrue(vm.uiState.value.error!!.contains("stage store unavailable"))
+        assertTrue(vm.uiState.value.message!!.contains("retry", ignoreCase = true))
+    }
+
+    @Test
     fun failedProviderWriteDisclosesThatPartialOutputMayRemain() = runTest {
         val vm = ArchiveViewModel(FakeArchiveGateway(), EmptyRecordsRepository(), FakeArchiveFileAccess(), this, StandardTestDispatcher(testScheduler))
 
@@ -158,6 +174,7 @@ class ArchiveViewModelTest {
         private val commitReport: ArchiveReport = ArchiveReport(added = 3),
         private val cancelAfterStage: Boolean = false,
         private val commitFailure: Throwable? = null,
+        private val discardFailure: Throwable? = null,
     ) : ArchiveGateway {
         var commitCalls = 0
         var stageCalls = 0
@@ -180,6 +197,7 @@ class ArchiveViewModelTest {
         override suspend fun discard(stageId: String) {
             if (cancelAfterStage) currentCoroutineContext().ensureActive()
             discardCalls++
+            discardFailure?.let { throw it }
         }
 
     }
