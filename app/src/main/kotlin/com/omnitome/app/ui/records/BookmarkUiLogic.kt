@@ -61,7 +61,8 @@ internal suspend fun jumpToBookmarkForUi(
     }
     if (actions.currentBookId == book.id) return actions.restore(bookmark.position)
 
-    val wholeBookPositionMs = bookmark.position.wholeBookMs
-        ?: book.wholeBookPosition(resolution.partIndex, resolution.offsetMs)
+    // The saved whole-book value belongs to the capture layout and may be stale after a
+    // catalog refresh. Stable part identity plus offset is the authoritative restore coordinate.
+    val wholeBookPositionMs = book.wholeBookPosition(resolution.partIndex, resolution.offsetMs)
     return actions.play(book, wholeBookPositionMs)
 }

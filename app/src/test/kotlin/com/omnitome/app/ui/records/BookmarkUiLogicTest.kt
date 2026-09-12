@@ -87,6 +87,31 @@ class BookmarkUiLogicTest {
     }
 
     @Test
+    fun crossBookJumpRecomputesPopulatedWholePositionFromCurrentDurations() = runTest {
+        val book = testBook().copy(
+            parts = testBook().parts.map { part ->
+                if (part.id == "part-1") part.copy(durationMs = 6_000L) else part
+            },
+        )
+        val record = RecordBook(
+            "record-book",
+            book.id,
+            book.title,
+            null,
+            MediaLayout.fromParts(listOf(LayoutPart("part-1", 5_000L), LayoutPart("part-2", 8_000L))),
+        )
+        val bookmark = bookmark("stable-bookmark").copy(
+            // Captured against the old 5-second first part: 5,000 + 1,200.
+            position = SavedPosition("record-book", "part-2", 1_200L, 6_200L, record.layout.revision),
+        )
+        var playedPosition = -1L
+        val actions = FakeBookmarkPlaybackActions(currentBookId = "other-book", onPlay = { playedPosition = it })
+
+        assertTrue(jumpToBookmarkForUi(book, record, bookmark, actions).isSuccess)
+        assertEquals(7_200L, playedPosition)
+    }
+
+    @Test
     fun linkedRecordAttachmentErrorStillAllowsSafePlayback() {
         val book = testBook()
         val record = RecordBook("record-book", book.id, book.title, null, MediaLayout.fromParts(listOf(LayoutPart("part-1", 5_000L), LayoutPart("part-2", 8_000L))))
