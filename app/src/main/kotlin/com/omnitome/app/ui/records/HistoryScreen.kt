@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,11 +55,16 @@ import com.omnitome.app.ui.formatTime
 import com.omnitome.model.Book
 import com.omnitome.model.records.EventKind
 import com.omnitome.model.records.HistoryEvent
+import com.omnitome.model.records.PositionResolution
+import com.omnitome.model.records.PositionResolver
 import com.omnitome.model.records.RecordBook
 import com.omnitome.model.records.SavedPosition
 import java.text.DateFormat
+import java.text.ParsePosition
 import java.util.Date
+import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private data class HistoryRecordLookup(
@@ -122,6 +128,7 @@ fun HistoryScreen(
                 recordBookId = it.id,
                 recordBook = it,
                 isMediaAvailable = catalogBook != null && it.catalogBookId != null,
+                backgroundDispatcher = Dispatchers.IO,
             )
         }
     }
@@ -179,7 +186,12 @@ private fun HistoryContent(
     val scope = rememberCoroutineScope()
     var confirmClear by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<HistorySelection?>(null) }
+    var findTimeSessionId by remember { mutableStateOf<String?>(null) }
+    var findTimeInitial by remember { mutableStateOf(historyDate(System.currentTimeMillis())) }
     val title = catalogBook?.title ?: recordBook.title
+    fun restoreAvailable(position: SavedPosition): Boolean =
+        !state.isUnavailable && !state.isRetained &&
+            PositionResolver.resolve(position, recordBook.layout) is PositionResolution.Resolved
 
     Column(modifier) {
         if (state.isRetained || state.isUnavailable) {
@@ -209,9 +221,44 @@ private fun HistoryContent(
                 Text("Clear")
             }
         }
+        Text("Recent sessions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        state.latestNavigation?.let { navigation ->
+            val candidate = historyCandidate(navigation)
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (navigation.kind == EventKind.RECOVERY) "Before the last restore${if (navigation.status == com.omnitome.model.records.OperationStatus.COMPLETED) "" else " attempt"}" else
+                            "Before the last jump${if (navigation.status == com.omnitome.model.records.OperationStatus.COMPLETED) "" else " attempt"}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text("${candidate?.position?.let(::positionLabel) ?: "Position needs review"} · ${historyDate(navigation.atMs)}")
+                    candidate?.let { safe ->
+                        TextButton(
+                            onClick = { selected = HistorySelection(safe.position, safe.label, navigation.atMs) },
+                            enabled = !state.isUnavailable && !state.isRetained && !state.isClearing,
+                            modifier = Modifier.semantics { contentDescription = "Review position before last navigation" },
+                        ) { Text("Review position") }
+                    }
+                    if (state.isUnavailable || state.isRetained) {
+                        Text("Playback and restore are unavailable until this book is relinked.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
         state.actionError?.let {
             Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        state.navigationError?.let { error ->
+            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(error, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = vm::loadLatestNavigation) { Text("Retry") }
+                }
             }
         }
         historyPagingErrorMessage(state)?.let { error ->
@@ -223,9 +270,9 @@ private fun HistoryContent(
             }
         }
         when {
-            state.isLoadingSessions && state.sessions.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            state.isLoadingSessions && state.sessions.isEmpty() && state.latestNavigation == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             state.error != null && state.sessions.isEmpty() -> HistoryError(Modifier.fillMaxSize(), state.error!!, vm::refresh)
-            state.sessions.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            state.sessions.isEmpty() && state.latestNavigation == null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text("No listening history yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> LazyColumn(
@@ -237,7 +284,11 @@ private fun HistoryContent(
                     HistorySessionCard(
                         row = row,
                         onExpand = { if (row.expanded) vm.setSessionExpanded(row.session.id, false) else vm.loadEvents(row.session.id) },
-                        onLoadMore = { vm.loadEvents(row.session.id) },
+                        onLoadMore = { vm.loadOlderEvents(row.session.id) },
+                        onFindTime = {
+                            findTimeSessionId = row.session.id
+                            findTimeInitial = historyDate(state.summaryEvents[row.session.id]?.maxOfOrNull { it.atMs } ?: row.session.startedAtMs)
+                        },
                         expandedCheckpointIds = state.expandedCheckpointIds,
                         onCheckpointExpanded = vm::setCheckpointExpanded,
                         onSelect = { position, label -> selected = HistorySelection(position, label) },
@@ -268,21 +319,63 @@ private fun HistoryContent(
         RestorePositionSheet(
             position = selection.position,
             contextLabel = selection.label,
-            restoreEnabled = !state.isUnavailable && !state.isRetained,
+            restoreEnabled = restoreAvailable(selection.position) && !state.isClearing,
             onDismiss = { selected = null },
             onRestore = { position -> vm.restore(position).also { if (it.isSuccess) onOpenPlayer() } },
             onBookmark = vm::bookmark,
         )
     }
+    findTimeSessionId?.let { sessionId ->
+        HistoryFindTimeDialog(
+            initial = findTimeInitial,
+            onDismiss = { findTimeSessionId = null },
+            onSubmit = { text ->
+                val parsed = parseHistoryDate(text)
+                if (parsed != null) {
+                    vm.findRecordedTime(sessionId, parsed)
+                    findTimeSessionId = null
+                }
+                parsed != null
+            },
+        )
+    }
+    state.timeLookup?.let { lookup ->
+        if (lookup.isLoading) {
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Finding a recorded position…", Modifier.padding(12.dp))
+            }
+        } else if (lookup.error != null) {
+            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(lookup.error, Modifier.weight(1f))
+                    TextButton(onClick = { findTimeSessionId = lookup.sessionId }) { Text("Retry") }
+                    TextButton(onClick = vm::clearTimeLookup) { Text("Dismiss") }
+                }
+            }
+        } else {
+            val candidate = lookup.event?.let(::historyCandidate)
+            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Recorded position", style = MaterialTheme.typography.titleSmall)
+                    Text(candidate?.let { "Saved at ${historyDate(it.event.atMs)} · ${positionLabel(it.position)}" } ?: "No saved position at or before this time")
+                    candidate?.let { safe ->
+                        TextButton(onClick = { selected = HistorySelection(safe.position, "Recorded position at ${historyDate(safe.event.atMs)}", safe.event.atMs); vm.clearTimeLookup() }, enabled = !state.isUnavailable && !state.isRetained) { Text("Review position") }
+                    }
+                    TextButton(onClick = vm::clearTimeLookup) { Text("Dismiss") }
+                }
+            }
+        }
+    }
 }
 
-private data class HistorySelection(val position: SavedPosition, val label: String)
+private data class HistorySelection(val position: SavedPosition, val label: String, val atMs: Long = 0L)
 
 @Composable
 private fun HistorySessionCard(
     row: HistorySessionRow,
     onExpand: () -> Unit,
     onLoadMore: () -> Unit,
+    onFindTime: () -> Unit,
     expandedCheckpointIds: Set<String>,
     onCheckpointExpanded: (String, Boolean) -> Unit,
     onSelect: (SavedPosition, String) -> Unit,
@@ -297,6 +390,7 @@ private fun HistorySessionCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(onClick = onFindTime, modifier = Modifier.semantics { contentDescription = "Find a recorded time in this session" }) { Text("Find a recorded time") }
             }
             TextButton(onClick = onExpand, modifier = Modifier.semantics { contentDescription = if (row.expanded) "Collapse session details" else "Expand session details" }) {
                 Icon(if (row.expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
@@ -306,17 +400,67 @@ private fun HistorySessionCard(
         }
         if (row.expanded) {
             if (row.events.isEmpty() && !row.eventsLoaded) Text("Loading events…", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
-            row.events.forEach { event ->
-                HistoryEventRow(
-                    event = event,
-                    checkpointExpanded = event.id in expandedCheckpointIds,
-                    onCheckpointExpanded = onCheckpointExpanded,
-                    onSelect = onSelect,
-                )
+            groupHistoryEvents(row.events, row.hasMoreEvents).forEach { item ->
+                HistoryTimelineItemRow(item, expandedCheckpointIds, onCheckpointExpanded, onSelect)
             }
             if (row.hasMoreEvents) TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) { Text("Load more events") }
         }
     }
+}
+
+@Composable
+private fun HistoryTimelineItemRow(
+    item: HistoryTimelineItem,
+    expandedIds: Set<String>,
+    onExpanded: (String, Boolean) -> Unit,
+    onSelect: (SavedPosition, String) -> Unit,
+) {
+    when (item) {
+        is HistoryEventItem -> HistoryEventRow(item.event, item.event.id in expandedIds, onExpanded, onSelect)
+        is HistoryPauseResumeGroup -> {
+            val expanded = item.stableId in expandedIds
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 4.dp)) {
+                Text("Pause/resume activity · ${item.events.size} events", style = MaterialTheme.typography.bodyMedium)
+                Text("${historyDate(item.events.last().atMs)} – ${historyDate(item.events.first().atMs)} · ${positionLabel(historyCandidate(item.events.first())?.position ?: item.events.first().origin)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { onExpanded(item.stableId, !expanded) }, modifier = Modifier.semantics { contentDescription = if (expanded) "Collapse pause and resume activity" else "Expand pause and resume activity" }) { Text(if (expanded) "Hide activity" else "Show activity") }
+                if (expanded) item.events.forEach { event -> HistoryEventRow(event, false, onExpanded, onSelect) }
+                if (item.mayContinue) Text("May continue in older events", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        is HistoryCheckpointGroup -> {
+            val expanded = item.stableId in expandedIds
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 4.dp)) {
+                Text("Saved positions · ${item.events.size} points", style = MaterialTheme.typography.bodyMedium)
+                Text("${historyDate(item.events.last().atMs)} – ${historyDate(item.events.first().atMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { onExpanded(item.stableId, !expanded) }, modifier = Modifier.semantics { contentDescription = if (expanded) "Collapse saved positions" else "Expand saved positions" }) { Text(if (expanded) "Hide saved positions" else "Show saved positions") }
+                if (expanded) item.events.forEach { event -> HistoryEventRow(event, true, onExpanded, onSelect) }
+                if (item.mayContinue) Text("May continue in older events", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryFindTimeDialog(
+    initial: String,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Boolean,
+) {
+    var value by remember(initial) { mutableStateOf(initial) }
+    var invalid by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Find a recorded time") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Enter local date and time (${TimeZone.getDefault().id}; ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(0))} format).")
+                TextField(value = value, onValueChange = { value = it; invalid = false }, singleLine = true, isError = invalid, modifier = Modifier.fillMaxWidth())
+                if (invalid) Text("Use the displayed date and time format.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = { invalid = !onSubmit(value) }) { Text("Find") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -330,6 +474,15 @@ private fun HistoryEventRow(
     val destination = selectHistoryPosition(event, HistoryPositionEndpoint.DESTINATION)
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 4.dp)) {
         Text("${event.kind.label()} · ${historyDate(event.atMs)}", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            when (event.status) {
+                com.omnitome.model.records.OperationStatus.COMPLETED -> "Recorded"
+                com.omnitome.model.records.OperationStatus.PENDING -> "Outcome not recorded"
+                else -> event.status.name.lowercase().replaceFirstChar { it.uppercase() }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         event.reason?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (event.kind == EventKind.CHECKPOINT) {
             TextButton(
@@ -344,15 +497,15 @@ private fun HistoryEventRow(
         if (event.kind != EventKind.CHECKPOINT || checkpointExpanded) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (origin != null) {
-                    TextButton(onClick = { onSelect(origin, "Origin of ${event.kind.label().lowercase()}") }, modifier = Modifier.semantics { contentDescription = "Select origin at ${positionLabel(origin)}" }) {
-                        Text("Origin · ${positionLabel(origin)}")
+                    TextButton(onClick = { onSelect(origin, if (event.kind == EventKind.SEEK || event.kind == EventKind.RECOVERY) "Before ${event.kind.label().lowercase()}" else "Saved position") }, modifier = Modifier.semantics { contentDescription = "Select origin at ${positionLabel(origin)}" }) {
+                        Text(if (event.kind == EventKind.SEEK || event.kind == EventKind.RECOVERY) "Before · ${positionLabel(origin)}" else "Saved · ${positionLabel(origin)}")
                     }
                 }
                 OutlinedButton(
                     onClick = { destination?.let { onSelect(it, "Completed destination of ${event.kind.label().lowercase()}") } },
                     enabled = destination != null && historyRestoreEnabled(event, HistoryPositionEndpoint.DESTINATION),
                     modifier = Modifier.semantics { contentDescription = if (destination != null && historyRestoreEnabled(event, HistoryPositionEndpoint.DESTINATION)) "Select completed destination" else "Destination unavailable" },
-                ) { Text(if (destination != null && historyRestoreEnabled(event, HistoryPositionEndpoint.DESTINATION)) "Destination" else "Destination unavailable") }
+                ) { Text(if (destination != null && historyRestoreEnabled(event, HistoryPositionEndpoint.DESTINATION)) "After · ${positionLabel(destination)}" else "Destination unavailable") }
             }
         }
     }
@@ -363,3 +516,10 @@ private fun EventKind.label(): String = name.lowercase().replaceFirstChar { it.u
 private fun positionLabel(position: SavedPosition): String = "${position.partId} · ${formatTime(position.offsetMs)}"
 
 private fun historyDate(atMs: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(atMs))
+
+private fun parseHistoryDate(value: String): Long? {
+    val formatter = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply { isLenient = false }
+    val position = ParsePosition(0)
+    val parsed = formatter.parse(value, position) ?: return null
+    return parsed.time.takeIf { position.index == value.length }
+}

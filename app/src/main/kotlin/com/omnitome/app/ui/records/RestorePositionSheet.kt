@@ -79,7 +79,7 @@ fun RestorePositionSheet(
                     modifier = Modifier.weight(1f).semantics {
                         contentDescription = if (restoreEnabled) "Restore history position" else "Restore unavailable"
                     },
-                ) { Text(if (restoreEnabled) "Restore" else "Unavailable") }
+                ) { Text(if (restoreEnabled) "Restore here" else "Unavailable") }
                 onBookmark?.let { bookmark ->
                     OutlinedButton(
                         onClick = {
