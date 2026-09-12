@@ -16,7 +16,7 @@ Complete. Implemented the pure immediate-Undo grouping policy and deterministic 
 
 ## Tests
 
-Covered: refreshed grouped skip expiry, first-origin/group retention with latest event identity, non-skip replacement, book switch, consume-once, invalidation, ineligible causes/non-SEEK events, zero and negative timeout, exact elapsed expiry, and transport-state retention.
+Covered: live refreshed grouped skip target at 8999ms, first-origin/group retention with latest event identity, exact 9000ms expiry, non-skip replacement, book switch, consume-once, invalidation, ineligible causes/non-SEEK events, zero and negative timeout, and transport-state retention.
 
 Commands passed:
 
