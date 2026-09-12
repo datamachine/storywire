@@ -15,9 +15,12 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -88,25 +91,106 @@ class ArchiveViewModelTest {
         assertFalse(vm.uiState.value.completed)
     }
 
+    @Test
+    fun stagedSummaryIsMarkedAsDocumentEstimateAndReimportUsesFinalMergeReport() = runTest {
+        val archive = FakeArchiveGateway(commitReport = ArchiveReport(added = 0, unchanged = 3))
+        val vm = ArchiveViewModel(archive, EmptyRecordsRepository(), FakeArchiveFileAccess(), this, StandardTestDispatcher(testScheduler))
+
+        vm.importArchiveInput(ByteArrayInputStream(ByteArray(0)))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.summaryIsEstimate)
+
+        vm.commitImport()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.summaryIsEstimate)
+        assertEquals(3L, vm.uiState.value.summary.unchanged)
+
+        vm.importArchiveInput(ByteArrayInputStream(ByteArray(0)))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.summaryIsEstimate)
+        assertEquals(2, archive.stageCalls)
+    }
+
+    @Test
+    fun cancellationAfterStageIdAlwaysDiscardsThePrivateStage() = runTest {
+        val archive = FakeArchiveGateway(cancelAfterStage = true)
+        val vm = ArchiveViewModel(archive, EmptyRecordsRepository(), FakeArchiveFileAccess(), this, StandardTestDispatcher(testScheduler))
+
+        vm.importArchiveInput(ByteArrayInputStream(ByteArray(0)))
+        advanceUntilIdle()
+
+        assertEquals(1, archive.discardCalls)
+    }
+
+    @Test
+    fun commitFailureRetainsStageForRetryOrExplicitCancel() = runTest {
+        val archive = FakeArchiveGateway(commitFailure = java.io.IOException("database unavailable"))
+        val vm = ArchiveViewModel(archive, EmptyRecordsRepository(), FakeArchiveFileAccess(), this, StandardTestDispatcher(testScheduler))
+
+        vm.importArchiveInput(ByteArrayInputStream(ByteArray(0)))
+        advanceUntilIdle()
+        vm.commitImport()
+        advanceUntilIdle()
+
+        assertEquals(ArchivePhase.READY, vm.uiState.value.phase)
+        assertEquals("stage-1", vm.uiState.value.stageId)
+        assertTrue(vm.uiState.value.error!!.contains("database unavailable"))
+
+        vm.cancelImport()
+        advanceUntilIdle()
+        assertEquals(1, archive.discardCalls)
+    }
+
+    @Test
+    fun failedProviderWriteDisclosesThatPartialOutputMayRemain() = runTest {
+        val vm = ArchiveViewModel(FakeArchiveGateway(), EmptyRecordsRepository(), FakeArchiveFileAccess(), this, StandardTestDispatcher(testScheduler))
+
+        vm.exportArchiveOutput(object : OutputStream() {
+            override fun write(b: Int) = throw java.io.IOException("provider stopped")
+        })
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.error!!.contains("partial", ignoreCase = true))
+    }
+
     private class FakeArchiveGateway(
         private val staged: StagedArchive = StagedArchive("stage-1", ArchiveReport(added = 1)),
         private val commitReport: ArchiveReport = ArchiveReport(added = 3),
+        private val cancelAfterStage: Boolean = false,
+        private val commitFailure: Throwable? = null,
     ) : ArchiveGateway {
         var commitCalls = 0
-        override suspend fun export(recordBookId: String?, output: OutputStream) = Unit
-        override suspend fun stage(input: InputStream): StagedArchive = staged
-        override suspend fun stagedDocument(stageId: String): ArchiveDocument = ArchiveDocument()
+        var stageCalls = 0
+        var discardCalls = 0
+        override suspend fun export(recordBookId: String?, output: OutputStream) { output.write(1) }
+        override suspend fun stage(input: InputStream): StagedArchive {
+            stageCalls++
+            return staged
+        }
+        override suspend fun stagedDocument(stageId: String): ArchiveDocument {
+            if (cancelAfterStage) throw CancellationException("test cancellation")
+            return ArchiveDocument()
+        }
         override suspend fun commit(stageId: String): ArchiveReport {
             commitCalls++
+            commitFailure?.let { throw it }
             return commitReport
         }
         override suspend fun resolveBookmarkConflict(stageId: String, bookmarkId: String, useImported: Boolean) = Unit
-        override suspend fun discard(stageId: String) = Unit
+        override suspend fun discard(stageId: String) {
+            if (cancelAfterStage) currentCoroutineContext().ensureActive()
+            discardCalls++
+        }
+
     }
 
-    private class FakeArchiveFileAccess : ArchiveFileAccess {
+    private class FakeArchiveFileAccess(private val outputFailure: Throwable? = null) : ArchiveFileAccess {
         override suspend fun openInput(uri: Uri): InputStream = ByteArrayInputStream(ByteArray(0))
-        override suspend fun openOutput(uri: Uri): OutputStream = ByteArrayOutputStream()
+        override suspend fun openOutput(uri: Uri): OutputStream = outputFailure?.let { failure ->
+            object : OutputStream() {
+                override fun write(b: Int) = throw failure
+            }
+        } ?: ByteArrayOutputStream()
     }
 
     private class EmptyRecordsRepository : RecordsRepository {

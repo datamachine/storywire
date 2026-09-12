@@ -92,7 +92,12 @@ fun RetainedRecordsScreen(
                 }
             }
             records!!.isEmpty() -> Box(contentModifier.padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("No retained records. Removed catalog books keep their bookmarks and history here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("No retained records. Removed catalog books keep their bookmarks and history here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { onOpenArchive(null) }, modifier = Modifier.semantics { contentDescription = retainedArchiveActionLabel(false) }) {
+                        Text(retainedArchiveActionLabel(false))
+                    }
+                }
             }
             else -> LazyColumn(
                 contentModifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars),
@@ -100,6 +105,9 @@ fun RetainedRecordsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
+                    OutlinedButton(onClick = { onOpenArchive(null) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = retainedArchiveActionLabel(true) }) {
+                        Text(retainedArchiveActionLabel(true))
+                    }
                     Text(
                         "These records remain inspectable after a catalog book is removed. Playback and restore stay disabled until the book is relinked.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -115,6 +123,8 @@ fun RetainedRecordsScreen(
         }
     }
 }
+
+fun retainedArchiveActionLabel(hasRecords: Boolean): String = "Export all records"
 
 @Composable
 private fun RetainedRecordRow(

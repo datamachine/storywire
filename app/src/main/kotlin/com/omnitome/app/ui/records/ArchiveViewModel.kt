@@ -17,9 +17,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Small app-side seam around the reviewed local archive API. */
 interface ArchiveGateway {
@@ -70,6 +72,7 @@ data class ArchiveUiState(
     val stageId: String? = null,
     val summary: ArchiveReport = ArchiveReport(),
     val conflicts: List<ArchiveBookmarkConflict> = emptyList(),
+    val summaryIsEstimate: Boolean = false,
     val completed: Boolean = false,
     val message: String? = null,
     val error: String? = null,
@@ -97,11 +100,21 @@ class ArchiveViewModel(
     private var operationInFlight = false
 
     fun exportArchive(uri: Uri?, recordBookId: String? = null) {
-        if (uri == null || !beginOperation()) return
+        if (uri == null) return
+        exportArchiveOutput({ fileAccess.openOutput(uri) }, recordBookId)
+    }
+
+    /** JVM-testable form of provider export; production callers use [exportArchive]. */
+    internal fun exportArchiveOutput(output: OutputStream, recordBookId: String? = null) {
+        exportArchiveOutput({ output }, recordBookId)
+    }
+
+    private fun exportArchiveOutput(openOutput: suspend () -> OutputStream, recordBookId: String?) {
+        if (!beginOperation()) return
         _uiState.value = ArchiveUiState(phase = ArchivePhase.EXPORTING)
         scope.launch(ioDispatcher) {
             try {
-                fileAccess.openOutput(uri).use { output -> archive.export(recordBookId, output) }
+                openOutput().use { output -> archive.export(recordBookId, output) }
                 _uiState.update {
                     it.copy(
                         phase = ArchivePhase.COMPLETED,
@@ -113,7 +126,13 @@ class ArchiveViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                _uiState.update { it.copy(phase = ArchivePhase.ERROR, completed = false, error = failure.message ?: "Could not export records") }
+                _uiState.update {
+                    it.copy(
+                        phase = ArchivePhase.ERROR,
+                        completed = false,
+                        error = "${failure.message ?: "Could not export records"}. A partial output may remain with the document provider.",
+                    )
+                }
             } finally {
                 endOperation()
             }
@@ -147,16 +166,17 @@ class ArchiveViewModel(
                         stageId = staged.id,
                         summary = staged.report.copy(conflicting = maxOf(staged.report.conflicting, conflicts.size.toLong())),
                         conflicts = conflicts,
+                        summaryIsEstimate = true,
                         completed = false,
                         message = "Archive staged for review",
                         error = null,
                     )
                 }
             } catch (cancelled: CancellationException) {
-                stagedId?.let { id -> runCatching { archive.discard(id) } }
+                stagedId?.let { id -> withContext(NonCancellable) { runCatching { archive.discard(id) } } }
                 throw cancelled
             } catch (failure: Throwable) {
-                stagedId?.let { id -> runCatching { archive.discard(id) } }
+                stagedId?.let { id -> withContext(NonCancellable) { runCatching { archive.discard(id) } } }
                 _uiState.update { it.copy(phase = ArchivePhase.ERROR, stageId = null, completed = false, error = failure.message ?: "Could not import records") }
             } finally {
                 endOperation()
@@ -180,6 +200,7 @@ class ArchiveViewModel(
                             phase = ArchivePhase.READY,
                             summary = report.copy(conflicting = maxOf(report.conflicting, conflicts.size.toLong())),
                             conflicts = conflicts,
+                            summaryIsEstimate = false,
                             completed = false,
                             message = "Review conflicts before applying this archive",
                         )
@@ -191,6 +212,7 @@ class ArchiveViewModel(
                             stageId = null,
                             summary = report,
                             conflicts = emptyList(),
+                            summaryIsEstimate = false,
                             completed = true,
                             message = "Records imported",
                             error = null,
@@ -200,7 +222,14 @@ class ArchiveViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                _uiState.update { it.copy(phase = ArchivePhase.ERROR, completed = false, error = failure.message ?: "Could not apply archive") }
+                _uiState.update {
+                    it.copy(
+                        phase = ArchivePhase.READY,
+                        completed = false,
+                        error = failure.message ?: "Could not apply archive",
+                        message = "Import remains staged; retry or cancel it.",
+                    )
+                }
             } finally {
                 endOperation()
             }

@@ -156,8 +156,18 @@ fun ArchiveScreen(
                 HorizontalDivider()
                 Text("Archive summary", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Added ${state.summary.added} · unchanged ${state.summary.unchanged} · conflicts ${state.summary.conflicting} · unmatched ${state.summary.unmatched}",
-                    modifier = Modifier.semantics { contentDescription = "Archive summary: ${state.summary.added} added, ${state.summary.unchanged} unchanged, ${state.summary.conflicting} conflicts, ${state.summary.unmatched} unmatched" },
+                    if (state.summaryIsEstimate) {
+                        "Archive contents estimate: ${state.summary.added} personal books declared. Merge counts are available after Apply."
+                    } else {
+                        "Added ${state.summary.added} · unchanged ${state.summary.unchanged} · conflicts ${state.summary.conflicting} · unmatched ${state.summary.unmatched}"
+                    },
+                    modifier = Modifier.semantics {
+                        contentDescription = if (state.summaryIsEstimate) {
+                            "Archive contents estimate: ${state.summary.added} personal books declared"
+                        } else {
+                            "Archive summary: ${state.summary.added} added, ${state.summary.unchanged} unchanged, ${state.summary.conflicting} conflicts, ${state.summary.unmatched} unmatched"
+                        }
+                    },
                 )
                 if (state.summary.unmatched > 0L) {
                     TextButton(onClick = onOpenUnmatched, modifier = Modifier.semantics { contentDescription = "Review unmatched records" }) {
