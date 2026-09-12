@@ -261,18 +261,4 @@ interface RecordsDao {
     )
     suspend fun eventsBefore(sessionId: String, beforeSequence: Long?, limit: Int): List<HistoryEventEntity>
 
-    @Query(
-        """
-        SELECT candidate.* FROM history_events candidate
-        WHERE candidate.sessionId = :sessionId
-          AND candidate.atMs <= :atMs
-          AND (
-            candidate.kind IN ('SEEK', 'RECOVERY')
-            OR (candidate.status = 'COMPLETED' AND candidate.kind IN ('START', 'RESUME', 'PAUSE', 'STOP', 'COMPLETE', 'CHECKPOINT'))
-          )
-        ORDER BY candidate.atMs DESC, candidate.sequence DESC
-        LIMIT 1
-        """,
-    )
-    suspend fun eventAtOrBefore(sessionId: String, atMs: Long): HistoryEventEntity?
 }

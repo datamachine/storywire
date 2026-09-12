@@ -120,11 +120,6 @@ class RoomRecordsRepository(
         return records.eventsBefore(sessionId, beforeSequence, limit).map(HistoryEventEntity::toDomain)
     }
 
-    override suspend fun eventAtOrBefore(sessionId: String, atMs: Long): HistoryEvent? {
-        require(atMs >= 0L) { "atMs must not be negative" }
-        return records.eventAtOrBefore(sessionId, atMs)?.toDomain()
-    }
-
     override suspend fun beginSession(session: HistorySession): Long = database.withTransaction {
         val book = requireNotNull(records.recordBook(session.recordBookId)) { "Unknown record book" }
         val existing = records.session(session.id)

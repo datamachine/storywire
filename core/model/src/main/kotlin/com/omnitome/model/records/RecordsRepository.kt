@@ -26,8 +26,6 @@ interface RecordsRepository {
     /** Loads a bounded newest-first page for one session. */
     suspend fun eventsBefore(sessionId: String, beforeSequence: Long?, limit: Int): List<HistoryEvent> = emptyList()
 
-    /** Finds the newest candidate-bearing event at or before a recorded timestamp. */
-    suspend fun eventAtOrBefore(sessionId: String, atMs: Long): HistoryEvent? = null
     suspend fun beginSession(session: HistorySession): Long
     suspend fun append(event: HistoryEvent, generation: Long, progress: PlaybackProgress?): Boolean
     suspend fun finish(event: HistoryEvent, generation: Long, progress: PlaybackProgress?): Boolean

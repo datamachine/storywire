@@ -1,8 +1,11 @@
 package com.omnitome.app.ui.records
 
+import com.omnitome.app.ui.formatTime
+import com.omnitome.model.Book
 import com.omnitome.model.records.EventKind
 import com.omnitome.model.records.HistoryEvent
 import com.omnitome.model.records.HistorySession
+import com.omnitome.model.records.MediaLayout
 import com.omnitome.model.records.OperationStatus
 import com.omnitome.model.records.SavedPosition
 
@@ -61,6 +64,69 @@ fun historyCandidate(event: HistoryEvent): HistoryCandidate? {
                 val position = actual ?: event.origin
                 HistoryCandidate(event, if (actual != null) HistoryPositionEndpoint.DESTINATION else HistoryPositionEndpoint.ORIGIN, position, "Saved position")
             } else null
+    }
+}
+
+/** Formats a saved coordinate for people; persisted IDs remain an implementation detail. */
+fun historyPositionLabel(
+    position: SavedPosition,
+    catalogBook: Book?,
+    layout: MediaLayout,
+): String {
+    val partIndex = layout.parts.indexOfFirst { it.id == position.partId }
+        .takeIf { it >= 0 }
+        ?: catalogBook?.parts?.indexOfFirst { it.id == position.partId }?.takeIf { it >= 0 }
+    val wholeBookMs = position.wholeBookMs ?: partIndex?.let { index ->
+        catalogBook?.wholeBookPosition(index, position.offsetMs)
+    }
+    val chapter = catalogBook
+        ?.takeIf { !historyUsesParts(it) }
+        ?.chapters
+        ?.withIndex()
+        ?.firstOrNull { (index, chapter) ->
+            wholeBookMs != null && wholeBookMs >= chapter.startMs &&
+                (wholeBookMs < chapter.endMs || (index == catalogBook.chapters.lastIndex && wholeBookMs <= chapter.endMs))
+        }
+    val location = chapter?.let { (index, value) ->
+        "Chapter ${index + 1}${value.title.trim().takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()}"
+    } ?: partIndex?.let { index ->
+        val title = catalogBook?.parts?.getOrNull(index)?.title?.let(::historyPartTitle)
+        "Part ${index + 1}${title?.let { " · $it" }.orEmpty()}"
+    } ?: "Saved position"
+    return "$location · ${formatTime(position.offsetMs)}"
+}
+
+/** File names do not add useful context when the ordinal already identifies the part. */
+private fun historyPartTitle(title: String): String? {
+    val trimmed = title.trim()
+    if (trimmed.isEmpty() || AUDIO_FILE_NAME_PATTERN.matches(trimmed)) return null
+    return trimmed
+}
+
+private val AUDIO_FILE_NAME_PATTERN = Regex("(?i)^.+\\.(aac|flac|m4a|m4b|mp3|ogg|wav)$")
+
+private fun historyUsesParts(book: Book): Boolean = book.chapters.isEmpty() ||
+    (book.parts.size > 1 && book.chapters.size == book.parts.size && book.chapters.map { it.title } == book.parts.map { it.title })
+
+/** Avoid repeating an identical start/end coordinate in compact session summaries. */
+fun historySessionPositionSummary(start: String?, last: String?): String = when {
+    start == null && last == null -> "Position context loads when expanded"
+    start == null -> last.orEmpty()
+    last == null -> start
+    start == last -> start
+    else -> "$start → $last"
+}
+
+/** Runs a history restore directly from an endpoint action, then opens the player on success. */
+suspend fun restoreHistoryPositionImmediately(
+    position: SavedPosition,
+    restoreEnabled: Boolean,
+    restore: suspend (SavedPosition) -> Result<Unit>,
+    onRestored: () -> Unit,
+): Result<Unit> {
+    if (!restoreEnabled) return Result.failure(IllegalStateException("Restore unavailable"))
+    return restore(position).also { result ->
+        if (result.isSuccess) onRestored()
     }
 }
 

@@ -63,7 +63,7 @@ class HistoryViewModelTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = (100L downTo 51L).map { session("s$it", it) }
         repository.sessionPages[51L] = listOf(session("s50", 50L))
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
 
         advanceUntilIdle()
         assertEquals(50, vm.uiState.value.sessions.size)
@@ -80,7 +80,7 @@ class HistoryViewModelTest {
         repository.sessionPages[null] = listOf(session("session", 2L))
         repository.eventPages["session" to 0L] = (1L..50L).map { event("e$it", "session", it) }
         repository.eventPages["session" to 50L] = listOf(event("e51", "session", 51L))
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
 
         vm.loadEvents("session")
@@ -97,7 +97,7 @@ class HistoryViewModelTest {
     fun refreshKeepsExpansionForStableSessionIds() = runTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = listOf(session("session", 1L))
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
         vm.setSessionExpanded("session", true)
         vm.refresh()
@@ -110,7 +110,7 @@ class HistoryViewModelTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = listOf(session("session", 1L))
         repository.eventPages["session" to 0L] = listOf(event("checkpoint", "session", 1L, EventKind.CHECKPOINT))
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
 
         vm.loadEvents("session")
@@ -122,20 +122,15 @@ class HistoryViewModelTest {
     }
 
     @Test
-    fun latestNavigationAndRecordedTimeStayIndependentFromSessionPaging() = runTest {
+    fun latestNavigationStaysIndependentFromSessionPaging() = runTest {
         val repository = FakeRecordsRepository().apply {
             sessionPages[null] = listOf(session("session", 1L))
             latestNavigationResult = event("jump", "session", 2L, EventKind.SEEK)
-            timeLookupResult = event("checkpoint", "session", 1L, EventKind.CHECKPOINT)
         }
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
 
         assertEquals("jump", vm.uiState.value.latestNavigation?.id)
-        vm.findRecordedTime("session", 10_000L)
-        advanceUntilIdle()
-        assertEquals("checkpoint", vm.uiState.value.timeLookup?.event?.id)
-        assertEquals(10_000L, vm.uiState.value.timeLookup?.requestedAtMs)
         assertEquals(1, vm.uiState.value.sessions.size)
     }
 
@@ -146,7 +141,7 @@ class HistoryViewModelTest {
             session("navigation", 2L, navigationOnly = true),
             session("interrupted", 1L, interrupted = true),
         )
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
 
         assertEquals("Navigation only", vm.uiState.value.sessions[0].label)
@@ -178,7 +173,7 @@ class HistoryViewModelTest {
     @Test
     fun restoreValidatesCoordinatesAndReportsFailureWithoutClaimingSuccess() = runTest {
         val playback = FakePlayback()
-        val vm = HistoryViewModel(FakeRecordsRepository(), playback, RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(FakeRecordsRepository(), playback, RECORD_BOOK_ID)
         val result = vm.restore(position(-1L))
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()!!.message!!.contains("offset"))
@@ -188,7 +183,7 @@ class HistoryViewModelTest {
     @Test
     fun restoreDelegatesAndDoesNotImplementItsOwnPlayingState() = runTest {
         val playback = FakePlayback()
-        val vm = HistoryViewModel(FakeRecordsRepository(), playback, RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(FakeRecordsRepository(), playback, RECORD_BOOK_ID)
         val result = vm.restore(position(9_000L))
         assertTrue(result.isSuccess)
         assertEquals(listOf(position(9_000L)), playback.restored)
@@ -198,21 +193,10 @@ class HistoryViewModelTest {
     @Test
     fun failedRestoreReturnsControllerError() = runTest {
         val playback = FakePlayback().apply { restoreFailure = IllegalStateException("media unavailable") }
-        val vm = HistoryViewModel(FakeRecordsRepository(), playback, RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(FakeRecordsRepository(), playback, RECORD_BOOK_ID)
         val result = vm.restore(position(2_000L))
         assertTrue(result.isFailure)
         assertEquals("media unavailable", result.exceptionOrNull()!!.message)
-    }
-
-    @Test
-    fun bookmarkWritesPositionWithoutMovingPlayback() = runTest {
-        val playback = FakePlayback()
-        val writer = FakeBookmarkWriter()
-        val vm = HistoryViewModel(FakeRecordsRepository(), playback, RECORD_BOOK_ID, bookmarkWriter = writer)
-        val saved = vm.bookmark(position(4_000L))
-        assertTrue(saved.isSuccess)
-        assertEquals(listOf(position(4_000L)), writer.positions)
-        assertTrue(playback.restored.isEmpty())
     }
 
     @Test
@@ -222,7 +206,7 @@ class HistoryViewModelTest {
         repository.sessionPages[null] = stalePage
         repository.sessionGate = CompletableDeferred()
         val playback = FakePlayback().apply { loadedRecordBookId = RECORD_BOOK_ID }
-        val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID)
         runCurrent()
         val clear = launch { vm.clear() }
         advanceUntilIdle()
@@ -261,7 +245,7 @@ class HistoryViewModelTest {
             loadedRecordBookId = RECORD_BOOK_ID
             clearFailure = IllegalStateException("service unavailable")
         }
-        val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID)
         advanceUntilIdle()
 
         vm.clear()
@@ -286,7 +270,7 @@ class HistoryViewModelTest {
         val repository = FakeRecordsRepository().apply {
             sessionPages[null] = (51L downTo 2L).map { session("session-$it", it) }
         }
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
         repository.sessionFailure = IllegalStateException("older page unavailable")
 
@@ -300,7 +284,7 @@ class HistoryViewModelTest {
     @Test
     fun clearUsesRepositoryWhenBookIsNotLoaded() = runTest {
         val repository = FakeRecordsRepository()
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID, bookmarkWriter = FakeBookmarkWriter())
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
         vm.clear()
         assertEquals(1, repository.clearCalls)
@@ -351,21 +335,12 @@ class HistoryViewModelTest {
         }
     }
 
-    private class FakeBookmarkWriter : HistoryBookmarkWriter {
-        val positions = mutableListOf<SavedPosition>()
-        override suspend fun write(position: SavedPosition): Result<Bookmark> {
-            positions += position
-            return Result.success(Bookmark("bookmark-${positions.size}", position, null, null, 1L, 1L))
-        }
-    }
-
     private class FakeRecordsRepository : RecordsRepository {
         val sessionPages = mutableMapOf<Long?, List<HistorySession>>()
         val eventPages = mutableMapOf<Pair<String, Long>, List<HistoryEvent>>()
         var sessionGate: CompletableDeferred<List<HistorySession>>? = null
         var sessionFailure: Throwable? = null
         var latestNavigationResult: HistoryEvent? = null
-        var timeLookupResult: HistoryEvent? = null
         val sessionCalls = mutableListOf<SessionCall>()
         val eventCalls = mutableListOf<EventCall>()
         var clearCalls = 0
@@ -382,8 +357,6 @@ class HistoryViewModelTest {
         }
 
         override suspend fun latestNavigation(recordBookId: String): HistoryEvent? = latestNavigationResult
-
-        override suspend fun eventAtOrBefore(sessionId: String, atMs: Long): HistoryEvent? = timeLookupResult
 
         override suspend fun clearHistory(recordBookId: String): Long {
             clearCalls += 1

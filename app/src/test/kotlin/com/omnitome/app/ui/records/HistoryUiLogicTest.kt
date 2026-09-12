@@ -1,9 +1,19 @@
 package com.omnitome.app.ui.records
 
+import com.omnitome.model.Book
+import com.omnitome.model.BookPart
+import com.omnitome.model.Chapter
+import com.omnitome.model.PlaybackResource
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourcePartRef
 import com.omnitome.model.records.EventKind
 import com.omnitome.model.records.HistoryEvent
+import com.omnitome.model.records.LayoutPart
+import com.omnitome.model.records.MediaLayout
 import com.omnitome.model.records.OperationStatus
 import com.omnitome.model.records.SavedPosition
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,8 +70,124 @@ class HistoryUiLogicTest {
         assertTrue(group.mayContinue)
     }
 
+    @Test
+    fun positionLabelUsesCatalogPartNameWithoutExposingPartId() {
+        val book = testBook(
+            parts = listOf(BookPart("opaque-part-id", "Opening", 0, 20_000L, fakePlaybackResource)),
+        )
+        val saved = SavedPosition("record", "opaque-part-id", 42_000L, 42_000L, "layout")
+
+        assertEquals("Part 1 · Opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+    }
+
+    @Test
+    fun positionLabelUsesChapterNameWhenChapterContextIsAvailable() {
+        val book = testBook(
+            parts = listOf(BookPart("opaque-part-id", "Audio file", 0, 20_000L, fakePlaybackResource)),
+            chapters = listOf(Chapter("chapter-1", "The opening", 0L, 20_000L)),
+        )
+        val saved = SavedPosition("record", "opaque-part-id", 42_000L, 10_000L, "layout")
+
+        assertEquals("Chapter 1 · The opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+    }
+
+    @Test
+    fun positionLabelSuppressesAudioFilenameAndKeepsPartOrdinal() {
+        val book = testBook(
+            parts = listOf(BookPart("opaque-part-id", "03.mp3", 0, 20_000L, fakePlaybackResource)),
+        )
+        val saved = SavedPosition("record", "opaque-part-id", 42_000L, 42_000L, "layout")
+
+        assertEquals("Part 1 · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+    }
+
+    @Test
+    fun retainedPositionFallsBackToPartOrdinalWithoutExposingPartId() {
+        val saved = SavedPosition("record", "opaque-part-id", 42_000L, null, "layout")
+        val layout = MediaLayout.fromParts(listOf(LayoutPart("other-part", 20_000L), LayoutPart("opaque-part-id", 20_000L)))
+
+        assertEquals("Part 2 · 0:42", historyPositionLabel(saved, null, layout))
+    }
+
+    @Test
+    fun unknownPositionUsesGenericLabelWithoutExposingPartId() {
+        val saved = SavedPosition("record", "very-long-part-guid", 42_000L, null, "layout")
+
+        assertEquals("Saved position · 0:42", historyPositionLabel(saved, null, MediaLayout.fromParts(emptyList())))
+    }
+
+    @Test
+    fun sessionPositionSummaryCollapsesIdenticalEndpoints() {
+        assertEquals("Part 1 · 0:42", historySessionPositionSummary("Part 1 · 0:42", "Part 1 · 0:42"))
+        assertEquals("Part 1 · 0:42 → Part 2 · 1:03", historySessionPositionSummary("Part 1 · 0:42", "Part 2 · 1:03"))
+    }
+
+    @Test
+    fun immediateRestoreOpensPlayerOnlyAfterRestoreSucceeds() = runTest {
+        val saved = position(42_000L)
+        var restored: SavedPosition? = null
+        var openedPlayer = false
+
+        val result = restoreHistoryPositionImmediately(
+            saved,
+            restoreEnabled = true,
+            restore = { restored = it; Result.success(Unit) },
+            onRestored = { openedPlayer = true },
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(saved, restored)
+        assertTrue(openedPlayer)
+    }
+
+    @Test
+    fun immediateRestoreDoesNotInvokeUnavailableAction() = runTest {
+        var restoreCalls = 0
+        var openedPlayer = false
+
+        val result = restoreHistoryPositionImmediately(
+            position(42_000L),
+            restoreEnabled = false,
+            restore = { restoreCalls += 1; Result.success(Unit) },
+            onRestored = { openedPlayer = true },
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals(0, restoreCalls)
+        assertTrue(!openedPlayer)
+    }
+
     private fun event(id: String, sequence: Long, kind: EventKind): HistoryEvent =
         HistoryEvent(id, "session", sequence, sequence * 1_000L, kind, position(sequence * 1_000L), null, null, OperationStatus.COMPLETED, null, null)
 
     private fun position(offset: Long): SavedPosition = SavedPosition("book", "part", offset, offset, "layout")
+
+    private fun layoutFor(book: Book): MediaLayout =
+        MediaLayout.fromParts(book.parts.map { LayoutPart(it.id, it.durationMs) })
+
+    private fun testBook(
+        parts: List<BookPart>,
+        chapters: List<Chapter> = emptyList(),
+    ) = Book(
+        id = "catalog-book",
+        title = "Test book",
+        author = null,
+        seriesName = null,
+        seriesPosition = null,
+        description = null,
+        cover = null,
+        totalDurationMs = parts.sumOf { it.durationMs },
+        parts = parts,
+        chapters = chapters,
+        progress = null,
+        addedAtMs = 0L,
+        lastPlayedAtMs = null,
+    )
+
+    private val fakePlaybackResource = PlaybackResource.Source(
+        SourcePartRef(
+            SourceBookRef(SourceAccount("test", "user"), "library", "book"),
+            "audio",
+        ),
+    )
 }
