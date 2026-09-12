@@ -251,14 +251,17 @@ class RecordingPlayerTest {
             dispatcher.seek(RecordingSeekRequest.absolute("external-operation", 0, 2_000L, "external_seek"))
         }
         runCurrent()
-        target.snapshot = target.snapshot.copy(offsetMs = 2_000L)
-        dispatcher.onPositionDiscontinuity(origin, target.snapshot, "seek")
+        val callbackActual = target.snapshot.copy(offsetMs = 2_000L)
+        // Media3 can advance/adjust the player before the persistence snapshot is taken. The
+        // bridge must use that same latest snapshot as the durable completion coordinate.
+        target.snapshot = target.snapshot.copy(offsetMs = 2_300L)
+        dispatcher.onPositionDiscontinuity(origin, callbackActual, "seek")
 
         assertTrue(seek.await().isSuccess)
         assertEquals(1, events.size)
         assertEquals("catalog-book", events.single().bookId)
         assertEquals("external_seek", events.single().cause)
-        assertEquals(2_000L, events.single().partPositionMs)
+        assertEquals(2_300L, events.single().partPositionMs)
         assertTrue(events.single().wasPlaying)
     }
 

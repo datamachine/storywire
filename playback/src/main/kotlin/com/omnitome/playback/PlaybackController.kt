@@ -45,6 +45,15 @@ data class PlaybackNavigationEvent(
     val wasPlaying: Boolean = false,
 )
 
+/** Filters service-originated bridge deliveries before handing them to the controller flow. */
+internal class PlaybackNavigationEventBridge(
+    private val deliver: (PlaybackNavigationEvent) -> Unit,
+) {
+    fun receive(event: PlaybackNavigationEvent) {
+        if (event.cause.startsWith("external_")) deliver(event)
+    }
+}
+
 /** UI client for the service-owned player and recording command boundary. */
 @UnstableApi
 class PlaybackController(context: Context, private val scope: CoroutineScope) {
@@ -65,6 +74,9 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
     /** Completed, user-attributable navigation for transient player feedback. */
     private val _navigationEvents = MutableSharedFlow<PlaybackNavigationEvent>(extraBufferCapacity = 16)
     val navigationEvents: SharedFlow<PlaybackNavigationEvent> = _navigationEvents.asSharedFlow()
+    private val navigationEventBridge = PlaybackNavigationEventBridge { event ->
+        _navigationEvents.tryEmit(event)
+    }
 
     suspend fun connect() = connectionMutex.withLock {
         if (controller != null) return@withLock
@@ -78,7 +90,7 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
                 ): ListenableFuture<SessionResult> {
                     if (command.customAction == RecordingCommands.NAVIGATION_COMPLETED) {
                         runCatching { RecordingCommands.navigationCompleted(args) }
-                            .onSuccess(::emitNavigation)
+                            .onSuccess(navigationEventBridge::receive)
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }

@@ -56,5 +56,14 @@ Implemented and verified the focused player Undo feedback surface. The change is
 - `PlaybackService` broadcasts the typed event through the existing MediaSession to connected app
   controllers. `PlaybackController` installs a `MediaController.Listener` at build time and feeds
   the event into `navigationEvents`, preserving destination identity and `wasPlaying`.
-- Added deterministic playback tests for one-event external completion and command-bundle round
-  tripping into the controller event model.
+- Added deterministic playback tests for one-event external completion, duplicate suppression, and
+  controller-listener delivery.
+
+### Review correction
+
+- The bridge payload now derives part index, offset, and whole-book destination from the same
+  `actual` coordinate selected for completion persistence, rather than the earlier Media3 callback
+  snapshot. A regression test covers a callback at 2,000ms followed by a persisted/latest position
+  at 2,300ms and asserts that 2,300ms is delivered.
+- Added an injectable controller-listener bridge test asserting one external delivery with book ID,
+  event ID, persisted destination, and pre-navigation playing state.

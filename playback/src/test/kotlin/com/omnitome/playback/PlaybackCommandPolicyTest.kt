@@ -25,6 +25,29 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 class PlaybackCommandPolicyTest {
 
     @Test
+    fun controllerBridgeDeliversOneExternalEventWithPersistedDestinationAndTransportIntent() {
+        val delivered = mutableListOf<PlaybackNavigationEvent>()
+        val bridge = PlaybackNavigationEventBridge(delivered::add)
+        val persisted = PlaybackNavigationEvent(
+            bookId = "book",
+            cause = "external_seek",
+            wholeBookPositionMs = 7_500L,
+            partIndex = 1,
+            partPositionMs = 2_500L,
+            eventId = "persisted-event",
+            wasPlaying = true,
+        )
+
+        bridge.receive(persisted)
+
+        assertEquals(listOf(persisted), delivered)
+        assertEquals("book", delivered.single().bookId)
+        assertEquals("persisted-event", delivered.single().eventId)
+        assertEquals(2_500L, delivered.single().partPositionMs)
+        assertTrue(delivered.single().wasPlaying)
+    }
+
+    @Test
     fun controllerMapsUnavailableUndoSeparatelyFromIoFailure() {
         val unavailable = playbackCommandFailure(
             RecordingCommands.UNDO,

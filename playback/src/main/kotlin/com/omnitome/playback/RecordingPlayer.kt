@@ -415,15 +415,17 @@ internal class RecordingNavigationDispatcher(
                     wasPlaying = originSnapshot.isPlaying,
                 )
                 if (request.cause.startsWith("external_")) {
+                    val actualPartIndex = current.book.parts.indexOfFirst { it.id == actual.partId }
+                        .coerceAtLeast(0)
                     runCatching {
                         onNavigationCompleted?.invoke(
                             PlaybackNavigationEvent(
                                 bookId = current.book.id,
                                 cause = request.cause,
                                 wholeBookPositionMs = actual.wholeBookMs
-                                    ?: current.book.wholeBookPosition(actualSnapshot.mediaItemIndex, actualSnapshot.offsetMs),
-                                partIndex = actualSnapshot.mediaItemIndex,
-                                partPositionMs = actualSnapshot.offsetMs.coerceAtLeast(0L),
+                                    ?: current.book.wholeBookPosition(actualPartIndex, actual.offsetMs),
+                                partIndex = actualPartIndex,
+                                partPositionMs = actual.offsetMs.coerceAtLeast(0L),
                                 eventId = event.id,
                                 wasPlaying = originSnapshot.isPlaying,
                             ),
