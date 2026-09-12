@@ -36,6 +36,7 @@ internal data class RecordingPlayerSnapshot(
     val playWhenReady: Boolean,
     val buffering: Boolean,
     val ended: Boolean,
+    val dispatchGeneration: Long = 0L,
 )
 
 internal enum class RecordingSeekKind {
@@ -85,11 +86,92 @@ internal data class RecordingSeekRequest(
     }
 }
 
+/** Player navigation values needed to resolve a recording seek without touching Media3. */
+internal data class RecordingNavigationState(
+    val currentMediaItemIndex: Int,
+    val currentPositionMs: Long,
+    val currentDurationMs: Long,
+    val seekBackIncrementMs: Long,
+    val seekForwardIncrementMs: Long,
+    val previousMediaItemIndex: Int,
+    val nextMediaItemIndex: Int,
+    val maxSeekToPreviousPositionMs: Long,
+)
+
+internal data class RecordingSeekResolution(
+    val mediaItemIndex: Int,
+    val offsetMs: Long,
+)
+
+/** Resolves the same destination coordinates that the Media3 navigation operation will request. */
+internal fun resolveRecordingSeek(
+    request: RecordingSeekRequest,
+    state: RecordingNavigationState,
+): RecordingSeekResolution? {
+    val currentIndex = state.currentMediaItemIndex
+    val currentPosition = state.currentPositionMs.coerceAtLeast(0L)
+    val currentDuration = state.currentDurationMs
+    val current = { offsetMs: Long ->
+        RecordingSeekResolution(currentIndex, offsetMs.coerceAtLeast(0L))
+    }
+    return when (request.kind) {
+        RecordingSeekKind.DEFAULT_CURRENT -> current(0L)
+        RecordingSeekKind.DEFAULT_MEDIA_ITEM ->
+            RecordingSeekResolution(requireNotNull(request.mediaItemIndex), 0L)
+        RecordingSeekKind.POSITION_CURRENT -> current(requireNotNull(request.positionMs))
+        RecordingSeekKind.POSITION_MEDIA_ITEM -> RecordingSeekResolution(
+            requireNotNull(request.mediaItemIndex),
+            requireNotNull(request.positionMs).coerceAtLeast(0L),
+        )
+        RecordingSeekKind.BACK -> current(currentPosition - state.seekBackIncrementMs)
+        RecordingSeekKind.FORWARD -> {
+            val requested = currentPosition + state.seekForwardIncrementMs
+            val resolved = if (currentDuration != C.TIME_UNSET) {
+                requested.coerceAtMost(currentDuration)
+            } else {
+                requested
+            }
+            current(resolved)
+        }
+        RecordingSeekKind.PREVIOUS_MEDIA_ITEM -> state.previousMediaItemIndex
+            .takeUnless { it == C.INDEX_UNSET }
+            ?.let { RecordingSeekResolution(it, 0L) }
+        RecordingSeekKind.PREVIOUS -> if (
+            state.previousMediaItemIndex != C.INDEX_UNSET &&
+                currentPosition < state.maxSeekToPreviousPositionMs
+        ) {
+            RecordingSeekResolution(state.previousMediaItemIndex, 0L)
+        } else {
+            current(0L)
+        }
+        RecordingSeekKind.NEXT_MEDIA_ITEM, RecordingSeekKind.NEXT -> state.nextMediaItemIndex
+            .takeUnless { it == C.INDEX_UNSET }
+            ?.let { RecordingSeekResolution(it, 0L) }
+    }
+}
+
 /** Small player boundary used by the ordered navigation adapter and its deterministic tests. */
 internal interface RecordingPlayerDispatch {
     suspend fun snapshot(): RecordingPlayerSnapshot?
     suspend fun resolve(request: RecordingSeekRequest): RecordingPlayerSnapshot?
     suspend fun dispatch(request: RecordingSeekRequest)
+
+    /** Starts a correlated dispatch; legacy test doubles may use the basic dispatch implementation. */
+    suspend fun dispatch(
+        request: RecordingSeekRequest,
+        origin: RecordingPlayerSnapshot,
+        requested: RecordingPlayerSnapshot,
+    ): Long {
+        dispatch(request)
+        return 0L
+    }
+
+    /** Identifies which dispatch produced a discontinuity callback, when the adapter can know it. */
+    fun callbackGeneration(
+        origin: RecordingPlayerSnapshot?,
+        actual: RecordingPlayerSnapshot?,
+    ): Long? = null
+
     suspend fun stopAndClear()
 }
 
@@ -153,12 +235,19 @@ internal class RecordingNavigationDispatcher(
                 operationId = request.operationId,
             )
             val callback = CompletableDeferred<RecordingPlayerSnapshot>()
-            val pending = PendingCallback(event.id, current.book.id, requested.partId, callback)
+            val pending = PendingCallback(
+                operationId = event.id,
+                catalogBookId = current.book.id,
+                expectedOrigin = originSnapshot,
+                expectedDestination = requestedSnapshot,
+                dispatchGeneration = 0L,
+                callback = callback,
+            )
             check(inFlight.compareAndSet(null, pending)) {
                 "A navigation callback is already pending"
             }
             try {
-                target.dispatch(request)
+                pending.dispatchGeneration = target.dispatch(request, originSnapshot, requestedSnapshot)
             } catch (error: Throwable) {
                 inFlight.set(null)
                 coordinator.failSeek(event.id, "player_rejected")
@@ -205,14 +294,15 @@ internal class RecordingNavigationDispatcher(
         origin: RecordingPlayerSnapshot?,
         actual: RecordingPlayerSnapshot?,
         cause: String,
+        dispatchGeneration: Long? = null,
     ) {
         val pending = inFlight.get()
         if (pending != null) {
-            if (actual != null &&
-                actual.catalogBookId == pending.catalogBookId &&
-                actual.partId == pending.expectedPartId
-            ) {
-                pending.callback.complete(actual)
+            val callbackGeneration = dispatchGeneration
+                ?: actual?.dispatchGeneration?.takeIf { it != 0L }
+            val actualSnapshot = actual
+            if (actualSnapshot != null && pending.matches(origin, actualSnapshot, callbackGeneration)) {
+                pending.callback.complete(actualSnapshot)
             }
             return
         }
@@ -267,9 +357,37 @@ internal class RecordingNavigationDispatcher(
     private data class PendingCallback(
         val operationId: String,
         val catalogBookId: String,
-        val expectedPartId: String,
+        val expectedOrigin: RecordingPlayerSnapshot,
+        val expectedDestination: RecordingPlayerSnapshot,
+        @Volatile var dispatchGeneration: Long,
         val callback: CompletableDeferred<RecordingPlayerSnapshot>,
-    )
+    ) {
+        fun matches(
+            origin: RecordingPlayerSnapshot?,
+            actual: RecordingPlayerSnapshot?,
+            callbackGeneration: Long?,
+        ): Boolean {
+            if (origin == null || actual == null) return false
+            if (dispatchGeneration != 0L && callbackGeneration != dispatchGeneration) return false
+            val originMatches = if (callbackGeneration != null) {
+                origin.sameMediaItem(expectedOrigin)
+            } else {
+                origin.sameCoordinates(expectedOrigin)
+            }
+            return originMatches && actual.sameMediaItem(expectedDestination)
+        }
+
+        private fun RecordingPlayerSnapshot.sameCoordinates(other: RecordingPlayerSnapshot): Boolean =
+            catalogBookId == other.catalogBookId &&
+                partId == other.partId &&
+                mediaItemIndex == other.mediaItemIndex &&
+                offsetMs == other.offsetMs
+
+        private fun RecordingPlayerSnapshot.sameMediaItem(other: RecordingPlayerSnapshot): Boolean =
+            catalogBookId == other.catalogBookId &&
+                partId == other.partId &&
+                mediaItemIndex == other.mediaItemIndex
+    }
 
     private fun RecordingPlayerSnapshot.belongsTo(loaded: LoadedRecordingBook): Boolean =
         catalogBookId == loaded.book.id &&
@@ -363,10 +481,13 @@ internal class RecordingPlayer(
                 scope.launch { navigation.observeCurrent(cause) }
                 return
             }
+            val originSnapshot = dispatch.snapshot(oldPosition)
+            val actualSnapshot = dispatch.snapshot(newPosition)
             navigation.onPositionDiscontinuity(
-                dispatch.snapshot(oldPosition),
-                dispatch.snapshot(newPosition),
+                originSnapshot,
+                actualSnapshot,
                 cause,
+                dispatch.callbackGeneration(originSnapshot, actualSnapshot),
             )
         }
     }
@@ -501,6 +622,8 @@ private class Media3RecordingPlayerDispatch(
     private val player: Player,
 ) : RecordingPlayerDispatch {
     private val dispatcher = Handler(player.applicationLooper).asCoroutineDispatcher("recording-player")
+    private var nextDispatchGeneration = 0L
+    private val dispatchCorrelations = ArrayDeque<DispatchCorrelation>()
 
     override suspend fun snapshot(): RecordingPlayerSnapshot? = withContext(dispatcher) {
         val item = player.currentMediaItem ?: return@withContext null
@@ -516,31 +639,62 @@ private class Media3RecordingPlayerDispatch(
         )
     }
 
+    override fun callbackGeneration(
+        origin: RecordingPlayerSnapshot?,
+        actual: RecordingPlayerSnapshot?,
+    ): Long? {
+        if (origin == null || actual == null) return null
+        return dispatchCorrelations
+            .asSequence()
+            .filter { it.origin.sameMediaItem(origin) && it.destination.sameMediaItem(actual) }
+            .minWithOrNull(
+                compareBy<DispatchCorrelation> {
+                    kotlin.math.abs(it.destination.offsetMs - actual.offsetMs)
+                }.thenByDescending { it.generation },
+            )
+            ?.generation
+    }
+
     override suspend fun resolve(request: RecordingSeekRequest): RecordingPlayerSnapshot? = withContext(dispatcher) {
         if (player.mediaItemCount == 0) return@withContext null
         val currentIndex = player.currentMediaItemIndex.coerceIn(0, player.mediaItemCount - 1)
-        val currentPosition = player.currentPosition.coerceAtLeast(0L)
-        val target = when (request.kind) {
-            RecordingSeekKind.DEFAULT_CURRENT -> currentIndex to 0L
-            RecordingSeekKind.DEFAULT_MEDIA_ITEM -> requireNotNull(request.mediaItemIndex) to 0L
-            RecordingSeekKind.POSITION_CURRENT -> currentIndex to requireNotNull(request.positionMs)
-            RecordingSeekKind.POSITION_MEDIA_ITEM -> requireNotNull(request.mediaItemIndex) to requireNotNull(request.positionMs)
-            RecordingSeekKind.BACK -> currentIndex to (currentPosition - player.seekBackIncrement).coerceAtLeast(0L)
-            RecordingSeekKind.FORWARD -> currentIndex to (currentPosition + player.seekForwardIncrement).coerceAtLeast(0L)
-            RecordingSeekKind.PREVIOUS_MEDIA_ITEM -> (currentIndex - 1) to 0L
-            RecordingSeekKind.PREVIOUS -> if (currentPosition <= player.maxSeekToPreviousPosition && currentIndex > 0) {
-                (currentIndex - 1) to 0L
-            } else {
-                currentIndex to 0L
-            }
-            RecordingSeekKind.NEXT_MEDIA_ITEM, RecordingSeekKind.NEXT -> (currentIndex + 1) to 0L
-        }
-        val targetIndex = target.first
-        if (targetIndex !in 0 until player.mediaItemCount) return@withContext null
-        player.getMediaItemAt(targetIndex).snapshot(targetIndex, target.second.coerceAtLeast(0L), player)
+        val resolved = resolveRecordingSeek(
+            request,
+            RecordingNavigationState(
+                currentMediaItemIndex = currentIndex,
+                currentPositionMs = player.currentPosition,
+                currentDurationMs = player.duration,
+                seekBackIncrementMs = player.seekBackIncrement,
+                seekForwardIncrementMs = player.seekForwardIncrement,
+                previousMediaItemIndex = player.previousMediaItemIndex,
+                nextMediaItemIndex = player.nextMediaItemIndex,
+                maxSeekToPreviousPositionMs = player.maxSeekToPreviousPosition,
+            ),
+        ) ?: return@withContext null
+        if (resolved.mediaItemIndex !in 0 until player.mediaItemCount) return@withContext null
+        player.getMediaItemAt(resolved.mediaItemIndex)
+            .snapshot(resolved.mediaItemIndex, resolved.offsetMs, player)
     }
 
     override suspend fun dispatch(request: RecordingSeekRequest) = withContext(dispatcher) {
+        dispatchPlayer(request)
+    }
+
+    override suspend fun dispatch(
+        request: RecordingSeekRequest,
+        origin: RecordingPlayerSnapshot,
+        requested: RecordingPlayerSnapshot,
+    ): Long = withContext(dispatcher) {
+        val generation = ++nextDispatchGeneration
+        dispatchCorrelations += DispatchCorrelation(generation, origin, requested)
+        while (dispatchCorrelations.size > MAX_DISPATCH_CORRELATIONS) {
+            dispatchCorrelations.removeFirst()
+        }
+        dispatchPlayer(request)
+        generation
+    }
+
+    private fun dispatchPlayer(request: RecordingSeekRequest) {
         when (request.kind) {
             RecordingSeekKind.DEFAULT_CURRENT -> player.seekToDefaultPosition()
             RecordingSeekKind.DEFAULT_MEDIA_ITEM -> player.seekToDefaultPosition(requireNotNull(request.mediaItemIndex))
@@ -593,5 +747,26 @@ private class Media3RecordingPlayerDispatch(
             buffering = player.playbackState == Player.STATE_BUFFERING,
             ended = player.playbackState == Player.STATE_ENDED,
         )
+    }
+
+    private data class DispatchCorrelation(
+        val generation: Long,
+        val origin: RecordingPlayerSnapshot,
+        val destination: RecordingPlayerSnapshot,
+    )
+
+    private fun RecordingPlayerSnapshot.sameCoordinates(other: RecordingPlayerSnapshot): Boolean =
+        catalogBookId == other.catalogBookId &&
+            partId == other.partId &&
+            mediaItemIndex == other.mediaItemIndex &&
+            offsetMs == other.offsetMs
+
+    private fun RecordingPlayerSnapshot.sameMediaItem(other: RecordingPlayerSnapshot): Boolean =
+        catalogBookId == other.catalogBookId &&
+            partId == other.partId &&
+            mediaItemIndex == other.mediaItemIndex
+
+    private companion object {
+        const val MAX_DISPATCH_CORRELATIONS = 16
     }
 }

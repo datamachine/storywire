@@ -1,5 +1,6 @@
 package com.omnitome.playback
 
+import androidx.media3.common.C
 import com.omnitome.model.Book
 import com.omnitome.model.BookPart
 import com.omnitome.model.PlaybackProgress
@@ -30,6 +31,49 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordingPlayerTest {
+
+    @Test
+    fun forwardResolutionClampsAtThePinnedPlayerDuration() {
+        val resolved = resolveRecordingSeek(
+            RecordingSeekRequest("forward", RecordingSeekKind.FORWARD, cause = "skip"),
+            navigationState(currentIndex = 4, currentPositionMs = 59_000L, durationMs = 60_000L),
+        )
+
+        assertEquals(4, resolved?.mediaItemIndex)
+        assertEquals(60_000L, resolved?.offsetMs)
+    }
+
+    @Test
+    fun forwardResolutionLeavesUnknownDurationUnclamped() {
+        val resolved = resolveRecordingSeek(
+            RecordingSeekRequest("forward", RecordingSeekKind.FORWARD, cause = "skip"),
+            navigationState(currentIndex = 4, currentPositionMs = 59_000L),
+        )
+
+        assertEquals(69_000L, resolved?.offsetMs)
+    }
+
+    @Test
+    fun previousAndNextResolutionUseTimelineNavigationIndexes() {
+        val state = navigationState(
+            currentIndex = 4,
+            currentPositionMs = 500L,
+            previousIndex = 1,
+            nextIndex = 7,
+        )
+
+        val previous = resolveRecordingSeek(
+            RecordingSeekRequest("previous", RecordingSeekKind.PREVIOUS_MEDIA_ITEM, cause = "previous"),
+            state,
+        )
+        val next = resolveRecordingSeek(
+            RecordingSeekRequest("next", RecordingSeekKind.NEXT_MEDIA_ITEM, cause = "next"),
+            state,
+        )
+
+        assertEquals(1, previous?.mediaItemIndex)
+        assertEquals(7, next?.mediaItemIndex)
+    }
 
     @Test
     fun persistencePrecedesDispatchAndMatchingCallbackFinalizesOnce() = runTest {
@@ -233,6 +277,53 @@ class RecordingPlayerTest {
     }
 
     @Test
+    fun staleSamePartCallbackCannotCompleteTheNextSeekGeneration() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, trace)
+        val dispatcher = RecordingNavigationDispatcher(
+            coordinator = coordinator,
+            target = target,
+            scope = backgroundScope,
+            operationTimeoutMs = 1_000L,
+        )
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+
+        val firstOrigin = target.snapshot
+        val first = backgroundScope.async {
+            dispatcher.seek(RecordingSeekRequest.absolute("first", 0, 2_000L, "scrub"))
+        }
+        runCurrent()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertTrue(first.await().isFailure)
+
+        val secondOrigin = target.snapshot
+        val second = backgroundScope.async {
+            dispatcher.seek(RecordingSeekRequest.absolute("second", 0, 5_000L, "scrub"))
+        }
+        runCurrent()
+
+        dispatcher.onPositionDiscontinuity(
+            firstOrigin,
+            firstOrigin.copy(offsetMs = 2_000L, dispatchGeneration = 1L),
+            "seek",
+        )
+        runCurrent()
+        assertFalse(second.isCompleted)
+
+        val secondActual = secondOrigin.copy(offsetMs = 5_000L, dispatchGeneration = 2L)
+        dispatcher.onPositionDiscontinuity(secondOrigin, secondActual, "seek")
+        runCurrent()
+
+        assertTrue(second.await().isSuccess)
+        assertEquals(1, repository.completedEvents.count { it.id == "second" })
+    }
+
+    @Test
     fun serviceSampleAdvancesTheDurableCheckpointWhilePlaybackRuns() = runTest {
         val trace = mutableListOf<String>()
         val repository = TraceRecordsRepository(trace)
@@ -280,6 +371,17 @@ class RecordingPlayerTest {
 
         override suspend fun dispatch(request: RecordingSeekRequest) {
             trace += "dispatch-seek"
+        }
+
+        override suspend fun dispatch(
+            request: RecordingSeekRequest,
+            origin: RecordingPlayerSnapshot,
+            requested: RecordingPlayerSnapshot,
+        ): Long {
+            val generation = snapshot.dispatchGeneration + 1L
+            snapshot = snapshot.copy(dispatchGeneration = generation)
+            dispatch(request)
+            return generation
         }
 
         override suspend fun stopAndClear() = Unit
@@ -374,6 +476,23 @@ class RecordingPlayerTest {
     }
 
     private companion object {
+        fun navigationState(
+            currentIndex: Int,
+            currentPositionMs: Long,
+            durationMs: Long = C.TIME_UNSET,
+            previousIndex: Int = C.INDEX_UNSET,
+            nextIndex: Int = C.INDEX_UNSET,
+        ) = RecordingNavigationState(
+            currentMediaItemIndex = currentIndex,
+            currentPositionMs = currentPositionMs,
+            currentDurationMs = durationMs,
+            seekBackIncrementMs = 10_000L,
+            seekForwardIncrementMs = 10_000L,
+            previousMediaItemIndex = previousIndex,
+            nextMediaItemIndex = nextIndex,
+            maxSeekToPreviousPositionMs = 3_000L,
+        )
+
         fun fixtureBook(): Book {
             val ref = SourceBookRef(SourceAccount("connection", "user"), "library", "item")
             return Book(
