@@ -43,6 +43,7 @@ class ArchiveCodecTest {
 
         val valid = ByteArrayOutputStream().also { runBlocking { codec.write(ArchiveDocument(), it) } }.toByteArray()
         assertThrows(IllegalArgumentException::class.java) { runBlocking { codec.read(ByteArrayInputStream(valid + "{}".toByteArray())) } }
+        Unit
     }
 
     @Test
@@ -51,6 +52,7 @@ class ArchiveCodecTest {
         assertThrows(IllegalArgumentException::class.java) { runBlocking { codec.read(valid.replace("5000", "5000.5").bytes()) } }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { codec.read(valid.replace("5000", "9223372036854775808").bytes()) } }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { codec.read(valid.replace("5000", "-1").bytes()) } }
+        Unit
     }
 
     @Test
@@ -58,6 +60,7 @@ class ArchiveCodecTest {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { codec.read(ByteArrayInputStream(byteArrayOf('{'.code.toByte(), 0xc3.toByte(), 0x28))) }
         }
+        Unit
     }
 
     @Test
@@ -67,6 +70,7 @@ class ArchiveCodecTest {
         val unknown = """{"format":"omnitome-records","version":1,"uri":"file:///secret","books":[],"layouts":[],"bookmarks":[],"sessions":[],"events":[]}"""
         assertThrows(IllegalArgumentException::class.java) { runBlocking { codec.read(unknown.bytes()) } }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { codec.read(WhitespaceStream(ArchiveValidator.MAX_BYTES + 1L)) } }
+        Unit
     }
 
     @Test
