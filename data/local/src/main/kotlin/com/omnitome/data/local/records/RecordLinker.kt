@@ -60,6 +60,14 @@ class RecordLinker(private val database: OmnitomeDatabase) {
                 val existing = records.recordLinkForRecord(recordBookId)
                 if (existing != null) {
                     if (existing.catalogBookId == catalogBookId) {
+                        require(source.catalogBookId == null || source.catalogBookId == catalogBookId) {
+                            "Record book is associated with another catalog book"
+                        }
+                        if (source.catalogBookId == null) {
+                            require(records.associateCatalogBook(recordBookId, catalogBookId) == 1) {
+                                "Unable to restore catalog association"
+                            }
+                        }
                         require(existing.sourceRevision == validated.sourceRevision) {
                             "Approved link source revision changed"
                         }

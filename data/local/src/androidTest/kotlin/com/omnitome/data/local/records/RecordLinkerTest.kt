@@ -178,6 +178,21 @@ class RecordLinkerTest {
     }
 
     @Test
+    fun identicalLinkRestoresAssociationAfterAnExplicitDetach() = runBlocking {
+        insertFixtures()
+        val mapping = validMapping()
+        assertTrue(linker.link("record-1", "catalog-1", mapping).isSuccess)
+        database.recordsDao().detach(setOf("catalog-1"))
+        assertNull(database.recordsDao().recordBook("record-1")!!.catalogBookId)
+
+        val result = linker.link("record-1", "catalog-1", mapping)
+
+        assertTrue(result.isSuccess)
+        assertEquals("catalog-1", database.recordsDao().recordBook("record-1")!!.catalogBookId)
+        assertEquals(mapping, linker.linkForRecord("record-1")!!.sourceToTargetPartIds)
+    }
+
+    @Test
     fun catalogAlreadyLinkedCannotCausePartialWriteToSecondRecord() = runBlocking {
         insertFixtures()
         val second = sourceRecord(id = "record-2")

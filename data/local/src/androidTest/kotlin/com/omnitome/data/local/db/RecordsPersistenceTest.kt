@@ -100,7 +100,7 @@ class RecordsPersistenceTest {
         ).close()
         val context = ApplicationProvider.getApplicationContext<Context>()
         database = Room.databaseBuilder(context, OmnitomeDatabase::class.java, MIGRATED_DB)
-            .addMigrations(OmnitomeDatabase.MIGRATION_3_4)
+            .addMigrations(OmnitomeDatabase.MIGRATION_3_4, OmnitomeDatabase.MIGRATION_4_5)
             .build()
         records = RoomRecordsRepository(database) { "personal-migrated" }
         val book = CatalogMapper.toDomain(database.catalogDao().bookWithRelations("catalog-1")!!)

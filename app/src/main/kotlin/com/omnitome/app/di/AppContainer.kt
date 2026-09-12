@@ -34,6 +34,8 @@ class AppContainer(context: Context) {
 
     val recordsRepository = localData.records
 
+    val recordLinker = localData.recordLinker
+
     val playbackController = PlaybackController(appContext, applicationScope)
 
     /** Set by the connection coordinator once a remote account is authenticated. */
