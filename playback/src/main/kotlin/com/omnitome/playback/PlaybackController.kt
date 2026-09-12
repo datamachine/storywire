@@ -10,6 +10,8 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
 import com.omnitome.model.records.Bookmark
@@ -40,6 +42,7 @@ data class PlaybackNavigationEvent(
     val partIndex: Int,
     val partPositionMs: Long,
     val eventId: String,
+    val wasPlaying: Boolean = false,
 )
 
 /** UI client for the service-owned player and recording command boundary. */
@@ -66,7 +69,21 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
     suspend fun connect() = connectionMutex.withLock {
         if (controller != null) return@withLock
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-        val connected = MediaController.Builder(appContext, token).buildAsync().await()
+        val connected = MediaController.Builder(appContext, token)
+            .setListener(object : MediaController.Listener {
+                override fun onCustomCommand(
+                    controller: MediaController,
+                    command: SessionCommand,
+                    args: android.os.Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (command.customAction == RecordingCommands.NAVIGATION_COMPLETED) {
+                        runCatching { RecordingCommands.navigationCompleted(args) }
+                            .onSuccess(::emitNavigation)
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+            })
+            .buildAsync().await()
         controller = connected
         connected.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = updateState()
@@ -306,7 +323,7 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         if (!snapshot.isActive) return
         val eventId = runCatching { RecordingCommands.operationId(response.extras) }
             .getOrDefault(fallbackEventId)
-        _navigationEvents.tryEmit(
+        emitNavigation(
             PlaybackNavigationEvent(
                 bookId = _currentBook.value?.id ?: return,
                 cause = cause,
@@ -316,6 +333,11 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
                 eventId = eventId,
             ),
         )
+    }
+
+    private fun emitNavigation(event: PlaybackNavigationEvent) {
+        if (!isEligibleNavigationCause(event.cause)) return
+        _navigationEvents.tryEmit(event)
     }
 
     private suspend fun send(

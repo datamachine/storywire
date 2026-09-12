@@ -44,5 +44,17 @@ Implemented and verified the focused player Undo feedback surface. The change is
 - No device Compose/instrumentation run was available in this focused unit-test pass; real system
   bar and accessibility-service behavior remains a device gate.
 - The controller event surface reports app/service-completed eligible navigations. Media3 external
-  navigation attribution remains owned by the existing service recording callback path and should
-  be exercised in the later device/integration gate.
+  navigation is now bridged as a service `NAVIGATION_COMPLETED` custom event. The bridge carries
+  book/destination/event identity and the pre-navigation playing state, and is emitted only for
+  completed `external_*` requests, so app-originated events are not duplicated.
+
+## External-navigation bridge follow-up
+
+- `RecordingNavigationDispatcher` invokes the bridge only after a completed external seek has been
+  persisted and dispatched; notification/headset/other Media3 external requests therefore reach the
+  app controller even though they do not originate in its custom-command response path.
+- `PlaybackService` broadcasts the typed event through the existing MediaSession to connected app
+  controllers. `PlaybackController` installs a `MediaController.Listener` at build time and feeds
+  the event into `navigationEvents`, preserving destination identity and `wasPlaying`.
+- Added deterministic playback tests for one-event external completion and command-bundle round
+  tripping into the controller event model.

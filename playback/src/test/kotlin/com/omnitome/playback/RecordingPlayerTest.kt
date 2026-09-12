@@ -228,6 +228,70 @@ class RecordingPlayerTest {
     }
 
     @Test
+    fun completedExternalSeekPublishesOneNavigationFeedbackEvent() = runTest {
+        val repository = TraceRecordsRepository(mutableListOf())
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, mutableListOf()).apply {
+            snapshot = snapshot.copy(isPlaying = true, playWhenReady = true)
+        }
+        val events = mutableListOf<PlaybackNavigationEvent>()
+        val dispatcher = RecordingNavigationDispatcher(
+            coordinator = coordinator,
+            target = target,
+            scope = backgroundScope,
+            clock = FixedRecordingClock,
+            onNavigationCompleted = events::add,
+        )
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+
+        val origin = target.snapshot
+        val seek = backgroundScope.async {
+            dispatcher.seek(RecordingSeekRequest.absolute("external-operation", 0, 2_000L, "external_seek"))
+        }
+        runCurrent()
+        target.snapshot = target.snapshot.copy(offsetMs = 2_000L)
+        dispatcher.onPositionDiscontinuity(origin, target.snapshot, "seek")
+
+        assertTrue(seek.await().isSuccess)
+        assertEquals(1, events.size)
+        assertEquals("catalog-book", events.single().bookId)
+        assertEquals("external_seek", events.single().cause)
+        assertEquals(2_000L, events.single().partPositionMs)
+        assertTrue(events.single().wasPlaying)
+    }
+
+    @Test
+    fun appOriginatedSeekDoesNotPublishExternalNavigationBridgeEvent() = runTest {
+        val repository = TraceRecordsRepository(mutableListOf())
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, mutableListOf())
+        val events = mutableListOf<PlaybackNavigationEvent>()
+        val dispatcher = RecordingNavigationDispatcher(
+            coordinator = coordinator,
+            target = target,
+            scope = backgroundScope,
+            clock = FixedRecordingClock,
+            onNavigationCompleted = events::add,
+        )
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+
+        val origin = target.snapshot
+        val seek = backgroundScope.async {
+            dispatcher.seek(RecordingSeekRequest.absolute("app-operation", 0, 2_000L, "skip"))
+        }
+        runCurrent()
+        target.snapshot = target.snapshot.copy(offsetMs = 2_000L)
+        dispatcher.onPositionDiscontinuity(origin, target.snapshot, "seek")
+
+        assertTrue(seek.await().isSuccess)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
     fun stopAndClearHistoryInvalidateUndoTargets() = runTest {
         val trace = mutableListOf<String>()
         val repository = TraceRecordsRepository(trace)

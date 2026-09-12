@@ -13,6 +13,8 @@ internal object RecordingCommands {
     const val UNDO = "com.omnitome.playback.UNDO"
     const val STOP_AND_FLUSH = "com.omnitome.playback.STOP_AND_FLUSH"
     const val CLEAR_HISTORY = "com.omnitome.playback.CLEAR_HISTORY"
+    /** Service-to-app notification for a completed external player navigation. */
+    const val NAVIGATION_COMPLETED = "com.omnitome.playback.NAVIGATION_COMPLETED"
 
     private const val CATALOG_BOOK_ID = "catalog_book_id"
     private const val RECORD_BOOK_ID = "record_book_id"
@@ -26,6 +28,10 @@ internal object RecordingCommands {
     private const val START_PLAYING = "start_playing"
     private const val CAUSE = "cause"
     private const val BOOKMARK_ID = "bookmark_id"
+    private const val WHOLE_BOOK_POSITION_MS = "whole_book_position_ms"
+    private const val EVENT_CAUSE = "event_cause"
+    private const val EVENT_ID = "event_id"
+    private const val WAS_PLAYING = "was_playing"
 
     val commands: List<SessionCommand> = listOf(
         LOAD_BOOK,
@@ -35,7 +41,8 @@ internal object RecordingCommands {
         UNDO,
         STOP_AND_FLUSH,
         CLEAR_HISTORY,
-    ).map { SessionCommand(it, Bundle.EMPTY) }
+        NAVIGATION_COMPLETED,
+    ).map { SessionCommand(it, Bundle()) }
 
     fun loadBook(
         catalogBookId: String,
@@ -80,6 +87,26 @@ internal object RecordingCommands {
     fun clearHistory(recordBookId: String) = Bundle().apply {
         putString(RECORD_BOOK_ID, required(recordBookId, "record book ID"))
     }
+
+    fun navigationCompleted(event: PlaybackNavigationEvent) = Bundle().apply {
+        putString(CATALOG_BOOK_ID, required(event.bookId, "catalog book ID"))
+        putString(EVENT_CAUSE, required(event.cause, "navigation cause"))
+        putLong(WHOLE_BOOK_POSITION_MS, event.wholeBookPositionMs.coerceAtLeast(0L))
+        putInt(PART_INDEX, event.partIndex.coerceAtLeast(0))
+        putLong(PART_OFFSET_MS, event.partPositionMs.coerceAtLeast(0L))
+        putString(EVENT_ID, required(event.eventId, "event ID"))
+        putBoolean(WAS_PLAYING, event.wasPlaying)
+    }
+
+    fun navigationCompleted(bundle: Bundle): PlaybackNavigationEvent = PlaybackNavigationEvent(
+        bookId = catalogBookId(bundle),
+        cause = required(bundle.getString(EVENT_CAUSE), "navigation cause"),
+        wholeBookPositionMs = bundle.getLong(WHOLE_BOOK_POSITION_MS).coerceAtLeast(0L),
+        partIndex = partIndex(bundle),
+        partPositionMs = partOffsetMs(bundle),
+        eventId = required(bundle.getString(EVENT_ID), "event ID"),
+        wasPlaying = bundle.getBoolean(WAS_PLAYING, false),
+    )
 
     fun success(operationId: String, bookmarkId: String? = null) = Bundle().apply {
         putString(OPERATION_ID, operationId)

@@ -225,6 +225,7 @@ internal class RecordingNavigationDispatcher(
     private val operationTimeoutMs: Long = 1_000L,
     private val undoPolicy: UndoPolicy = UndoPolicy(),
     private val undoTimeoutMs: Long = DEFAULT_UNDO_TIMEOUT_MS,
+    private val onNavigationCompleted: ((PlaybackNavigationEvent) -> Unit)? = null,
 ) {
     private val operations = Mutex()
     private val inFlight = AtomicReference<PendingCallback?>(null)
@@ -413,6 +414,22 @@ internal class RecordingNavigationDispatcher(
                     timeoutMs = undoTimeoutMs,
                     wasPlaying = originSnapshot.isPlaying,
                 )
+                if (request.cause.startsWith("external_")) {
+                    runCatching {
+                        onNavigationCompleted?.invoke(
+                            PlaybackNavigationEvent(
+                                bookId = current.book.id,
+                                cause = request.cause,
+                                wholeBookPositionMs = actual.wholeBookMs
+                                    ?: current.book.wholeBookPosition(actualSnapshot.mediaItemIndex, actualSnapshot.offsetMs),
+                                partIndex = actualSnapshot.mediaItemIndex,
+                                partPositionMs = actualSnapshot.offsetMs.coerceAtLeast(0L),
+                                eventId = event.id,
+                                wasPlaying = originSnapshot.isPlaying,
+                            ),
+                        )
+                    }
+                }
             }
             event.copy(
                 actual = actual,
@@ -615,10 +632,17 @@ internal class RecordingPlayer(
     clock: RecordingClock = SystemRecordingClock,
     operationIdSupplier: () -> String = { UUID.randomUUID().toString() },
     private val onExternalStop: (() -> Unit)? = null,
+    private val onNavigationCompleted: ((PlaybackNavigationEvent) -> Unit)? = null,
     dispatchOverride: RecordingPlayerDispatch? = null,
 ) : ForwardingPlayer(delegate) {
     private val dispatch = dispatchOverride ?: Media3RecordingPlayerDispatch(delegate)
-    private val navigation = RecordingNavigationDispatcher(coordinator, dispatch, scope, clock)
+    private val navigation = RecordingNavigationDispatcher(
+        coordinator,
+        dispatch,
+        scope,
+        clock,
+        onNavigationCompleted = onNavigationCompleted,
+    )
     private val nextOperationId = operationIdSupplier
 
     @Volatile

@@ -92,6 +92,7 @@ class PlaybackService : MediaSessionService() {
             coordinator = coordinator,
             scope = recordingScope,
             onExternalStop = ::requestExternalStop,
+            onNavigationCompleted = ::broadcastNavigationCompleted,
         )
         recordingPlayer = recording
 
@@ -129,6 +130,14 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+
+    /** Relays service-owned external navigation completion to the app's MediaController. */
+    private fun broadcastNavigationCompleted(event: PlaybackNavigationEvent) {
+        mediaSession?.broadcastCustomCommand(
+            SessionCommand(RecordingCommands.NAVIGATION_COMPLETED, Bundle.EMPTY),
+            RecordingCommands.navigationCompleted(event),
+        )
+    }
 
     override fun onDestroy() {
         // Invalidate queued transitions before waiting for the boundary. A transition that is
