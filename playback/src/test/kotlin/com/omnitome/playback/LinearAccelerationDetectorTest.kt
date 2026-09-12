@@ -19,7 +19,15 @@ class LinearAccelerationDetectorTest {
         val detector = LinearAccelerationDetector()
         detector.onSample(0L, 0f, 0f, 9.81f)
 
-        assertTrue(detector.onSample(100L, 0f, 0f, 12.5f))
+        assertTrue(detector.onSample(100L, 0f, 0f, 12.31f))
+    }
+
+    @Test
+    fun lateralAccelerationAtThresholdCountsAsMovement() {
+        val detector = LinearAccelerationDetector()
+        detector.onSample(0L, 0f, 0f, 9.81f)
+
+        assertTrue(detector.onSample(100L, 2.5f, 0f, 9.81f))
     }
 
     @Test

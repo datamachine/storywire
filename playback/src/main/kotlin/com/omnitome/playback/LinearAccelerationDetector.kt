@@ -57,6 +57,6 @@ internal class LinearAccelerationDetector(
     private companion object {
         const val GRAVITY_FILTER_ALPHA = 0.2f
         const val NORMAL_GRAVITY_MS2 = 9.81f
-        const val STATIONARY_GRAVITY_TOLERANCE_MS2 = 0.5f
+        const val STATIONARY_GRAVITY_TOLERANCE_MS2 = 0.25f
     }
 }
