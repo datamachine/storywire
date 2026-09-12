@@ -116,12 +116,17 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        // onDestroy runs on the player's application looper. Capture synchronously while that
+        // looper is available, then flush using the immutable value so teardown never waits for
+        // a snapshot posted back to this blocked looper.
+        val recording = recordingPlayer
+        val finalSnapshot = recording?.captureSnapshot()
         runBlocking {
             withTimeoutOrNull(SHUTDOWN_DRAIN_MS) {
                 stoppingPlayback = true
                 try {
                     try {
-                        recordingPlayer?.stopAndFlush()
+                        recording?.stopAndFlush(finalSnapshot, clearPlayer = false)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -139,7 +144,8 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         }
-        recordingPlayer?.close()
+        recording?.stopAndClearNow()
+        recording?.close()
         recordingPlayer = null
         mediaSession?.release()
         mediaSession = null

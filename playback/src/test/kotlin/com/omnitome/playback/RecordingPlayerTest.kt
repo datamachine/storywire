@@ -414,6 +414,29 @@ class RecordingPlayerTest {
         assertEquals(10_000L, repository.appendProgress.last()?.positionMs)
     }
 
+    @Test
+    fun stopAndFlushUsesThePreCapturedSnapshotWhenPlayerLooperIsUnavailable() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(repository, FixedRecordingClock, scope = backgroundScope)
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, trace).apply {
+            snapshot = snapshot.copy(isPlaying = true, playWhenReady = true, offsetMs = 9_000L)
+        }
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock)
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+
+        val captured = target.snapshot
+        target.failSnapshots = true
+        dispatcher.stopAndFlush(snapshot = captured, clearPlayer = false)
+
+        val terminal = repository.events.last()
+        assertEquals(OperationStatus.COMPLETED, terminal.status)
+        assertEquals(9_000L, terminal.actual?.wholeBookMs)
+        assertEquals(9_000L, repository.appendProgress.last()?.positionMs)
+    }
+
     private class FakeRecordingPlayerDispatch(
         book: Book,
         private val trace: MutableList<String>,
@@ -428,9 +451,13 @@ class RecordingPlayerTest {
             buffering = false,
             ended = false,
         )
+        var failSnapshots = false
         var onDispatch: (() -> Unit)? = null
 
-        override suspend fun snapshot(): RecordingPlayerSnapshot = snapshot
+        override suspend fun snapshot(): RecordingPlayerSnapshot {
+            check(!failSnapshots) { "player looper is unavailable" }
+            return snapshot
+        }
 
         override suspend fun resolve(request: RecordingSeekRequest): RecordingPlayerSnapshot =
             snapshot.copy(

@@ -326,13 +326,16 @@ internal class RecordingNavigationDispatcher(
         scope.launch { recordExternalDiscontinuity(origin, actual, cause) }
     }
 
-    suspend fun stopAndFlush() = operations.withLock {
+    suspend fun stopAndFlush(
+        snapshot: RecordingPlayerSnapshot? = null,
+        clearPlayer: Boolean = true,
+    ) = operations.withLock {
         val current = loaded
-        val snapshot = target.snapshot()
-        if (current != null && snapshot != null && snapshot.belongsTo(current)) {
-            coordinator.observe(snapshot.toObservation(current, stopped = true, reason = "stop"))
+        val latest = snapshot ?: target.snapshot()
+        if (current != null && latest != null && latest.belongsTo(current)) {
+            coordinator.observe(latest.toObservation(current, stopped = true, reason = "stop"))
         }
-        target.stopAndClear()
+        if (clearPlayer) target.stopAndClear()
         loaded = null
     }
 
@@ -538,7 +541,16 @@ internal class RecordingPlayer(
 
     suspend fun recordedSeek(request: RecordingSeekRequest): Result<HistoryEvent> = navigation.seek(request)
 
-    suspend fun stopAndFlush() = navigation.stopAndFlush()
+    suspend fun stopAndFlush(
+        snapshot: RecordingPlayerSnapshot? = null,
+        clearPlayer: Boolean = true,
+    ) = navigation.stopAndFlush(snapshot, clearPlayer)
+
+    /** Captures player state synchronously from the caller's application-looper callback. */
+    fun captureSnapshot(): RecordingPlayerSnapshot? = dispatch.snapshotNow()
+
+    /** Stops and clears the delegate synchronously from its application looper. */
+    fun stopAndClearNow() = dispatch.stopAndClearNow()
 
     suspend fun currentPosition(): SavedPosition? = navigation.currentPosition()
 
@@ -642,8 +654,12 @@ private class Media3RecordingPlayerDispatch(
     private val dispatchCorrelations = ArrayDeque<DispatchCorrelation>()
 
     override suspend fun snapshot(): RecordingPlayerSnapshot? = withContext(dispatcher) {
-        val item = player.currentMediaItem ?: return@withContext null
-        item.snapshot(player.currentMediaItemIndex, player.currentPosition, player)
+        snapshotNow()
+    }
+
+    fun snapshotNow(): RecordingPlayerSnapshot? {
+        val item = player.currentMediaItem ?: return null
+        return item.snapshot(player.currentMediaItemIndex, player.currentPosition, player)
     }
 
     fun snapshot(position: Player.PositionInfo): RecordingPlayerSnapshot? {
@@ -748,6 +764,10 @@ private class Media3RecordingPlayerDispatch(
     }
 
     override suspend fun stopAndClear() = withContext(dispatcher) {
+        stopAndClearNow()
+    }
+
+    fun stopAndClearNow() {
         player.stop()
         player.clearMediaItems()
     }
