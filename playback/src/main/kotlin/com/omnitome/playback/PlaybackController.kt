@@ -21,13 +21,26 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** A completed navigation snapshot consumed by the player feedback surface. */
+data class PlaybackNavigationEvent(
+    val bookId: String,
+    val cause: String,
+    val wholeBookPositionMs: Long,
+    val partIndex: Int,
+    val partPositionMs: Long,
+    val eventId: String,
+)
 
 /** UI client for the service-owned player and recording command boundary. */
 @UnstableApi
@@ -45,6 +58,10 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
 
     private val _state = MutableStateFlow(PlaybackState.Idle)
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    /** Completed, user-attributable navigation for transient player feedback. */
+    private val _navigationEvents = MutableSharedFlow<PlaybackNavigationEvent>(extraBufferCapacity = 16)
+    val navigationEvents: SharedFlow<PlaybackNavigationEvent> = _navigationEvents.asSharedFlow()
 
     suspend fun connect() = connectionMutex.withLock {
         if (controller != null) return@withLock
@@ -89,6 +106,7 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
         resumePartIndex: Int? = null,
         resumePartPositionMs: Long? = null,
         speed: Float = 1f,
+        navigationCause: String? = null,
     ): Result<Unit> {
         val c = controller ?: return Result.failure(IllegalStateException("Playback is not connected"))
         if (book.parts.isEmpty()) return Result.failure(IllegalArgumentException("Book has no playable parts"))
@@ -107,9 +125,10 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
                 speed = speed,
                 startPlaying = startPlaying,
             ),
-        ).map {
+        ).map { response ->
             _currentBook.value = book
             updateState()
+            navigationCause?.let { cause -> emitNavigationIfEligible(cause, response) }
         }
     }
 
@@ -212,7 +231,11 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
             RecordingCommands.RESTORE,
             RecordingCommands.restore(UUID.randomUUID().toString(), position),
         ).fold(
-            onSuccess = { Result.success(Unit) },
+            onSuccess = { response ->
+                updateState()
+                emitNavigationIfEligible("bookmark", response)
+                Result.success(Unit)
+            },
             onFailure = { Result.failure(it) },
         )
     }
@@ -256,18 +279,43 @@ class PlaybackController(context: Context, private val scope: CoroutineScope) {
     private fun enqueueSeek(partIndex: Int, partOffsetMs: Long, cause: String) {
         val c = controller ?: return
         scope.launch {
+            val operationId = UUID.randomUUID().toString()
             send(
                 c,
                 RecordingCommands.SEEK,
                 RecordingCommands.seek(
-                    operationId = UUID.randomUUID().toString(),
+                    operationId = operationId,
                     partIndex = partIndex,
                     partOffsetMs = partOffsetMs,
                     cause = cause,
                 ),
-            )
-            updateState()
+            ).onSuccess { response ->
+                updateState()
+                emitNavigationIfEligible(cause, response, operationId)
+            }
         }
+    }
+
+    private fun emitNavigationIfEligible(
+        cause: String,
+        response: SessionResult,
+        fallbackEventId: String = UUID.randomUUID().toString(),
+    ) {
+        if (!isEligibleNavigationCause(cause)) return
+        val snapshot = _state.value
+        if (!snapshot.isActive) return
+        val eventId = runCatching { RecordingCommands.operationId(response.extras) }
+            .getOrDefault(fallbackEventId)
+        _navigationEvents.tryEmit(
+            PlaybackNavigationEvent(
+                bookId = _currentBook.value?.id ?: return,
+                cause = cause,
+                wholeBookPositionMs = snapshot.wholeBookPositionMs,
+                partIndex = snapshot.currentPartIndex,
+                partPositionMs = snapshot.currentPartPositionMs,
+                eventId = eventId,
+            ),
+        )
     }
 
     private suspend fun send(
@@ -370,3 +418,7 @@ internal fun playbackCommandFailure(action: String, resultCode: Int): Throwable 
     } else {
         IOException("Playback command failed ($resultCode)")
     }
+
+private fun isEligibleNavigationCause(cause: String): Boolean =
+    cause == "scrub" || cause == "skip" || cause == "chapter" || cause == "part" ||
+        cause == "bookmark" || cause.startsWith("external_")

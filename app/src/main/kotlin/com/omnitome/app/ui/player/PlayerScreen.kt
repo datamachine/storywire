@@ -3,11 +3,14 @@ package com.omnitome.app.ui.player
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +68,9 @@ import com.omnitome.app.ui.records.bookmarkActionEnabled
 import com.omnitome.app.ui.records.bookmarkFeedbackSlotHeightDp
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
+import com.omnitome.playback.UndoUnavailableException
+import android.os.SystemClock
+import androidx.compose.ui.platform.LocalContext
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -88,6 +95,39 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
         .collectAsStateWithLifecycle()
     val bookmarkScope = rememberCoroutineScope()
     var editingBookmark by remember { mutableStateOf<com.omnitome.model.records.Bookmark?>(null) }
+    var playerFeedback by remember { mutableStateOf(PlayerFeedbackState()) }
+    val context = LocalContext.current
+    val feedbackTimeoutMs = remember(context) {
+        playerFeedbackTimeoutMs(recommendedTimeoutMs = recommendedPlayerFeedbackTimeoutMs(context))
+    }
+
+    LaunchedEffect(container.playbackController) {
+        container.playbackController.navigationEvents.collect { event ->
+            val destination = if (event.wholeBookPositionMs >= 0L) {
+                "Moved to ${formatTime(event.wholeBookPositionMs)}"
+            } else {
+                "Navigation completed"
+            }
+            playerFeedback = reducePlayerFeedback(
+                current = playerFeedback,
+                feedback = PlayerNavigationFeedback(
+                    bookId = event.bookId,
+                    cause = event.cause,
+                    destinationMessage = destination,
+                    eventId = event.eventId,
+                ),
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                timeoutMs = feedbackTimeoutMs,
+            )
+        }
+    }
+    LaunchedEffect(playerFeedback.target?.eventId, playerFeedback.expiresAtElapsedMs, playerFeedback.phase) {
+        if (playerFeedback.phase == PlayerFeedbackPhase.Undoing) return@LaunchedEffect
+        val expiresAt = playerFeedback.expiresAtElapsedMs ?: return@LaunchedEffect
+        val remaining = expiresAt - SystemClock.elapsedRealtime()
+        if (remaining > 0L) kotlinx.coroutines.delay(remaining)
+        playerFeedback = expirePlayerFeedback(playerFeedback, SystemClock.elapsedRealtime())
+    }
 
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -123,6 +163,32 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
                 onShowChapters = { showChapters = true },
                 onShowSpeed = { showSpeed = true },
                 onShowTimer = { showTimer = true },
+                playerFeedbackState = playerFeedback,
+                onUndoNavigation = {
+                    val pending = beginPlayerFeedbackUndo(playerFeedback)
+                    if (pending != playerFeedback) {
+                        playerFeedback = pending
+                        bookmarkScope.launch {
+                            val result = container.playbackController.undo()
+                            val outcome = result.fold(
+                                onSuccess = { PlayerFeedbackUndoOutcome.Success },
+                                onFailure = { error ->
+                                    if (error is UndoUnavailableException) {
+                                        PlayerFeedbackUndoOutcome.Unavailable
+                                    } else {
+                                        PlayerFeedbackUndoOutcome.Error("Could not undo navigation")
+                                    }
+                                },
+                            )
+                            playerFeedback = finishPlayerFeedbackUndo(playerFeedback, outcome).let { finished ->
+                                if (finished.phase == PlayerFeedbackPhase.Hidden) finished
+                                else finished.copy(
+                                    expiresAtElapsedMs = SystemClock.elapsedRealtime() + feedbackTimeoutMs,
+                                )
+                            }
+                        }
+                    }
+                },
                 bookmarkState = bookmarkUiState,
                 onBookmark = {
                     currentBookmarkViewModel?.let { vm ->
@@ -135,7 +201,10 @@ fun PlayerScreen(container: AppContainer, onBack: () -> Unit) {
                     }
                 },
                 onEditBookmark = { editingBookmark = it },
-                modifier = Modifier.padding(padding),
+                // Consume Scaffold's already-applied insets before adding the remaining bottom/IME
+                // insets inside the scroll container; this keeps Android navigation buttons from
+                // overlapping controls without double-padding nested Scaffolds.
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             )
         }
     }
@@ -191,6 +260,8 @@ private fun PlayerContent(
     onShowChapters: () -> Unit,
     onShowSpeed: () -> Unit,
     onShowTimer: () -> Unit,
+    playerFeedbackState: PlayerFeedbackState = PlayerFeedbackState(),
+    onUndoNavigation: () -> Unit = {},
     bookmarkState: BookmarksUiState = BookmarksUiState(),
     onBookmark: () -> Unit = {},
     onRetryBookmark: () -> Unit = {},
@@ -214,7 +285,12 @@ private fun PlayerContent(
     BoxWithConstraints(modifier.fillMaxSize()) {
     val artworkSize = minOf(maxWidth - 48.dp, maxHeight * 0.36f, 320.dp).coerceAtLeast(96.dp)
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CoverImage(
@@ -260,6 +336,8 @@ private fun PlayerContent(
             Text(state.errorMessage ?: "Playback could not continue.", color = MaterialTheme.colorScheme.error)
             TextButton(onClick = onRetry) { Text("Retry playback") }
         }
+
+        PlayerFeedbackSlot(state = playerFeedbackState, onUndo = onUndoNavigation)
 
         BookmarkFeedbackSlot(state = bookmarkState, onEdit = onEditBookmark, onRetry = onRetryBookmark)
 

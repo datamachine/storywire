@@ -105,7 +105,9 @@ class AppContainer(context: Context) {
         playbackController.play(current, if (restartCompleted) 0L else positionMs ?: current.progress?.positionMs ?: 0L,
             resumePartIndex = partIndex ?: current.progress?.partIndex.takeIf { positionMs == null && !restartCompleted },
             resumePartPositionMs = if (partIndex != null) 0L else current.progress?.partPositionMs.takeIf { positionMs == null && !restartCompleted },
-            speed = preferencesStore.defaultSpeed.first()).getOrThrow()
+            speed = preferencesStore.defaultSpeed.first(),
+            navigationCause = navigationCause,
+        ).getOrThrow()
         restored = true
     }
 
