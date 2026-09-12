@@ -437,34 +437,139 @@ git commit -m "feat: reset sleep timer on movement"
 ## Task 4: Wire the setting into the app and Settings UI
 
 **Files:**
+- Create: `app/src/main/kotlin/com/omnitome/app/di/SleepTimerStartCoordinator.kt`
+- Test: `app/src/test/kotlin/com/omnitome/app/di/SleepTimerStartCoordinatorTest.kt`
 - Modify: `app/src/main/kotlin/com/omnitome/app/di/AppContainer.kt`
 - Modify: `app/src/main/kotlin/com/omnitome/app/ui/settings/SettingsScreen.kt`
+- Modify: `app/src/main/kotlin/com/omnitome/app/ui/player/PlayerScreen.kt`
 
 **Interfaces:**
+- `SleepTimerStartCoordinator.start(durationMs: Long)` owns the asynchronous preference read and invokes its injected start callback only if the request remains current.
+- `SleepTimerStartCoordinator.cancel()` cancels/invalidate any pending preference read.
 - `AppContainer` constructs `SleepTimer(applicationScope, AccelerometerMotionResetMonitor(appContext))`.
 - `AppContainer.startSleepTimer(durationMs)` passes the current persisted preference value to `SleepTimer.start`.
+- `AppContainer.cancelSleepTimer()` cancels pending timer activation and the active `SleepTimer`.
 - Settings UI reads `SettingsViewModel.resetSleepTimerOnMovement` and calls `setResetSleepTimerOnMovement(Boolean)`.
 
-- [ ] **Step 1: Add the production monitor to `AppContainer`**
+- [ ] **Step 1: Write the failing pending-start cancellation test**
 
-Import `AccelerometerMotionResetMonitor`, construct it with `appContext`, and pass it to the `SleepTimer` constructor. Keep all existing stop callbacks and cleanup calls unchanged; they should now also stop the sensor through `SleepTimer.cancel()`.
-
-- [ ] **Step 2: Pass the current preference when starting a timer**
-
-Read the DataStore flow inside the application scope before starting the timer. Do not use a `StateFlow`'s initial fallback for this boundary, because the persisted DataStore value may not have emitted yet. Update `startSleepTimer`:
+Create an app JVM test with a deferred preference read. The real coordinator must not invoke the start callback after cancellation, even if the preference becomes available later:
 
 ```kotlin
-fun startSleepTimer(durationMs: Long) {
-    applicationScope.launch {
-        val resetOnMovement = preferencesStore.resetSleepTimerOnMovement.first()
-        sleepTimer.start(durationMs, resetOnMovement = resetOnMovement) { playbackController.pause() }
+@OptIn(ExperimentalCoroutinesApi::class)
+class SleepTimerStartCoordinatorTest {
+    @Test
+    fun cancelBeforePreferenceReadCompletesPreventsTimerStart() = runTest {
+        val preference = CompletableDeferred<Boolean>()
+        var starts = 0
+        val coordinator = SleepTimerStartCoordinator(
+            scope = backgroundScope,
+            readResetOnMovement = { preference.await() },
+            startTimer = { _, _ -> starts += 1 },
+        )
+
+        coordinator.start(60_000L)
+        runCurrent()
+        coordinator.cancel()
+        preference.complete(true)
+        advanceUntilIdle()
+
+        assertEquals(0, starts)
     }
 }
 ```
 
-Import `kotlinx.coroutines.launch`. Do not read the setting from the Activity or Player screen. The timer begins only after the persisted preference read completes.
+- [ ] **Step 2: Run the new test and confirm it fails for the missing coordinator**
 
-- [ ] **Step 3: Add the switch row to Settings Playback**
+Run:
+
+```bash
+./gradlew :app:testDebugUnitTest --tests com.omnitome.app.di.SleepTimerStartCoordinatorTest
+```
+
+Expected: compilation fails because `SleepTimerStartCoordinator` does not exist yet.
+
+- [ ] **Step 3: Implement `SleepTimerStartCoordinator`**
+
+Create the small app-layer boundary:
+
+```kotlin
+internal class SleepTimerStartCoordinator(
+    private val scope: CoroutineScope,
+    private val readResetOnMovement: suspend () -> Boolean,
+    private val startTimer: (durationMs: Long, resetOnMovement: Boolean) -> Unit,
+) {
+    private var pendingStart: Job? = null
+    private var generation = 0L
+
+    fun start(durationMs: Long) {
+        val requestGeneration = ++generation
+        pendingStart?.cancel()
+        pendingStart = scope.launch {
+            val resetOnMovement = readResetOnMovement()
+            if (generation != requestGeneration) return@launch
+            startTimer(durationMs, resetOnMovement)
+        }
+    }
+
+    fun cancel() {
+        generation += 1L
+        pendingStart?.cancel()
+        pendingStart = null
+    }
+}
+```
+
+Cancel any prior pending request before starting a replacement. A canceled preference read must not reach `startTimer`.
+
+- [ ] **Step 4: Run the coordinator test and verify it passes**
+
+Run:
+
+```bash
+./gradlew :app:testDebugUnitTest --tests com.omnitome.app.di.SleepTimerStartCoordinatorTest
+```
+
+Expected: the cancellation regression test passes with zero failures.
+
+- [ ] **Step 5: Add the production monitor to `AppContainer`**
+
+Import `AccelerometerMotionResetMonitor`, construct it with `appContext`, and pass it to the `SleepTimer` constructor. The cancellation routing in the next step must continue to call `SleepTimer.cancel()` after invalidating any pending start, so the sensor is also stopped.
+
+- [ ] **Step 6: Own pending starts and route cancellation through `AppContainer`**
+
+Construct `SleepTimerStartCoordinator` after `sleepTimer`:
+
+```kotlin
+private val sleepTimerStarts = SleepTimerStartCoordinator(
+    scope = applicationScope,
+    readResetOnMovement = { preferencesStore.resetSleepTimerOnMovement.first() },
+    startTimer = { durationMs, resetOnMovement ->
+        sleepTimer.start(durationMs, resetOnMovement = resetOnMovement) { playbackController.pause() }
+    },
+)
+```
+
+Delegate `startSleepTimer` and add an app-owned cancellation method:
+
+```kotlin
+fun startSleepTimer(durationMs: Long) {
+    sleepTimerStarts.start(durationMs)
+}
+
+fun cancelSleepTimer() {
+    sleepTimerStarts.cancel()
+    sleepTimer.cancel()
+}
+```
+
+Replace the existing AppContainer cleanup calls and the remote coordinator's `onPlaybackStopped` callback with `cancelSleepTimer`, so playback stop, remote teardown, book deletion, and library clearing also invalidate a pending start. Do not read the setting from the Activity or Player screen. The timer begins only after the persisted preference read completes.
+
+- [ ] **Step 7: Route the Player cancel action through `AppContainer`**
+
+In `PlayerScreen.kt`, change the TimerDialog callback from `container.sleepTimer::cancel` to `container::cancelSleepTimer`. Keep the existing direct timer state flow for displaying the remaining time.
+
+- [ ] **Step 8: Add the switch row to Settings Playback**
 
 Collect the new ViewModel state beside speed, skip interval, and theme:
 
@@ -496,7 +601,7 @@ Row(
 
 Import `Switch` and `Column` if they are not already imported. Keep the row inside the existing scrollable Playback section and preserve the current section divider placement.
 
-- [ ] **Step 4: Build the app and run app JVM tests**
+- [ ] **Step 9: Build the app and run app JVM tests**
 
 Run:
 
@@ -506,10 +611,10 @@ Run:
 
 Expected: app tests pass and the debug APK assembles successfully.
 
-- [ ] **Step 5: Commit the app wiring and UI**
+- [ ] **Step 10: Commit the app wiring, cancellation boundary, and UI**
 
 ```bash
-git add app/src/main/kotlin/com/omnitome/app/di/AppContainer.kt app/src/main/kotlin/com/omnitome/app/ui/settings/SettingsScreen.kt
+git add app/src/main/kotlin/com/omnitome/app/di/SleepTimerStartCoordinator.kt app/src/test/kotlin/com/omnitome/app/di/SleepTimerStartCoordinatorTest.kt app/src/main/kotlin/com/omnitome/app/di/AppContainer.kt app/src/main/kotlin/com/omnitome/app/ui/settings/SettingsScreen.kt app/src/main/kotlin/com/omnitome/app/ui/player/PlayerScreen.kt
 git commit -m "feat: add sleep timer movement setting"
 ```
 
