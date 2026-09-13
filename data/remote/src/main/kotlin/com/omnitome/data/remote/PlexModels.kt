@@ -1,7 +1,23 @@
 package com.omnitome.data.remote
 
-import kotlinx.serialization.SerialName
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
+
+internal object PlexStringSerializer : KSerializer<String> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("PlexString", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
+    override fun deserialize(decoder: Decoder): String {
+        val element = (decoder as? JsonDecoder)?.decodeJsonElement()
+        return (element as? JsonPrimitive)?.content ?: decoder.decodeString()
+    }
+}
 
 data class PlexAlbumSummary(
     val ratingKey: String,
@@ -34,11 +50,11 @@ data class PlexTrack(
     val Metadata: List<PlexMetadata> = emptyList(),
 )
 @Serializable internal data class PlexDirectory(
-    val key: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val key: String? = null,
     val title: String? = null,
     val type: String? = null,
-    val ratingKey: String? = null,
-    val parentKey: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val ratingKey: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val parentKey: String? = null,
     val parentTitle: String? = null,
     val summary: String? = null,
     val thumb: String? = null,
@@ -46,9 +62,9 @@ data class PlexTrack(
     val Collection: List<PlexTag> = emptyList(),
 )
 @Serializable internal data class PlexMetadata(
-    val ratingKey: String? = null,
-    val parentRatingKey: String? = null,
-    val parentKey: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val ratingKey: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val parentRatingKey: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val parentKey: String? = null,
     val title: String? = null,
     val parentTitle: String? = null,
     val summary: String? = null,
@@ -61,9 +77,9 @@ data class PlexTrack(
     val Media: List<PlexMedia> = emptyList(),
 )
 @Serializable internal data class PlexTag(val tag: String? = null)
-@Serializable internal data class PlexMedia(val id: String? = null, val Part: List<PlexPart> = emptyList())
+@Serializable internal data class PlexMedia(@Serializable(with = PlexStringSerializer::class) val id: String? = null, val Part: List<PlexPart> = emptyList())
 @Serializable internal data class PlexPart(
-    val id: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val id: String? = null,
     val key: String? = null,
     val file: String? = null,
     val duration: Long? = null,

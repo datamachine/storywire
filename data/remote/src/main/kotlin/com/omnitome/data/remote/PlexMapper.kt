@@ -31,6 +31,7 @@ class PlexMapper(private val json: Json = Json { ignoreUnknownKeys = true }) {
     }
 
     fun mapAlbumPage(body: String, account: SourceAccount, sectionKey: String, requestedPage: Int): SourcePage {
+        require(requestedPage >= 0) { "Page must not be negative" }
         val c = decode(body).MediaContainer
         val items = (c.Directory.mapNotNull { summary(it, account, sectionKey) } + c.Metadata.mapNotNull { summary(it, account, sectionKey) }).map { it.second }
         val offset = c.offset ?: requestedPage * (c.size ?: items.size)
@@ -65,8 +66,9 @@ class PlexMapper(private val json: Json = Json { ignoreUnknownKeys = true }) {
     private fun tags(values: List<PlexTag>) = values.mapNotNull { it.tag?.trim()?.takeIf(String::isNotBlank) }.distinct()
     private fun track(m: PlexMetadata, album: String): PlexTrack {
         if (m.Media.any { it.Part.size > 1 }) throw RemoteProtocolException("Plex track ${m.ratingKey ?: "<unknown>"} has unsupported multiple media parts")
-        val p = m.Media.mapNotNull { it.Part.singleOrNull() }
-            .sortedWith(compareByDescending<PlexPart> { supported(it) }.thenBy { it.id ?: it.key ?: "" })
+        val candidates = m.Media.mapNotNull { it.Part.singleOrNull() }
+        val p = candidates.filter(::supported)
+            .sortedBy { it.id ?: it.key ?: "" }
             .firstOrNull() ?: throw RemoteProtocolException("Plex track ${m.ratingKey ?: "<unknown>"} has no media part")
         val id = p.id?.takeIf { it.isNotBlank() } ?: p.key?.takeIf { it.isNotBlank() } ?: throw RemoteProtocolException("Plex track has media part without identity")
         return PlexTrack(m.ratingKey?.takeIf { it.isNotBlank() } ?: id, album, m.parentIndex, m.index, m.title?.trim().orEmpty().ifBlank { id }, (p.duration ?: m.duration)?.takeIf { it >= 0 } ?: BookMath.UNKNOWN_DURATION_MS, id)

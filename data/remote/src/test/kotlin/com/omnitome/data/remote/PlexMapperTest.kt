@@ -44,5 +44,13 @@ class PlexMapperTest {
         mapper.mapBook(resource("invalid-media.json"), account)
     }
 
+    @Test(expected = RemoteProtocolException::class)
+    fun `rejects track when no media part has a supported audio format`() {
+        mapper.mapBook(
+            """{"MediaContainer":{"Metadata":[{"ratingKey":"album","parentKey":"/library/sections/music","title":"Album"},{"ratingKey":"track","parentRatingKey":"album","title":"Track","Media":[{"id":1,"Part":[{"id":2,"file":"/track.mkv"}]}]}]}}""",
+            account,
+        )
+    }
+
     private fun resource(name: String): String = checkNotNull(javaClass.classLoader?.getResource("plex/$name")).readText()
 }
