@@ -297,12 +297,17 @@ private fun BookDetailsContent(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onBookmarks, modifier = Modifier.fillMaxWidth()) {
-                Text("Bookmarks")
-            }
-            OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
-                Text("Listening history")
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(onClick = onBookmarks, modifier = Modifier.weight(1f)) {
+                    Text("Bookmarks", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(onClick = onHistory, modifier = Modifier.weight(1f)) {
+                    Text("History", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
 
@@ -345,7 +350,12 @@ private fun BookDetailsContent(
                         modifier = Modifier.width(32.dp),
                     )
                     Column(Modifier.weight(1f)) {
-                        Text(entry.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            entry.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         val duration = if (partDurationKnown(book, index, useParts)) {
                             (entry.endMs - entry.startMs).coerceAtLeast(0L)
                         } else 0L
