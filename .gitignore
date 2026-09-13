@@ -16,3 +16,4 @@ output-metadata.json
 __pycache__/
 *.py[cod]
 tools/e2e/screenshots/
+.worktrees/
