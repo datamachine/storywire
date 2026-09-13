@@ -30,15 +30,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -477,6 +481,7 @@ private fun RoundControl(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun ChaptersDialog(
     book: Book,
     currentIndex: Int?,
@@ -495,53 +500,86 @@ private fun ChaptersDialog(
             endMs = book.wholeBookPosition(i, part.durationMs.coerceAtLeast(0L)),
         )
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (!useParts) "Chapters" else "Parts") },
-        text = {
-            LazyColumn(Modifier.height(360.dp)) {
-                itemsIndexed(entries, key = { _, e -> e.id }) { index, entry ->
-                    val selected = index == if (useParts) currentPartIndex else currentIndex
-                    TextButton(
-                        onClick = { if (useParts) onPart(index) else onSeek(entry.startMs) },
-                        modifier = Modifier.fillMaxWidth(),
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = if (!useParts) "Chapters" else "Parts", onDismiss = onDismiss)
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().height(420.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+        ) {
+            itemsIndexed(entries, key = { _, e -> e.id }) { index, entry ->
+                val selected = index == if (useParts) currentPartIndex else currentIndex
+                Surface(
+                    onClick = { if (useParts) onPart(index) else onSeek(entry.startMs) },
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            entry.title,
-                            style = if (selected) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Text("${index + 1}", modifier = Modifier.width(32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                entry.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val duration = (entry.endMs - entry.startMs).coerceAtLeast(0L)
+                            if (duration > 0L) {
+                                Text(
+                                    formatTime(duration),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (selected) Icon(Icons.Filled.Check, contentDescription = "Current chapter", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        }
+    }
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun SpeedDialog(current: Float, onSelect: (Float) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Playback speed") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                SPEED_OPTIONS.forEach { speed ->
-                    val selected = kotlin.math.abs(speed - current) < 0.001f
-                    TextButton(onClick = { onSelect(speed) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            formatSpeed(speed),
-                            style = if (selected) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = "Playback speed", onDismiss = onDismiss)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SPEED_OPTIONS.forEach { speed ->
+                val selected = kotlin.math.abs(speed - current) < 0.001f
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelect(speed) },
+                    label = { Text(formatSpeed(speed)) },
+                    leadingIcon = if (selected) {
+                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                    } else null,
+                )
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun SheetHeader(title: String, onDismiss: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        IconButton(onClick = onDismiss) {
+            Icon(Icons.Filled.Close, contentDescription = "Close")
+        }
+    }
 }
 
 @Composable
