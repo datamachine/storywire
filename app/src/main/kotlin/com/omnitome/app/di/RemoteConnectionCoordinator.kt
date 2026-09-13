@@ -52,13 +52,15 @@ class RemoteConnectionCoordinator(
     private val onDownloadBackendChanged: (AudiobookshelfDownloadBackend?) -> Unit = {},
     private val preserveOfflineBooksForAccount: suspend (String) -> Set<String> = { emptySet() },
     private val onPlaybackStopped: () -> Unit = {},
-) {
+    private val deleteIndexForAccount: suspend (String) -> Unit = {},
+) : com.omnitome.app.ui.remote.RemoteCatalogGateway {
     private val appContext = context.applicationContext
     private val connectionStore = ConnectionStore(appContext)
     private val tokenStore = KeystoreTokenStore(appContext)
     private val operations = Mutex()
     private val _state = MutableStateFlow(RemoteConnectionState())
     val state: StateFlow<RemoteConnectionState> = _state.asStateFlow()
+    override val connection: StateFlow<RemoteConnectionState> get() = state
     private val restoreComplete = CompletableDeferred<Unit>()
 
     private var active: ActiveConnection? = null
@@ -89,17 +91,17 @@ class RemoteConnectionCoordinator(
     /** Completes after persisted connection state has been restored or rejected. */
     suspend fun awaitRestored() = restoreComplete.await()
 
-    suspend fun libraries(): Result<List<SourceLibrary>> = operations.withLock {
+    override suspend fun libraries(): Result<List<SourceLibrary>> = operations.withLock {
         remoteResult { it.source.libraries() }
     }
 
-    suspend fun books(libraryId: String, page: Int): Result<com.omnitome.model.source.SourcePage> =
+    override suspend fun books(libraryId: String, page: Int): Result<com.omnitome.model.source.SourcePage> =
         operations.withLock {
             remoteResult { it.source.books(libraryId, page) }
         }
 
     /** Fetches complete metadata and persists it without exposing remote credentials to the catalog. */
-    suspend fun importBook(ref: SourceBookRef): Result<Book> = operations.withLock {
+    override suspend fun importBook(ref: SourceBookRef): Result<Book> = operations.withLock {
         remoteResult { connection ->
             require(ref.account == SourceAccount(connection.config.connectionId, connection.config.userId)) {
                 "Source account does not match the active connection"
@@ -116,7 +118,7 @@ class RemoteConnectionCoordinator(
         }
     }
 
-    suspend fun selectLibrary(libraryId: String?): Result<Unit> = operations.withLock {
+    override suspend fun selectLibrary(libraryId: String?): Result<Unit> = operations.withLock {
         val current = active ?: return@withLock Result.failure(IllegalStateException("Remote connection is not active"))
         try {
             connectionStore.setLibraryId(libraryId)
@@ -255,6 +257,7 @@ class RemoteConnectionCoordinator(
             return
         }
         try { localLibrary.deleteBooksForSource(connectionId, preserved) } catch (_: Exception) { }
+        try { deleteIndexForAccount(connectionId) } catch (_: Exception) { }
     }
 
     private suspend fun retirePlaybackAndDetach(connectionId: String) {

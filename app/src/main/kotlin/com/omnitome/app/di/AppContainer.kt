@@ -110,6 +110,7 @@ class AppContainer(context: Context) {
         },
         preserveOfflineBooksForAccount = { connectionId -> downloadCoordinator.preserveCompletedForAccount(connectionId) },
         onPlaybackStopped = ::cancelSleepTimer,
+        deleteIndexForAccount = { connectionId -> localData.remoteIndex.deleteForAccount(connectionId) },
     )
 
     val skipIntervalMs = preferencesStore.skipIntervalMs.stateIn(applicationScope, SharingStarted.Eagerly, 30_000L)
