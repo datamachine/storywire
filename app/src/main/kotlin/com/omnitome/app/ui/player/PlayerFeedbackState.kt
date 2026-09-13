@@ -73,6 +73,10 @@ const val PLAYER_FEEDBACK_SLOT_HEIGHT_DP: Int = 64
 fun playerFeedbackSlotHeightDp(hasMessage: Boolean): Int =
     if (hasMessage) PLAYER_FEEDBACK_SLOT_HEIGHT_DP else 0
 
+/** One shared slot is used for player navigation and bookmark feedback. */
+fun playerFeedbackHostSlotHeightDp(hasPlayerMessage: Boolean, hasBookmarkMessage: Boolean): Int =
+    if (hasPlayerMessage || hasBookmarkMessage) PLAYER_FEEDBACK_SLOT_HEIGHT_DP else 0
+
 fun playerFeedbackTimeoutMs(
     baseTimeoutMs: Long = PLAYER_FEEDBACK_TIMEOUT_MS,
     recommendedTimeoutMs: Long? = null,

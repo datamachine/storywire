@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -65,6 +66,11 @@ internal fun remoteLibraryStatusMessage(state: RemoteLibraryUiState): String? = 
 internal fun remoteLibraryImportActionLabel(isImporting: Boolean): String =
     if (isImporting) "Adding…" else "Add to library"
 
+internal fun remoteLibraryGridColumnCount(widthDp: Float): Int = when {
+    widthDp < 600f -> 2
+    else -> ((widthDp - 32f + 12f) / (180f + 12f)).toInt().coerceAtLeast(2)
+}
+
 internal fun remoteLibraryEmptyMessage(state: RemoteLibraryUiState, hasQuery: Boolean, query: String = ""): String? = when {
     state.isLoading -> null
     hasQuery -> if (query.isBlank()) "No books match your search." else "No books match “$query”. Clear search to see all books."
@@ -120,9 +126,12 @@ fun RemoteLibraryScreen(
             return@Scaffold
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 180.dp),
+        BoxWithConstraints(
             modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(remoteLibraryGridColumnCount(maxWidth.value)),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -206,6 +215,7 @@ fun RemoteLibraryScreen(
                     },
                 )
             }
+        }
         }
     }
 }

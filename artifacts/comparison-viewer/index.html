@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Omnitome · Before / After</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f5f0;
+      --surface: #fffdf8;
+      --ink: #1c211d;
+      --muted: #66716a;
+      --line: #d9ddd5;
+      --forest: #2e5a43;
+      --shadow: 0 18px 55px rgba(37, 54, 44, .12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top right, #e4eadf 0, var(--paper) 38rem), var(--paper);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    header {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 34px 24px 20px;
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    h1 { margin: 0; font-family: Georgia, serif; font-size: clamp(2rem, 4vw, 3.4rem); font-weight: 500; letter-spacing: -.04em; }
+    .eyebrow { margin: 0 0 8px; color: var(--forest); font-weight: 750; letter-spacing: .12em; text-transform: uppercase; font-size: .72rem; }
+    .intro { max-width: 620px; margin: 12px 0 0; color: var(--muted); line-height: 1.55; }
+    .status { color: var(--muted); font-size: .85rem; text-align: right; white-space: nowrap; }
+    main { max-width: 1180px; margin: 0 auto; padding: 0 24px 42px; }
+    .viewer { background: var(--surface); border: 1px solid rgba(46,90,67,.12); border-radius: 24px; box-shadow: var(--shadow); overflow: hidden; }
+    .viewer-head { padding: 20px 22px 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); }
+    .viewer-title { margin: 0; font-size: 1.1rem; }
+    .viewer-caption { margin: 4px 0 0; color: var(--muted); font-size: .88rem; }
+    .counter { color: var(--forest); font-weight: 750; font-variant-numeric: tabular-nums; }
+    .stage-wrap { padding: 22px; background: #edf0eb; }
+    .stage { position: relative; margin: 0 auto; max-height: min(76vh, 850px); width: min(100%, 420px); aspect-ratio: 1080 / 2400; overflow: hidden; border-radius: 16px; background: #dce3dc; box-shadow: 0 12px 32px rgba(20, 35, 26, .18); user-select: none; }
+    .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .after { clip-path: inset(0 50% 0 0); }
+    .tag { position: absolute; top: 14px; z-index: 3; padding: 7px 10px; border-radius: 999px; color: white; background: rgba(22, 34, 27, .72); backdrop-filter: blur(8px); font-size: .72rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .tag.before { left: 14px; }
+    .tag.after { right: 14px; }
+    .divider { position: absolute; z-index: 4; inset: 0 auto 0 50%; width: 2px; background: white; box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 0 18px rgba(0,0,0,.28); pointer-events: none; }
+    .handle { position: absolute; z-index: 5; left: 50%; top: 50%; translate: -50% -50%; width: 48px; height: 48px; border: 0; border-radius: 50%; background: white; color: var(--forest); box-shadow: 0 5px 20px rgba(0,0,0,.25); font-size: 1.25rem; cursor: ew-resize; }
+    .handle:focus-visible { outline: 3px solid #e4c78f; outline-offset: 3px; }
+    .range { position: absolute; z-index: 6; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; }
+    .controls { padding: 18px 22px 22px; display: grid; gap: 16px; }
+    input[type=range] { width: 100%; accent-color: var(--forest); }
+    .legend { display: flex; justify-content: space-between; color: var(--muted); font-size: .78rem; }
+    .thumbs { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+    .thumb { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 0; overflow: hidden; cursor: pointer; aspect-ratio: 1 / 1.4; }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .62; transition: opacity .2s, transform .2s; }
+    .thumb:hover img, .thumb.active img { opacity: 1; }
+    .thumb.active { outline: 3px solid var(--forest); outline-offset: 2px; }
+    .nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    button.nav-btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 10px 15px; font: inherit; cursor: pointer; }
+    button.nav-btn:hover { border-color: var(--forest); color: var(--forest); }
+    .hint { color: var(--muted); font-size: .78rem; text-align: center; }
+    @media (max-width: 720px) {
+      header { display: block; padding-top: 26px; }
+      .status { margin-top: 12px; text-align: left; }
+      main { padding-inline: 12px; }
+      .stage-wrap { padding: 12px; }
+      .viewer-head, .controls { padding-inline: 16px; }
+      .thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">Omnitome redesign review</p>
+      <h1>Before / after</h1>
+      <p class="intro">Drag the divider across each matched journey state to compare the archived capture with the redesigned UI.</p>
+    </div>
+    <div class="status">8 matched states · 1080 × 2400<br>Swipe, drag, or use ← →</div>
+  </header>
+  <main>
+    <section class="viewer" aria-label="Before and after screenshot comparison">
+      <div class="viewer-head">
+        <div>
+          <h2 class="viewer-title" id="title"></h2>
+          <p class="viewer-caption" id="caption"></p>
+        </div>
+        <div class="counter" id="counter"></div>
+      </div>
+      <div class="stage-wrap">
+        <div class="stage" id="stage">
+          <img id="before" alt="Archived screenshot">
+          <img id="after" class="after" alt="Redesigned screenshot">
+          <span class="tag before">Archived</span>
+          <span class="tag after">Redesign</span>
+          <div class="divider" id="divider"></div>
+          <button class="handle" id="handle" aria-label="Drag comparison divider" type="button">↔</button>
+          <input class="range" id="range" type="range" min="0" max="100" value="50" aria-label="Before and after position">
+        </div>
+      </div>
+      <div class="controls">
+        <input id="slider" type="range" min="0" max="100" value="50" aria-label="Before and after position">
+        <div class="legend"><span>Before</span><span>After</span></div>
+        <div class="nav">
+          <button class="nav-btn" id="prev" type="button">← Previous</button>
+          <span class="hint">Drag the divider · use arrow keys to switch state</span>
+          <button class="nav-btn" id="next" type="button">Next →</button>
+        </div>
+        <div class="thumbs" id="thumbs"></div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const states = [
+      ["Empty library", "First-use onboarding and local/server entry points", "01_empty_library.png"],
+      ["Imported library", "Search, filters, and the populated library grid", "02_library_imported.png"],
+      ["Book details", "Centered identity, duration, playback, and parts", "03_details.png"],
+      ["Active player", "Playback controls, progress, and speed-aware time left", "04_player.png"],
+      ["Part transition", "Whole-book player after moving between parts", "05_part_transition.png"],
+      ["Playback speed", "Compact bottom sheet with selected semantics", "06_speed.png"],
+      ["Mini-player", "Persistent playback affordance above navigation", "07_miniplayer.png"],
+      ["Resume after restart", "Continue-listening recovery state", "08_resume.png"]
+    ];
+    const beforeRoot = "/tools/e2e/screenshots/";
+    const afterRoot = "/artifacts/screenshots/redesign-2026-09-13/";
+    let index = 0;
+    const before = document.querySelector("#before");
+    const after = document.querySelector("#after");
+    const range = document.querySelector("#range");
+    const slider = document.querySelector("#slider");
+    const divider = document.querySelector("#divider");
+    const handle = document.querySelector("#handle");
+    const thumbs = document.querySelector("#thumbs");
+    function setPosition(value) {
+      const safe = Math.max(0, Math.min(100, Number(value)));
+      range.value = safe;
+      slider.value = safe;
+      after.style.clipPath = `inset(0 ${100 - safe}% 0 0)`;
+      divider.style.left = `${safe}%`;
+      handle.style.left = `${safe}%`;
+    }
+    function showState(next) {
+      index = (next + states.length) % states.length;
+      const [title, caption, file] = states[index];
+      document.querySelector("#title").textContent = title;
+      document.querySelector("#caption").textContent = caption;
+      document.querySelector("#counter").textContent = `${String(index + 1).padStart(2, "0")} / ${states.length}`;
+      before.src = beforeRoot + file;
+      after.src = afterRoot + file;
+      [...thumbs.children].forEach((item, i) => item.classList.toggle("active", i === index));
+      setPosition(50);
+    }
+    states.forEach(([title, , file], i) => {
+      const button = document.createElement("button");
+      button.className = "thumb";
+      button.type = "button";
+      button.title = title;
+      button.setAttribute("aria-label", title);
+      const image = document.createElement("img");
+      image.src = afterRoot + file;
+      image.alt = "";
+      button.append(image);
+      button.addEventListener("click", () => showState(i));
+      thumbs.append(button);
+    });
+    range.addEventListener("input", event => setPosition(event.target.value));
+    slider.addEventListener("input", event => setPosition(event.target.value));
+    document.querySelector("#prev").addEventListener("click", () => showState(index - 1));
+    document.querySelector("#next").addEventListener("click", () => showState(index + 1));
+    document.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft") showState(index - 1);
+      if (event.key === "ArrowRight") showState(index + 1);
+    });
+    handle.addEventListener("click", () => range.focus());
+    showState(0);
+  </script>
+</body>
+</html>

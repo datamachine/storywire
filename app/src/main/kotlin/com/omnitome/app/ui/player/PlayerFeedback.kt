@@ -4,11 +4,11 @@ import android.content.Context
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,47 +43,49 @@ fun PlayerFeedbackSlot(
 ) {
     if (!state.isVisible) return
     Surface(
-        modifier = modifier.fillMaxWidth().height(playerFeedbackSlotHeightDp(true).dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = playerFeedbackSlotHeightDp(true).dp),
         color = when (state.phase) {
             PlayerFeedbackPhase.Unavailable,
             PlayerFeedbackPhase.Retry -> MaterialTheme.colorScheme.errorContainer
             else -> MaterialTheme.colorScheme.surface
         },
     ) {
-        if (!state.isVisible) {
-            Spacer(Modifier.fillMaxSize())
-            return@Surface
-        }
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(min = playerFeedbackSlotHeightDp(true).dp)
                 .padding(horizontal = 12.dp)
                 .semantics {
                     liveRegion = LiveRegionMode.Polite
                     contentDescription = state.message ?: state.target?.destinationMessage.orEmpty()
                 },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Start,
+            contentAlignment = Alignment.Center,
         ) {
-            val text = state.message ?: state.target?.destinationMessage.orEmpty()
-            Text(
-                text = text,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (state.phase == PlayerFeedbackPhase.Unavailable ||
-                    state.phase == PlayerFeedbackPhase.Retry
-                ) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.width(8.dp))
-            if (state.phase == PlayerFeedbackPhase.Undoing) {
-                CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp)
-            } else if (state.canUndo) {
-                TextButton(
-                    onClick = onUndo,
-                    enabled = state.canUndo,
-                    modifier = Modifier.semantics { contentDescription = "Undo navigation" },
-                ) {
-                    Text(state.actionLabel)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start,
+            ) {
+                val text = state.message ?: state.target?.destinationMessage.orEmpty()
+                Text(
+                    text = text,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.phase == PlayerFeedbackPhase.Unavailable ||
+                        state.phase == PlayerFeedbackPhase.Retry
+                    ) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.width(8.dp))
+                if (state.phase == PlayerFeedbackPhase.Undoing) {
+                    CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp)
+                } else if (state.canUndo) {
+                    TextButton(
+                        onClick = onUndo,
+                        enabled = state.canUndo,
+                        modifier = Modifier.semantics { contentDescription = "Undo navigation" },
+                    ) {
+                        Text(state.actionLabel)
+                    }
                 }
             }
         }

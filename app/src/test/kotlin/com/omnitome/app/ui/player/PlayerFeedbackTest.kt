@@ -14,6 +14,14 @@ class PlayerFeedbackTest {
     }
 
     @Test
+    fun feedbackHostUsesOneSlotForEitherMessage() {
+        assertEquals(0, playerFeedbackHostSlotHeightDp(false, false))
+        assertEquals(64, playerFeedbackHostSlotHeightDp(true, false))
+        assertEquals(64, playerFeedbackHostSlotHeightDp(false, true))
+        assertEquals(64, playerFeedbackHostSlotHeightDp(true, true))
+    }
+
+    @Test
     fun messageIsInertAndOnlyUndoIsActionable() {
         val state = PlayerFeedbackState.forNavigation(
             PlayerNavigationFeedback("book", "skip", "Moved to 1:20", "event-1"),

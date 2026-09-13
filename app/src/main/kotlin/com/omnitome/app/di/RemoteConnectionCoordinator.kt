@@ -120,12 +120,29 @@ class RemoteConnectionCoordinator(
             remoteResult { it.source.books(libraryId, page) }
         }
 
-    override suspend fun cover(ref: SourceBookRef): Result<String?> = operations.withLock {
-        remoteResult { connection ->
-            require(ref.account == SourceAccount(connection.config.connectionId, connection.config.userId)) {
-                "Source account does not match the active connection"
+    override suspend fun cover(ref: SourceBookRef): Result<String?> {
+        // Snapshot the active connection under the lifecycle lock, then let the artwork request
+        // run independently. A slow cover must not block connect, import, refresh, or disconnect.
+        val connection = operations.withLock {
+            active?.takeIf {
+                ref.account == SourceAccount(it.config.connectionId, it.config.userId)
             }
-            connection.artwork.cover(ref)?.toString()
+        } ?: return Result.failure(IllegalStateException("Remote connection is not active"))
+        return try {
+            val uri = connection.artwork.cover(ref)?.toString()
+            val stillActive = operations.withLock { active === connection }
+            if (!stillActive) {
+                // Disconnect can clear the cache while this request is in flight. Remove any
+                // response that completed after that cleanup and keep it out of the new account.
+                connection.artwork.clear()
+                Result.failure(IllegalStateException("Remote connection changed while loading cover"))
+            } else {
+                Result.success(uri)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 

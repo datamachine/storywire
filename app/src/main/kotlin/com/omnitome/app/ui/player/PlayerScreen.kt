@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -73,7 +76,6 @@ import com.omnitome.app.ui.records.BookmarkRecordState
 import com.omnitome.app.ui.records.BookmarksUiState
 import com.omnitome.app.ui.records.BookmarksViewModel
 import com.omnitome.app.ui.records.bookmarkActionEnabled
-import com.omnitome.app.ui.records.bookmarkFeedbackSlotHeightDp
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
 import com.omnitome.playback.UndoUnavailableException
@@ -87,6 +89,17 @@ private val TIMER_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 60)
 
 internal fun useCompactHorizontalPlayerLayout(widthDp: Float, heightDp: Float): Boolean =
     widthDp >= 600f && widthDp / heightDp >= 1.45f
+
+internal fun chapterSheetInitialIndex(
+    useParts: Boolean,
+    currentIndex: Int?,
+    currentPartIndex: Int,
+    entryCount: Int,
+): Int {
+    if (entryCount <= 0) return 0
+    val index = if (useParts) currentPartIndex else currentIndex ?: 0
+    return index.coerceIn(0, entryCount - 1)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -358,21 +371,41 @@ private fun PlayerContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (horizontalLayout) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Box(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    CoverImage(
+                        cover = book.cover,
+                        title = book.title,
+                        modifier = Modifier.size(artworkSize),
+                    )
+                    Spacer(Modifier.width(20.dp))
+                    PlayerMetadata(book, locationLabel, Modifier.weight(1f))
+                }
+                PlayerFeedbackHost(
+                    playerState = playerFeedbackState,
+                    bookmarkState = bookmarkState,
+                    onUndo = onUndoNavigation,
+                    onEdit = onEditBookmark,
+                    onRetry = onRetryBookmark,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().height(artworkSize)) {
                 CoverImage(
                     cover = book.cover,
                     title = book.title,
-                    modifier = Modifier.size(artworkSize),
+                    modifier = Modifier.size(artworkSize).align(Alignment.Center),
                 )
-                Spacer(Modifier.width(20.dp))
-                PlayerMetadata(book, locationLabel, Modifier.weight(1f))
+                PlayerFeedbackHost(
+                    playerState = playerFeedbackState,
+                    bookmarkState = bookmarkState,
+                    onUndo = onUndoNavigation,
+                    onEdit = onEditBookmark,
+                    onRetry = onRetryBookmark,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
-        } else {
-            CoverImage(
-                cover = book.cover,
-                title = book.title,
-                modifier = Modifier.size(artworkSize),
-            )
             Spacer(Modifier.height(24.dp))
             PlayerMetadata(book, locationLabel)
         }
@@ -408,21 +441,38 @@ private fun PlayerContent(
             TextButton(onClick = onRetry) { Text("Retry playback") }
         }
 
-        PlayerFeedbackSlot(state = playerFeedbackState, onUndo = onUndoNavigation)
-
-        BookmarkFeedbackSlot(state = bookmarkState, onEdit = onEditBookmark, onRetry = onRetryBookmark)
-
+        val transportAction = playbackAction(
+            isActive = state.isActive,
+            isPlaying = state.isPlaying,
+            isBuffering = state.isBuffering,
+            hasError = state.hasError,
+            hasSavedProgress = book.progress?.let { it.hasStarted && !it.isComplete } == true,
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RoundControl(onClick = { onSkip(-skipIntervalMs) }, size = 64.dp, label = "Skip back ${skipIntervalMs / 1000} seconds") { Text("↶ ${skipIntervalMs / 1000}") }
-            RoundControl(onClick = onPlayPause, size = 84.dp, primary = true) {
-                Icon(
-                    if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (state.isPlaying) "Pause" else "Play",
-                )
+            RoundControl(
+                onClick = when (transportAction) {
+                    PlaybackAction.Retry -> onRetry
+                    PlaybackAction.Loading -> ({})
+                    else -> onPlayPause
+                },
+                size = 84.dp,
+                primary = true,
+                enabled = transportAction != PlaybackAction.Loading,
+                label = playbackActionLabel(transportAction),
+            ) {
+                if (transportAction == PlaybackAction.Loading) {
+                    CircularProgressIndicator(Modifier.size(28.dp), color = MaterialTheme.colorScheme.onPrimary)
+                } else {
+                    Icon(
+                        if (transportAction == PlaybackAction.Pause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                    )
+                }
             }
             RoundControl(onClick = { onSkip(skipIntervalMs) }, size = 64.dp, label = "Skip forward ${skipIntervalMs / 1000} seconds") { Text("${skipIntervalMs / 1000} ↷") }
         }
@@ -444,6 +494,33 @@ private fun PlayerContent(
 }
 
 @Composable
+private fun PlayerFeedbackHost(
+    playerState: PlayerFeedbackState,
+    bookmarkState: BookmarksUiState,
+    onUndo: () -> Unit,
+    onEdit: (com.omnitome.model.records.Bookmark) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hasBookmarkMessage = bookmarkState.isSaving || bookmarkState.bookmarkSaved || bookmarkState.saveError != null
+    val hostMinHeight = playerFeedbackHostSlotHeightDp(playerState.isVisible, hasBookmarkMessage).dp
+    val hostModifier = modifier.heightIn(min = hostMinHeight)
+    when {
+        playerState.isVisible -> PlayerFeedbackSlot(
+            state = playerState,
+            onUndo = onUndo,
+            modifier = hostModifier,
+        )
+        hasBookmarkMessage -> BookmarkFeedbackSlot(
+            state = bookmarkState,
+            onEdit = onEdit,
+            onRetry = onRetry,
+            modifier = hostModifier,
+        )
+    }
+}
+
+@Composable
 private fun PlayerMetadata(book: Book, locationLabel: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(book.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -460,42 +537,44 @@ private fun BookmarkFeedbackSlot(
     state: BookmarksUiState,
     onEdit: (com.omnitome.model.records.Bookmark) -> Unit,
     onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val hasMessage = state.isSaving || state.bookmarkSaved || state.saveError != null
     if (!hasMessage) return
     Surface(
-        modifier = Modifier.fillMaxWidth().height(bookmarkFeedbackSlotHeightDp(true).dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = playerFeedbackSlotHeightDp(true).dp),
         color = if (state.saveError != null) MaterialTheme.colorScheme.errorContainer
         else MaterialTheme.colorScheme.surface,
     ) {
         when {
-            state.isSaving -> Row(
-                Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            state.isSaving -> BookmarkFeedbackContent {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
                 Text("Saving bookmark…", style = MaterialTheme.typography.bodySmall)
             }
-            state.bookmarkSaved -> Row(
-                Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            state.bookmarkSaved -> BookmarkFeedbackContent {
                 Text("Bookmark saved", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 state.savedBookmark?.let { bookmark ->
                     TextButton(onClick = { onEdit(bookmark) }) { Text("Edit") }
                 }
             }
-            state.saveError != null -> Row(
-                Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            state.saveError != null -> BookmarkFeedbackContent {
                 Text(state.saveError, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 // Reusing the original operation ID is handled by BookmarksViewModel.
                 TextButton(onClick = onRetry) { Text("Retry") }
             }
-            else -> Spacer(Modifier.fillMaxSize())
+            else -> Unit
         }
+    }
+}
+
+@Composable
+private fun BookmarkFeedbackContent(content: @Composable RowScope.() -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = playerFeedbackSlotHeightDp(true).dp).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
 
@@ -504,11 +583,13 @@ private fun RoundControl(
     onClick: () -> Unit,
     size: androidx.compose.ui.unit.Dp,
     primary: Boolean = false,
+    enabled: Boolean = true,
     label: String? = null,
     content: @Composable () -> Unit,
 ) {
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = CircleShape,
         color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
         contentColor = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -538,9 +619,18 @@ private fun ChaptersDialog(
             endMs = book.wholeBookPosition(i, part.durationMs.coerceAtLeast(0L)),
         )
     }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = chapterSheetInitialIndex(
+            useParts = useParts,
+            currentIndex = currentIndex,
+            currentPartIndex = currentPartIndex,
+            entryCount = entries.size,
+        ),
+    )
     ModalBottomSheet(onDismissRequest = onDismiss) {
         SheetHeader(title = if (!useParts) "Chapters" else "Parts", onDismiss = onDismiss)
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxWidth().height(420.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
         ) {

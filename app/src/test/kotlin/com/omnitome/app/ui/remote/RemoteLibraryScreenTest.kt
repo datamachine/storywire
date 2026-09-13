@@ -2,9 +2,16 @@ package com.omnitome.app.ui.remote
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteLibraryScreenTest {
+    @Test
+    fun compactCatalogKeepsTwoCoverColumns() {
+        assertEquals(2, remoteLibraryGridColumnCount(360f))
+        assertEquals(2, remoteLibraryGridColumnCount(412f))
+        assertTrue(remoteLibraryGridColumnCount(800f) >= 2)
+    }
     @Test
     fun importActionNamesTheLibraryDestination() {
         assertEquals("Add to library", remoteLibraryImportActionLabel(isImporting = false))
