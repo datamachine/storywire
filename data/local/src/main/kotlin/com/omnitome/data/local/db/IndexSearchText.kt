@@ -1,0 +1,21 @@
+package com.omnitome.data.local.db
+
+import com.omnitome.model.source.SourceBookSummary
+
+object IndexSearchText {
+    private const val SEPARATOR = "\u0000"
+
+    fun build(summary: SourceBookSummary): String =
+        build(summary.title, summary.author, summary.seriesName, summary.tags)
+
+    fun build(title: String, author: String?, seriesName: String?, tags: List<String>): String =
+        (listOf(title) + listOfNotNull(author, seriesName) + tags)
+            .joinToString(SEPARATOR) { it.trim().lowercase() }
+
+    fun escapeQuery(query: String): String = query.trim().lowercase()
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+
+    fun likePattern(query: String): String = "%${escapeQuery(query)}%"
+}
