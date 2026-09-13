@@ -33,6 +33,9 @@ class LocalLibraryRepository(
     fun observeBooks(): Flow<List<Book>> =
         dao.observeBooksWithRelations().map { rows -> rows.map(CatalogMapper::toDomain) }
 
+    fun observeImportedSourceBookIds(connectionId: String): Flow<Set<String>> =
+        dao.observeImportedSourceIds(connectionId).map { it.toSet() }
+
     suspend fun book(bookId: String): Book? =
         dao.bookWithRelations(bookId)?.let(CatalogMapper::toDomain)
 

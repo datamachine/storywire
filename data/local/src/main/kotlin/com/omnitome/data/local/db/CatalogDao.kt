@@ -49,6 +49,9 @@ interface CatalogDao {
     @Query("SELECT id FROM books WHERE sourceConnectionId = :connectionId")
     suspend fun booksForSource(connectionId: String): List<String>
 
+    @Query("SELECT id FROM books WHERE sourceConnectionId = :connectionId")
+    fun observeImportedSourceIds(connectionId: String): Flow<List<String>>
+
     @Query("DELETE FROM books WHERE sourceConnectionId = :connectionId")
     suspend fun deleteBooksForSource(connectionId: String)
 
