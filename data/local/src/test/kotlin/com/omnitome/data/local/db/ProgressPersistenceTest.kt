@@ -33,6 +33,8 @@ class ProgressPersistenceTest {
         override suspend fun upsertChapters(chapters: List<ChapterEntity>) = Unit
         override suspend fun deleteBook(bookId: String) { exists = false }
         override suspend fun touchLastPlayed(bookId: String, timestampMs: Long) = Unit
+        override suspend fun contextRewindLastActiveAt(bookId: String): Long? = null
+        override suspend fun upsertContextRewind(state: ContextRewindEntity) = Unit
         override suspend fun deleteAllBooks() { exists = false }
         override suspend fun booksForResources(uris: List<String>): List<String> = emptyList()
         override suspend fun booksForSource(connectionId: String): List<String> = emptyList()

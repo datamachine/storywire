@@ -1,7 +1,7 @@
 # Context Rewind Design
 
 **Date:** 2026-09-13
-**Status:** Behavior approved; written specification ready for review
+**Status:** Implemented
 
 ## Goal
 

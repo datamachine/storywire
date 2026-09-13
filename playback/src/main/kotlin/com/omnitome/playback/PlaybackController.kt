@@ -45,6 +45,7 @@ data class PlaybackNavigationEvent(
     val eventId: String,
     val wasPlaying: Boolean = false,
     val recordBookId: String? = null,
+    val contextRewindMs: Long? = null,
 )
 
 internal data class PlaybackLoadRequest(
@@ -70,7 +71,7 @@ internal class PlaybackNavigationEventBridge(
     private val deliver: (PlaybackNavigationEvent) -> Unit,
 ) {
     fun receive(event: PlaybackNavigationEvent) {
-        if (event.cause.startsWith("external_")) deliver(event)
+        if (event.cause.startsWith("external_") || event.cause == "context_rewind") deliver(event)
     }
 }
 
@@ -541,7 +542,7 @@ internal fun playbackCommandFailure(action: String, resultCode: Int): Throwable 
 
 private fun isEligibleNavigationCause(cause: String): Boolean =
     cause == "scrub" || cause == "skip" || cause == "chapter" || cause == "part" ||
-        cause == "bookmark" || cause.startsWith("external_")
+        cause == "bookmark" || cause == "context_rewind" || cause.startsWith("external_")
 
 internal fun navigationEventFromResponse(
     cause: String,

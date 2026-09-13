@@ -26,6 +26,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val resetSleepTimerOnMovement: StateFlow<Boolean> = prefs.resetSleepTimerOnMovement
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val contextRewindEnabled: StateFlow<Boolean> = prefs.contextRewindEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
     fun setDefaultSpeed(speed: Float) {
         viewModelScope.launch { prefs.setDefaultSpeed(speed) }
     }
@@ -40,6 +43,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setResetSleepTimerOnMovement(enabled: Boolean) {
         viewModelScope.launch { prefs.setResetSleepTimerOnMovement(enabled) }
+    }
+
+    fun setContextRewindEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefs.setContextRewindEnabled(enabled) }
     }
 
     fun clearLibrary() {

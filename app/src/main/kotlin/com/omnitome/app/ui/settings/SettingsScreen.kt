@@ -61,6 +61,11 @@ private val THEME_OPTIONS = listOf(
 internal fun exportRecordsDescription(): String =
     "Includes books in your library and removed books; audio files are not included."
 
+internal fun contextRewindLabel(): String = "Context rewind"
+
+internal fun contextRewindDescription(): String =
+    "Replay a little audio when you return after a break"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -76,6 +81,7 @@ fun SettingsScreen(
     val skipMs by vm.skipIntervalMs.collectAsStateWithLifecycle()
     val theme by vm.theme.collectAsStateWithLifecycle()
     val resetSleepTimerOnMovement by vm.resetSleepTimerOnMovement.collectAsStateWithLifecycle()
+    val contextRewindEnabled by vm.contextRewindEnabled.collectAsStateWithLifecycle()
     val connectionVm: ConnectionViewModel = viewModel(factory = ConnectionViewModel.factory)
     val connectionState by connectionVm.connection.collectAsStateWithLifecycle()
     val server by connectionVm.server.collectAsStateWithLifecycle()
@@ -144,6 +150,23 @@ fun SettingsScreen(
                 Switch(
                     checked = resetSleepTimerOnMovement,
                     onCheckedChange = vm::setResetSleepTimerOnMovement,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(contextRewindLabel(), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        contextRewindDescription(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = contextRewindEnabled,
+                    onCheckedChange = vm::setContextRewindEnabled,
                 )
             }
 

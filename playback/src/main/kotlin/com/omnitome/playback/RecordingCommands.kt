@@ -42,6 +42,7 @@ internal object RecordingCommands {
     private const val EVENT_CAUSE = "event_cause"
     private const val EVENT_ID = "event_id"
     private const val WAS_PLAYING = "was_playing"
+    private const val CONTEXT_REWIND_MS = "context_rewind_ms"
 
     val commands: List<SessionCommand> = listOf(
         LOAD_BOOK,
@@ -107,6 +108,7 @@ internal object RecordingCommands {
         putLong(PART_OFFSET_MS, event.partPositionMs.coerceAtLeast(0L))
         putString(EVENT_ID, required(event.eventId, "event ID"))
         putBoolean(WAS_PLAYING, event.wasPlaying)
+        event.contextRewindMs?.let { putLong(CONTEXT_REWIND_MS, it.coerceAtLeast(0L)) }
     }
 
     fun navigationCompleted(bundle: Bundle): PlaybackNavigationEvent = PlaybackNavigationEvent(
@@ -118,6 +120,7 @@ internal object RecordingCommands {
         partPositionMs = partOffsetMs(bundle),
         eventId = required(bundle.getString(EVENT_ID), "event ID"),
         wasPlaying = bundle.getBoolean(WAS_PLAYING, false),
+        contextRewindMs = bundle.getLong(CONTEXT_REWIND_MS).takeIf { bundle.containsKey(CONTEXT_REWIND_MS) },
     )
 
     fun success(

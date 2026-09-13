@@ -11,4 +11,13 @@ class SettingsUiLogicTest {
             exportRecordsDescription(),
         )
     }
+
+    @Test
+    fun contextRewindCopyExplainsThePlaybackAdjustment() {
+        assertEquals("Context rewind", contextRewindLabel())
+        assertEquals(
+            "Replay a little audio when you return after a break",
+            contextRewindDescription(),
+        )
+    }
 }

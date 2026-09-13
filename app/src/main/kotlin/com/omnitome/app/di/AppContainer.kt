@@ -19,6 +19,7 @@ import com.omnitome.app.ui.remote.RemoteLibraryIndexSyncer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -123,10 +124,29 @@ class AppContainer(context: Context) {
     )
 
     val skipIntervalMs = preferencesStore.skipIntervalMs.stateIn(applicationScope, SharingStarted.Eagerly, 30_000L)
+    @Volatile
+    var contextRewindEnabled: Boolean = true
+        private set
     private val operations = Mutex()
     private var restored = false
 
     init {
+        applicationScope.launch {
+            preferencesStore.contextRewindEnabled.collect { contextRewindEnabled = it }
+        }
+        applicationScope.launch {
+            var wasPlaying = false
+            playbackController.state.collect { state ->
+                if (wasPlaying && !state.isPlaying && state.isActive && !state.isBuffering) {
+                    playbackController.currentBookId()?.let { bookId ->
+                        val now = System.currentTimeMillis()
+                        libraryRepository.touchLastPlayed(bookId, now)
+                        libraryRepository.touchContextRewind(bookId, now)
+                    }
+                }
+                if (!state.isBuffering) wasPlaying = state.isPlaying
+            }
+        }
         applicationScope.launch {
             downloadCoordinator.reconcile()
             remoteConnectionCoordinator.restore()
@@ -167,9 +187,23 @@ class AppContainer(context: Context) {
             .filter { it.sourceRef == null || remoteConnectionCoordinator.state.value.isConnected }
             .maxByOrNull { it.lastPlayedAtMs ?: 0L }
             ?: run { restored = true; return@withLock }
-        val start = last.progress?.positionMs ?: 0L
+        val saved = last.progress
+        val originalStart = saved?.positionMs ?: 0L
+        val contextLastActiveAt = libraryRepository.contextRewindLastActiveAt(last.id)
+        val start = contextRewindResumePosition(
+            positionMs = originalStart,
+            durationMs = last.totalDurationMs,
+            lastPlayedAtMs = contextLastActiveAt,
+            nowMs = System.currentTimeMillis(),
+            enabled = contextRewindEnabled,
+            explicitPosition = false,
+        )
+        val adjusted = start != originalStart
         playbackController.play(last, start, startPlaying = false,
-            resumePartIndex = last.progress?.partIndex, resumePartPositionMs = last.progress?.partPositionMs,
+            resumePartIndex = if (adjusted && last.totalDurationMs != com.omnitome.model.BookMath.UNKNOWN_DURATION_MS) {
+                last.partIndexForPosition(start)
+            } else saved?.partIndex,
+            resumePartPositionMs = if (adjusted) last.offsetInPart(start) else saved?.partPositionMs,
             speed = preferencesStore.defaultSpeed.first()).getOrThrow()
         restored = true
     }
@@ -183,6 +217,7 @@ class AppContainer(context: Context) {
         playbackController.connect()
         val current = libraryRepository.book(book.id) ?: return@withLock
         val restartCompleted = positionMs == null && partIndex == null && current.progress?.isComplete == true
+        val explicitPosition = positionMs != null || partIndex != null || restartCompleted
         if (playbackController.currentBookId() == book.id) {
             when {
                 restartCompleted -> playbackController.seekTo(0L, "restart")
@@ -190,14 +225,31 @@ class AppContainer(context: Context) {
                 positionMs != null -> playbackController.seekTo(positionMs, navigationCause)
             }
             playbackController.play()
-            libraryRepository.touchLastPlayed(current.id, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            libraryRepository.touchLastPlayed(current.id, now)
+            libraryRepository.touchContextRewind(current.id, now)
             restored = true
             return@withLock
         }
+        val originalStart = if (restartCompleted) 0L else positionMs ?: current.progress?.positionMs ?: 0L
+        val contextLastActiveAt = libraryRepository.contextRewindLastActiveAt(current.id)
+        val start = contextRewindResumePosition(
+            positionMs = originalStart,
+            durationMs = current.totalDurationMs,
+            lastPlayedAtMs = contextLastActiveAt,
+            nowMs = System.currentTimeMillis(),
+            enabled = contextRewindEnabled,
+            explicitPosition = explicitPosition,
+        )
+        val adjusted = start != originalStart && !explicitPosition
         libraryRepository.touchLastPlayed(current.id, System.currentTimeMillis())
-        playbackController.play(current, if (restartCompleted) 0L else positionMs ?: current.progress?.positionMs ?: 0L,
-            resumePartIndex = partIndex ?: current.progress?.partIndex.takeIf { positionMs == null && !restartCompleted },
-            resumePartPositionMs = if (partIndex != null) 0L else current.progress?.partPositionMs.takeIf { positionMs == null && !restartCompleted },
+        libraryRepository.touchContextRewind(current.id, System.currentTimeMillis())
+        playbackController.play(current, start,
+            resumePartIndex = if (adjusted && current.totalDurationMs != com.omnitome.model.BookMath.UNKNOWN_DURATION_MS) {
+                current.partIndexForPosition(start)
+            } else partIndex ?: current.progress?.partIndex.takeIf { positionMs == null && !restartCompleted },
+            resumePartPositionMs = if (adjusted) current.offsetInPart(start)
+            else if (partIndex != null) 0L else current.progress?.partPositionMs.takeIf { positionMs == null && !restartCompleted },
             speed = preferencesStore.defaultSpeed.first(),
             navigationCause = navigationCause,
         ).getOrThrow()

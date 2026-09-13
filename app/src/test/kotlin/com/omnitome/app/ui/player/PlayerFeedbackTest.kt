@@ -93,6 +93,19 @@ class PlayerFeedbackTest {
     }
 
     @Test
+    fun contextRewindCreatesUndoableFeedback() {
+        val state = reducePlayerFeedback(
+            PlayerFeedbackState(),
+            PlayerNavigationFeedback("book", "context_rewind", "Rewound 30 seconds to recover context", "event-1"),
+            nowElapsedMs = 0L,
+        )
+
+        assertTrue(state.isVisible)
+        assertTrue(state.canUndo)
+        assertEquals("Rewound 30 seconds to recover context", state.target?.destinationMessage)
+    }
+
+    @Test
     fun duplicateUndoIsDisabledUntilResultArrives() {
         val available = PlayerFeedbackState.forNavigation(
             PlayerNavigationFeedback("book", "skip", "Moved", "event-1"), 0L,

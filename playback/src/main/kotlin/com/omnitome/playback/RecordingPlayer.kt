@@ -68,6 +68,7 @@ internal data class RecordingSeekRequest(
     val cause: String,
     val recovery: Boolean = false,
     val relatedEventId: String? = null,
+    val contextRewindMs: Long? = null,
 ) {
     init {
         require(operationId.isNotBlank()) { "Navigation operation ID must not be blank" }
@@ -82,6 +83,7 @@ internal data class RecordingSeekRequest(
             cause: String,
             recovery: Boolean = false,
             relatedEventId: String? = null,
+            contextRewindMs: Long? = null,
         ) = RecordingSeekRequest(
             operationId = operationId,
             kind = RecordingSeekKind.POSITION_MEDIA_ITEM,
@@ -90,6 +92,7 @@ internal data class RecordingSeekRequest(
             cause = cause,
             recovery = recovery,
             relatedEventId = relatedEventId,
+            contextRewindMs = contextRewindMs,
         )
     }
 }
@@ -422,11 +425,17 @@ internal class RecordingNavigationDispatcher(
                     cause = request.cause,
                     nowElapsedMs = elapsedNowMs(),
                     timeoutMs = undoTimeoutMs,
-                    wasPlaying = originSnapshot.isPlaying,
+                    wasPlaying = originSnapshot.isPlaying || request.cause == "context_rewind",
                 )
-                if (request.cause.startsWith("external_")) {
+                if (request.cause.startsWith("external_") || request.cause == "context_rewind") {
                     val actualPartIndex = current.book.parts.indexOfFirst { it.id == actual.partId }
                         .coerceAtLeast(0)
+                    val originPartIndex = current.book.parts.indexOfFirst { it.id == origin.partId }
+                        .coerceAtLeast(0)
+                    val originWhole = origin.wholeBookMs
+                        ?: current.book.wholeBookPosition(originPartIndex, origin.offsetMs)
+                    val actualWhole = actual.wholeBookMs
+                        ?: current.book.wholeBookPosition(actualPartIndex, actual.offsetMs)
                     runCatching {
                         onNavigationCompleted?.invoke(
                             PlaybackNavigationEvent(
@@ -438,7 +447,12 @@ internal class RecordingNavigationDispatcher(
                                 partIndex = actualPartIndex,
                                 partPositionMs = actual.offsetMs.coerceAtLeast(0L),
                                 eventId = event.id,
-                                wasPlaying = originSnapshot.isPlaying,
+                                wasPlaying = originSnapshot.isPlaying || request.cause == "context_rewind",
+                                contextRewindMs = if (request.cause == "context_rewind") {
+                                    (originWhole - actualWhole).coerceAtLeast(0L)
+                                } else {
+                                    request.contextRewindMs
+                                },
                             ),
                         )
                     }
@@ -500,6 +514,43 @@ internal class RecordingNavigationDispatcher(
         val current = loaded ?: return null
         val snapshot = target.snapshot() ?: return null
         return snapshot.takeIf { it.belongsTo(current) }?.toSavedPosition(current)
+    }
+
+    suspend fun rewindForContext(amountMs: Long): Long? {
+        if (amountMs <= 0L) return null
+        val current = loaded ?: return null
+        val snapshot = target.snapshot()?.takeIf { it.belongsTo(current) } ?: return null
+        val origin = snapshot.toSavedPosition(current)
+        val partIndex = current.book.parts.indexOfFirst { it.id == origin.partId }
+        if (partIndex < 0) return null
+        val wholePosition = current.book.wholeBookPosition(partIndex, origin.offsetMs)
+        val targetWhole = (wholePosition - amountMs).coerceAtLeast(0L)
+        val targetPartIndex = if (current.book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) {
+            partIndex
+        } else {
+            current.book.partIndexForPosition(targetWhole)
+        }
+        val targetOffset = if (targetPartIndex == partIndex &&
+            current.book.parts.take(partIndex).any { it.durationMs == BookMath.UNKNOWN_DURATION_MS }
+        ) {
+            (origin.offsetMs - amountMs).coerceAtLeast(0L)
+        } else {
+            current.book.offsetInPart(targetWhole)
+        }
+        val result = seek(
+            RecordingSeekRequest.absolute(
+                operationId = UUID.randomUUID().toString(),
+                mediaItemIndex = targetPartIndex,
+                positionMs = targetOffset,
+                cause = "context_rewind",
+                contextRewindMs = (wholePosition - targetWhole).coerceAtLeast(0L),
+            ),
+        )
+        val actual = result.getOrNull()?.actual ?: return null
+        val actualIndex = current.book.parts.indexOfFirst { it.id == actual.partId }
+        if (actualIndex < 0) return null
+        return (wholePosition - current.book.wholeBookPosition(actualIndex, actual.offsetMs))
+            .coerceAtLeast(0L)
     }
 
     suspend fun clearHistory(recordBookId: String) = operations.withLock {
@@ -646,6 +697,8 @@ internal class RecordingPlayer(
     operationIdSupplier: () -> String = { UUID.randomUUID().toString() },
     private val onExternalStop: (() -> Unit)? = null,
     private val onNavigationCompleted: ((PlaybackNavigationEvent) -> Unit)? = null,
+    private val contextRewindEnabled: () -> Boolean = { false },
+    private val contextRewindNowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     dispatchOverride: RecordingPlayerDispatch? = null,
 ) : ForwardingPlayer(delegate) {
     private val dispatch = dispatchOverride ?: Media3RecordingPlayerDispatch(delegate)
@@ -660,6 +713,10 @@ internal class RecordingPlayer(
 
     @Volatile
     private var rebuildingPlaylist = false
+    private var lastPlayWhenReady = false
+    private var breakStartedAtMs: Long? = null
+    private var explicitPositionSelected = false
+    private var contextRewindInFlight = false
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -669,6 +726,46 @@ internal class RecordingPlayer(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (rebuildingPlaylist) return
+            if (!playWhenReady) {
+                if (lastPlayWhenReady && !contextRewindInFlight) {
+                    breakStartedAtMs = contextRewindNowMs()
+                }
+                lastPlayWhenReady = false
+                scope.launch { navigation.observeCurrent(playWhenReadyCause(reason)) }
+                return
+            }
+            val current = navigation.currentBook()
+            val snapshot = dispatch.snapshotNow()
+            val partIndex = snapshot?.mediaItemIndex ?: -1
+            val wholePosition = if (current != null && partIndex in current.parts.indices && snapshot != null) {
+                current.wholeBookPosition(partIndex, snapshot.offsetMs)
+            } else {
+                0L
+            }
+            val amount = PlaybackPolicy.contextRewindAmount(
+                pausedDurationMs = breakStartedAtMs?.let { contextRewindNowMs() - it } ?: -1L,
+                enabled = contextRewindEnabled(),
+                explicitPositionSelected = explicitPositionSelected,
+                isComplete = current?.let { PlaybackPolicy.isComplete(it, wholePosition) } ?: false,
+            )
+            if (amount > 0L && current != null && !contextRewindInFlight) {
+                contextRewindInFlight = true
+                lastPlayWhenReady = false
+                delegate.playWhenReady = false
+                scope.launch {
+                    val applied = runCatching { navigation.rewindForContext(amount) }.getOrNull()
+                    breakStartedAtMs = null
+                    explicitPositionSelected = false
+                    contextRewindInFlight = false
+                    dispatch.setPlaying(true)
+                    lastPlayWhenReady = true
+                    navigation.observeCurrent(if (applied != null) "context_rewind" else "context_rewind_failed")
+                }
+                return
+            }
+            breakStartedAtMs = null
+            explicitPositionSelected = false
+            lastPlayWhenReady = true
             scope.launch { navigation.observeCurrent(playWhenReadyCause(reason)) }
         }
 
@@ -679,6 +776,13 @@ internal class RecordingPlayer(
         ) {
             if (rebuildingPlaylist) return
             val cause = discontinuityCause(reason)
+            if (cause != "context_rewind" &&
+                reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
+                reason != Player.DISCONTINUITY_REASON_INTERNAL
+            ) {
+                breakStartedAtMs = null
+                explicitPositionSelected = true
+            }
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION ||
                 reason == Player.DISCONTINUITY_REASON_REMOVE ||
                 reason == Player.DISCONTINUITY_REASON_INTERNAL ||
@@ -717,6 +821,9 @@ internal class RecordingPlayer(
         speed: Float,
         startPlaying: Boolean,
     ) {
+        breakStartedAtMs = null
+        explicitPositionSelected = false
+        lastPlayWhenReady = startPlaying
         rebuildingPlaylist = true
         try {
             navigation.replacePlaylist(mediaItems, startIndex, startPositionMs, speed, startPlaying)
@@ -734,6 +841,9 @@ internal class RecordingPlayer(
         speed: Float,
         startPlaying: Boolean,
     ): RecordingBookLoadResult {
+        breakStartedAtMs = null
+        explicitPositionSelected = false
+        lastPlayWhenReady = startPlaying
         rebuildingPlaylist = true
         return try {
             navigation.replaceBook(book, mediaItems, startIndex, startPositionMs, speed, startPlaying)
@@ -742,7 +852,13 @@ internal class RecordingPlayer(
         }
     }
 
-    suspend fun recordedSeek(request: RecordingSeekRequest): Result<HistoryEvent> = navigation.seek(request)
+    suspend fun recordedSeek(request: RecordingSeekRequest): Result<HistoryEvent> {
+        if (request.cause != "context_rewind") {
+            breakStartedAtMs = null
+            explicitPositionSelected = true
+        }
+        return navigation.seek(request)
+    }
 
     suspend fun undo(operationId: String): Result<HistoryEvent> = navigation.undo(operationId)
 

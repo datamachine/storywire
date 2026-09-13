@@ -123,7 +123,10 @@ fun PlayerScreen(
 
     LaunchedEffect(container.playbackController) {
         container.playbackController.navigationEvents.collect { event ->
-            val destination = if (event.wholeBookPositionMs >= 0L) {
+            val contextRewindMs = event.contextRewindMs
+            val destination = if (event.cause == "context_rewind" && contextRewindMs != null) {
+                "Rewound ${contextRewindMs / 1000} seconds to recover context"
+            } else if (event.wholeBookPositionMs >= 0L) {
                 "Moved to ${formatTime(event.wholeBookPositionMs)}"
             } else {
                 "Navigation completed"

@@ -173,6 +173,7 @@ class DatabaseMigrationTest {
                 OmnitomeDatabase.MIGRATION_4_5,
                 OmnitomeDatabase.MIGRATION_5_6,
                 OmnitomeDatabase.MIGRATION_6_7,
+                OmnitomeDatabase.MIGRATION_7_8,
             )
             .build()
         try {
@@ -214,6 +215,19 @@ class DatabaseMigrationTest {
                 assertEquals(0, cursor.getInt(0))
             }
             db.query("SELECT COUNT(*) FROM source_index_sync").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun migration7To8AddsContextRewindStateWithoutFabricatingRows() {
+        helper.createDatabase(TEST_DB, 7).use { }
+
+        helper.runMigrationsAndValidate(TEST_DB, 8, true, OmnitomeDatabase.MIGRATION_7_8).use { db ->
+            db.query("SELECT COUNT(*) FROM context_rewind_state").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals(0, cursor.getInt(0))
             }

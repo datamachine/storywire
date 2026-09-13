@@ -24,6 +24,8 @@ class OmnitomeApplication : Application(), PlaybackServiceDependencies {
 
     override fun onPlaybackStopped() = container.cancelSleepTimer()
 
+    override fun contextRewindEnabled(): Boolean = container.contextRewindEnabled
+
     override fun recordsRepository(): RecordsRepository = container.recordsRepository
 
     override suspend fun recordingBook(catalogBookId: String): Book? =

@@ -92,6 +92,7 @@ class PlaybackService : MediaSessionService() {
             scope = recordingScope,
             onExternalStop = ::requestExternalStop,
             onNavigationCompleted = ::broadcastNavigationCompleted,
+            contextRewindEnabled = { dependencies.contextRewindEnabled() },
         )
         recordingPlayer = recording
 

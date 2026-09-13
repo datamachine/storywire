@@ -30,4 +30,15 @@ class PreferencesStoreTest {
 
         assertTrue(store.resetSleepTimerOnMovement.first())
     }
+
+    @Test
+    fun contextRewindDefaultsToEnabledAndPersistsDisabled() = runBlocking {
+        val store = PreferencesStore(context)
+
+        assertTrue(store.contextRewindEnabled.first())
+
+        store.setContextRewindEnabled(false)
+
+        assertFalse(store.contextRewindEnabled.first())
+    }
 }

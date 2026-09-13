@@ -61,6 +61,13 @@ class LocalLibraryRepository(
         dao.touchLastPlayed(bookId, timestampMs)
     }
 
+    suspend fun contextRewindLastActiveAt(bookId: String): Long? =
+        dao.contextRewindLastActiveAt(bookId)
+
+    suspend fun touchContextRewind(bookId: String, timestampMs: Long) {
+        dao.touchContextRewind(bookId, timestampMs)
+    }
+
     /** Replaces metadata/parts for a source-backed book while retaining local progress. */
     suspend fun saveSourceBook(book: Book) = withContext(Dispatchers.IO) {
         require(book.sourceRef != null) { "Only source-backed books can use source persistence" }

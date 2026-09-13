@@ -19,15 +19,24 @@ object PlaybackPolicy {
     }
 
     /**
-     * Auto-rewind amount for a pause whose duration is [pausedDurationMs]. Short pauses rewind
-     * nothing; longer pauses rewind more. The policy seam is intentionally data-only so the
-     * thresholds can evolve without touching the player.
+     * Context replay amount for a pause whose duration is [pausedDurationMs]. Short pauses do
+     * not move the position; longer breaks replay progressively more context.
      */
     fun rewindForPause(pausedDurationMs: Long): Long = when {
-        pausedDurationMs < 3_000L -> 0L
-        pausedDurationMs < 30_000L -> 1_000L
-        pausedDurationMs < 60_000L -> 3_000L
-        pausedDurationMs < 5 * 60_000L -> 5_000L
-        else -> 10_000L
+        pausedDurationMs < 5 * 60_000L -> 0L
+        pausedDurationMs < 60 * 60_000L -> 10_000L
+        pausedDurationMs < 24 * 60 * 60_000L -> 30_000L
+        else -> 60_000L
+    }.takeIf { pausedDurationMs >= 0L } ?: 0L
+
+    fun contextRewindAmount(
+        pausedDurationMs: Long,
+        enabled: Boolean,
+        explicitPositionSelected: Boolean,
+        isComplete: Boolean,
+    ): Long = if (enabled && !explicitPositionSelected && !isComplete) {
+        rewindForPause(pausedDurationMs)
+    } else {
+        0L
     }
 }

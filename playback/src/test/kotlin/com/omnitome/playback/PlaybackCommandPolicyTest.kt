@@ -140,6 +140,25 @@ class PlaybackCommandPolicyTest {
     }
 
     @Test
+    fun contextRewindNavigationRoundTripsItsAdjustmentForFeedback() {
+        val event = PlaybackNavigationEvent(
+            bookId = "book",
+            cause = "context_rewind",
+            wholeBookPositionMs = 7_500L,
+            partIndex = 0,
+            partPositionMs = 7_500L,
+            eventId = "context-event",
+            wasPlaying = true,
+            contextRewindMs = 30_000L,
+        )
+
+        val delivered = mutableListOf<PlaybackNavigationEvent>()
+        PlaybackNavigationEventBridge(delivered::add).receive(event)
+
+        assertEquals(listOf(event), delivered)
+    }
+
+    @Test
     fun loadResponseUsesServiceDestinationBeforeControllerStateReplicates() {
         val destination = RecordingNavigationDestination(
             catalogBookId = "catalog-book-2",

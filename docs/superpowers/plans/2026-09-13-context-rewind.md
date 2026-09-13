@@ -23,9 +23,9 @@
 - Create: `playback/src/test/kotlin/com/omnitome/playback/PlaybackPolicyTest.kt`
 - Modify: `data/local/src/main/kotlin/com/omnitome/data/local/PreferencesStore.kt`
 
-- [ ] Write threshold and invalid-clock tests first, run them, and confirm failure.
-- [ ] Implement the approved `rewindForPause` thresholds and add the `contextRewindEnabled` DataStore flow/setter with default `true`.
-- [ ] Run playback and local unit tests.
+- [x] Write threshold and invalid-clock tests first, run them, and confirm failure.
+- [x] Implement the approved `rewindForPause` thresholds and add the `contextRewindEnabled` DataStore flow/setter with default `true`.
+- [x] Run playback and local unit tests.
 
 ### Task 2: Settings UI
 
@@ -34,10 +34,10 @@
 - Modify: `app/src/main/kotlin/com/omnitome/app/ui/settings/SettingsScreen.kt`
 - Modify: `app/src/test/kotlin/com/omnitome/app/ui/settings/SettingsUiLogicTest.kt`
 
-- [ ] Add a state flow and setter for the preference.
-- [ ] Add the Playback switch labeled `Context rewind` with helper text explaining that it replays audio after a break.
-- [ ] Add a small pure copy helper test so the visible label and description remain stable.
-- [ ] Run app unit tests.
+- [x] Add a state flow and setter for the preference.
+- [x] Add the Playback switch labeled `Context rewind` with helper text explaining that it replays audio after a break.
+- [x] Add a small pure copy helper test so the visible label and description remain stable.
+- [x] Run app unit tests.
 
 ### Task 3: Service resume rewind and recorded Undo event
 
@@ -50,12 +50,12 @@
 - Modify: `playback/src/main/kotlin/com/omnitome/playback/RecordingCommands.kt`
 - Modify: `app/src/main/kotlin/com/omnitome/app/ui/player/PlayerScreen.kt`
 
-- [ ] Add a default dependency query for the enabled setting and keep the application cache updated from DataStore.
-- [ ] Track a monotonic service break timestamp when active playback becomes paused; suppress it for buffering and explicit seeks.
-- [ ] Before an eligible resume, hold play intent, issue one recorded `context_rewind` seek, then restore play intent; clear the break even when the seek cannot be applied.
-- [ ] Mark context navigation as feedback/Undo eligible and transport its adjustment amount through the existing custom-command bridge.
-- [ ] Render `Rewound N seconds to recover context` in the player feedback slot.
-- [ ] Add JVM tests for the policy-to-resume decision and one-adjustment behavior before each production change.
+- [x] Add a default dependency query for the enabled setting and keep the application cache updated from DataStore.
+- [x] Track a monotonic service break timestamp when active playback becomes paused; suppress it for buffering and explicit seeks.
+- [x] Before an eligible resume, hold play intent, issue one recorded `context_rewind` seek, then restore play intent; clear the break even when the seek cannot be applied.
+- [x] Mark context navigation as feedback/Undo eligible and transport its adjustment amount through the existing custom-command bridge.
+- [x] Render `Rewound N seconds to recover context` in the player feedback slot.
+- [x] Add JVM tests for the policy-to-resume decision and one-adjustment behavior before each production change.
 
 ### Task 4: Process recreation and app-level restore
 
@@ -64,14 +64,14 @@
 - Modify: `app/src/main/kotlin/com/omnitome/app/OmnitomeApplication.kt`
 - Modify: `playback/src/test/kotlin/com/omnitome/playback/PlaybackPolicyTest.kt`
 
-- [ ] Apply the same policy to saved progress when restoring the last book after process recreation, using the persisted last-played timestamp as the break boundary.
-- [ ] Suppress adjustment for explicit `positionMs`/`partIndex` starts and completed books.
-- [ ] Ensure the pause observer persists a break boundary and does not treat buffering as a pause.
-- [ ] Run the focused module tests and compile the app.
+- [x] Apply the same policy to saved progress when restoring the last book after process recreation, using the persisted context-resume timestamp as the break boundary.
+- [x] Suppress adjustment for explicit `positionMs`/`partIndex` starts and completed books.
+- [x] Ensure the pause observer persists a break boundary and does not treat buffering as a pause.
+- [x] Run the focused module tests and compile the app.
 
 ### Task 5: Verification
 
-- [ ] Run `./gradlew testDebugUnitTest`.
-- [ ] Run `./gradlew assembleDebug`.
-- [ ] Run `git diff --check` and inspect the final diff for scope and copy.
-- [ ] Commit only the plan and implementation files for this feature.
+- [x] Run `./gradlew testDebugUnitTest`.
+- [x] Run `./gradlew assembleDebug`.
+- [x] Run `git diff --check` and inspect the final diff for scope and copy.
+- [x] Commit only the plan and implementation files for this feature.

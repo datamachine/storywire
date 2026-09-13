@@ -39,4 +39,7 @@ interface PlaybackServiceDependencies : PlaybackRecordDependencies {
 
     /** Cancels app-owned timers when the service performs a terminal stop or is torn down. */
     fun onPlaybackStopped() {}
+
+    /** Whether automatic context replay is enabled for transport resumes. */
+    fun contextRewindEnabled(): Boolean = false
 }

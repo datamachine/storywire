@@ -89,6 +89,17 @@ interface CatalogDao {
     @Query("UPDATE books SET lastPlayedAtMs = :timestampMs WHERE id = :bookId")
     suspend fun touchLastPlayed(bookId: String, timestampMs: Long)
 
+    @Query("SELECT lastActiveAtMs FROM context_rewind_state WHERE bookId = :bookId")
+    suspend fun contextRewindLastActiveAt(bookId: String): Long?
+
+    @Transaction
+    suspend fun touchContextRewind(bookId: String, timestampMs: Long) {
+        if (bookExists(bookId)) upsertContextRewind(ContextRewindEntity(bookId, timestampMs))
+    }
+
+    @Upsert
+    suspend fun upsertContextRewind(state: ContextRewindEntity)
+
     @Query("DELETE FROM books")
     suspend fun deleteAllBooks()
 }
