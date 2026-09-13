@@ -66,6 +66,7 @@ fun SettingsScreen(
     onOpenRecords: () -> Unit = {},
     onExportRecords: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    onOpenRemoteLibrary: () -> Unit = {},
 ) {
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory)
     val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
@@ -157,6 +158,7 @@ fun SettingsScreen(
                 onCleartextAcknowledgedChanged = connectionVm::setCleartextAcknowledged,
                 onConnect = connectionVm::connect,
                 onDisconnect = connectionVm::disconnect,
+                onBrowseLibrary = onOpenRemoteLibrary,
             )
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))

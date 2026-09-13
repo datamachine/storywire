@@ -94,6 +94,7 @@ fun OmnitomeApp(container: AppContainer) {
                     onPlay = { navController.navigate(Routes.PLAYER) },
                     onBookmarks = { navController.navigate(Routes.bookmarks(bookId)) },
                     onHistory = { navController.navigate(Routes.history(bookId)) },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 )
             }
             composable(Routes.BOOKMARKS) { entry ->
@@ -156,6 +157,7 @@ fun OmnitomeApp(container: AppContainer) {
                     onOpenRecords = { navController.navigate(Routes.RETAINED_RECORDS) },
                     onExportRecords = { navController.navigate(Routes.archive()) },
                     onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
+                    onOpenRemoteLibrary = { navController.navigate(Routes.REMOTE_LIBRARY) },
                 )
             }
             composable(Routes.RETAINED_RECORDS) {
@@ -200,6 +202,7 @@ fun OmnitomeApp(container: AppContainer) {
                     container = container,
                     onBack = { navController.popBackStack() },
                     onBookClick = { id -> navController.navigate(Routes.bookDetails(id)) },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 )
             }
         }

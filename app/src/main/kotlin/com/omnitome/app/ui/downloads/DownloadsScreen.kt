@@ -40,6 +40,7 @@ fun DownloadsScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onBookClick: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val vm: DownloadsViewModel = viewModel(factory = DownloadsViewModel.factory)
     val items = vm.items.collectAsStateWithLifecycle().value
@@ -88,7 +89,7 @@ fun DownloadsScreen(
                     )
                 }
                 items(items, key = { it.download.bookId }) { item ->
-                    DownloadRow(item, vm, onBookClick)
+                    DownloadRow(item, vm, onBookClick, onOpenSettings)
                 }
             }
         }
@@ -96,14 +97,19 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadRow(item: DownloadListItem, vm: DownloadsViewModel, onBookClick: (String) -> Unit) {
+private fun DownloadRow(
+    item: DownloadListItem,
+    vm: DownloadsViewModel,
+    onBookClick: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val download = item.download
     val totalBytes = download.totalBytes
     val resume = rememberDownloadStartAction(download.state == OfflineDownloadState.PAUSED) {
         vm.resume(item)
     }
     val retry = rememberDownloadStartAction(
-        download.state == OfflineDownloadState.FAILED || download.state == OfflineDownloadState.NEEDS_SIGN_IN,
+        download.state == OfflineDownloadState.FAILED,
     ) {
         vm.retry(item)
     }
@@ -143,9 +149,8 @@ private fun DownloadRow(item: DownloadListItem, vm: DownloadsViewModel, onBookCl
                 -> OutlinedButton(onClick = cancel) { Text(downloadAction(download.state)) }
                 OfflineDownloadState.DOWNLOADING -> OutlinedButton(onClick = { vm.pause(item) }) { Text(downloadAction(download.state)) }
                 OfflineDownloadState.PAUSED -> Button(onClick = resume) { Text(downloadAction(download.state)) }
-                OfflineDownloadState.FAILED,
-                OfflineDownloadState.NEEDS_SIGN_IN,
-                -> Button(onClick = retry) { Text(downloadAction(download.state)) }
+                OfflineDownloadState.FAILED -> Button(onClick = retry) { Text(downloadAction(download.state)) }
+                OfflineDownloadState.NEEDS_SIGN_IN -> Button(onClick = onOpenSettings) { Text("Open Settings") }
                 else -> Unit
             }
         }

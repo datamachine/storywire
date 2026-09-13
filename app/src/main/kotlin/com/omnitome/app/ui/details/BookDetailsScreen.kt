@@ -68,6 +68,7 @@ fun BookDetailsScreen(
     onPlay: () -> Unit,
     onBookmarks: () -> Unit = {},
     onHistory: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val vm: BookDetailsViewModel = viewModel(factory = BookDetailsViewModel.factory(bookId))
     val book by vm.book.collectAsStateWithLifecycle()
@@ -132,6 +133,7 @@ fun BookDetailsScreen(
                 OfflineDownloadState.WAITING_FOR_WIFI,
                 -> cancelDownload
                 OfflineDownloadState.DOWNLOADING -> pauseDownload
+                OfflineDownloadState.NEEDS_SIGN_IN -> onOpenSettings
                 else -> startDownload
             }
             val isCurrentBook = playingBook?.id == b.id && playbackState.isActive

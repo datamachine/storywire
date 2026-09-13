@@ -63,6 +63,7 @@ fun ConnectionScreen(
     onCleartextAcknowledgedChanged: (Boolean) -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onBrowseLibrary: () -> Unit = {},
 ) {
     val isHttp = server.trimStart().lowercase().startsWith("http://")
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
@@ -74,7 +75,10 @@ fun ConnectionScreen(
             Text("Connected", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(state.config.address.baseUrl, style = MaterialTheme.typography.bodyMedium)
             Text("Signed in as ${state.config.username}", style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDisconnect) { Text("Disconnect") }
+            Row {
+                TextButton(onClick = onBrowseLibrary) { Text("Browse library") }
+                TextButton(onClick = onDisconnect) { Text("Disconnect") }
+            }
         } else {
             Text(
                 connectionIntroText(),
