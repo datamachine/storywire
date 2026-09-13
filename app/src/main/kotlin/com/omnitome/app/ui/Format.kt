@@ -1,5 +1,7 @@
 package com.omnitome.app.ui
 
+import kotlin.math.roundToLong
+
 /** Formats a millisecond duration as `h:mm:ss` (or `m:ss` under an hour). */
 fun formatTime(ms: Long): String {
     val totalSeconds = ms.coerceAtLeast(0L) / 1000
@@ -41,9 +43,12 @@ fun formatTimeRemaining(ms: Long, durationMs: Long): String {
 }
 
 /** Formats remaining time with explicit meaning for readers who do not infer a leading minus. */
-fun formatTimeLeft(ms: Long, durationMs: Long): String {
+fun formatTimeLeft(ms: Long, durationMs: Long, playbackSpeed: Float = 1f): String {
     val remaining = (durationMs - ms).coerceAtLeast(0L)
-    return "${formatTime(remaining)} left"
+    val safeSpeed = playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val wallClockRemaining = (remaining.toDouble() / safeSpeed).roundToLong()
+    val speedSuffix = if (kotlin.math.abs(safeSpeed - 1f) < 0.001f) "" else " at ${formatSpeed(safeSpeed)}"
+    return "${formatTime(wallClockRemaining)} left$speedSuffix"
 }
 
 private fun Long.pad(): String = toString().padStart(2, '0')

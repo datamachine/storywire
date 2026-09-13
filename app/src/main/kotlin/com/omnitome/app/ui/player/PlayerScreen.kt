@@ -376,7 +376,7 @@ private fun PlayerContent(
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatTime(shownPosition), style = MaterialTheme.typography.labelMedium)
-                Text(formatTimeLeft(shownPosition, duration), style = MaterialTheme.typography.labelMedium)
+                Text(formatTimeLeft(shownPosition, duration, state.playbackSpeed), style = MaterialTheme.typography.labelMedium)
             }
         } else {
             Text("Part elapsed · ${formatTime(state.currentPartPositionMs)}", style = MaterialTheme.typography.labelMedium)
