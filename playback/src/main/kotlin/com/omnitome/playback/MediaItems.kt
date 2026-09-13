@@ -59,6 +59,28 @@ object MediaItems {
             .build()
     }
 
+    /** Builds a playlist from the verified local realization of every catalog part. */
+    fun forLocalBook(book: Book, uris: List<android.net.Uri>): List<MediaItem> {
+        require(uris.size == book.parts.size) { "Offline audio part count changed" }
+        return book.parts.mapIndexed { index, part ->
+            val metadata = MediaMetadata.Builder()
+                .setTitle(part.title)
+                .setArtist(book.author)
+                .setAlbumTitle(book.title)
+                .setTrackNumber(index + 1)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setExtras(identityExtras(book.id, part.id))
+                .apply { book.cover?.let { setArtworkUri(it) } }
+                .build()
+            MediaItem.Builder()
+                .setMediaId(part.id)
+                .setUri(uris[index])
+                .setMediaMetadata(metadata)
+                .build()
+        }
+    }
+
     internal fun catalogBookId(item: MediaItem): String? =
         item.mediaMetadata.extras?.getString(CATALOG_BOOK_ID)
 

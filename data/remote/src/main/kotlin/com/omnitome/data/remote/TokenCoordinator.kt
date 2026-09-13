@@ -34,6 +34,23 @@ class TokenCoordinator(
         return transport.execute(request, current.accessToken)
     }
 
+    suspend fun authorizedStream(
+        request: RemoteRequest,
+        headers: Map<String, String> = emptyMap(),
+        onResponse: suspend (RemoteStreamResponse) -> Unit = {},
+        sink: suspend (ByteArray) -> Unit,
+    ): RemoteStreamResponse {
+        val streamingTransport = transport as? RemoteStreamingTransport
+            ?: throw IllegalStateException("Remote transport does not support streaming")
+        var initial = tokenStore.read() ?: throw NotAuthenticatedException()
+        cachedPair = initial
+        if (initial.expiresSoon()) initial = refresh(initial)
+        val response = streamingTransport.stream(request, initial.accessToken, headers, onResponse, sink)
+        if (response.statusCode != 401 || !request.replayable) return response
+        val current = refresh(initial)
+        return streamingTransport.stream(request, current.accessToken, headers, onResponse, sink)
+    }
+
     private suspend fun refresh(observed: TokenPair): TokenPair = refreshMutex.withLock {
             val latest = tokenStore.read() ?: throw NotAuthenticatedException()
             if (latest.accessToken != observed.accessToken) {

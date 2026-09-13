@@ -17,6 +17,7 @@ import com.omnitome.app.ui.library.LibraryScreen
 import com.omnitome.app.ui.player.MiniPlayer
 import com.omnitome.app.ui.player.PlayerScreen
 import com.omnitome.app.ui.remote.RemoteLibraryScreen
+import com.omnitome.app.ui.downloads.DownloadsScreen
 import com.omnitome.app.ui.records.BookmarksScreen
 import com.omnitome.app.ui.records.ArchiveScreen
 import com.omnitome.app.ui.records.HistoryScreen
@@ -37,6 +38,7 @@ object Routes {
     const val PLAYER = "player"
     const val SETTINGS = "settings"
     const val REMOTE_LIBRARY = "remote-library"
+    const val DOWNLOADS = "downloads"
 
     fun bookDetails(id: String) = "book/$id"
     fun bookmarks(catalogBookId: String) = "book/$catalogBookId/bookmarks"
@@ -75,11 +77,12 @@ fun OmnitomeApp(container: AppContainer) {
                 .consumeWindowInsets(innerPadding),
         ) {
             composable(Routes.LIBRARY) {
-                LibraryScreen(
+                    LibraryScreen(
                     container = container,
                     onBookClick = { id -> navController.navigate(Routes.bookDetails(id)) },
                     onSettingsClick = { navController.navigate(Routes.SETTINGS) },
-                    onRemoteLibraryClick = { navController.navigate(Routes.REMOTE_LIBRARY) },
+                        onRemoteLibraryClick = { navController.navigate(Routes.REMOTE_LIBRARY) },
+                        onDownloadsClick = { navController.navigate(Routes.DOWNLOADS) },
                 )
             }
             composable(Routes.BOOK_DETAILS) { entry ->
@@ -151,6 +154,7 @@ fun OmnitomeApp(container: AppContainer) {
                     container = container,
                     onBack = { navController.popBackStack() },
                     onOpenRecords = { navController.navigate(Routes.RETAINED_RECORDS) },
+                    onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
                 )
             }
             composable(Routes.RETAINED_RECORDS) {
@@ -187,6 +191,13 @@ fun OmnitomeApp(container: AppContainer) {
                         navController.popBackStack()
                         navController.navigate(Routes.bookDetails(id))
                     },
+                )
+            }
+            composable(Routes.DOWNLOADS) {
+                DownloadsScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onBookClick = { id -> navController.navigate(Routes.bookDetails(id)) },
                 )
             }
         }

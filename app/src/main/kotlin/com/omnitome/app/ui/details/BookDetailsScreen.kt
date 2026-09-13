@@ -47,6 +47,11 @@ import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.app.ui.formatTime
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
+import com.omnitome.model.OfflineDownload
+import com.omnitome.model.OfflineDownloadState
+import com.omnitome.app.ui.downloads.downloadAction
+import com.omnitome.app.ui.downloads.formatOfflineBytes
+import com.omnitome.app.ui.downloads.rememberDownloadStartAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,6 +65,13 @@ fun BookDetailsScreen(
 ) {
     val vm: BookDetailsViewModel = viewModel(factory = BookDetailsViewModel.factory(bookId))
     val book by vm.book.collectAsStateWithLifecycle()
+    val download by vm.download.collectAsStateWithLifecycle()
+    val startsDownload = download?.state == null || download?.state in setOf(
+        OfflineDownloadState.PAUSED,
+        OfflineDownloadState.FAILED,
+        OfflineDownloadState.NEEDS_SIGN_IN,
+    )
+    val startDownload = rememberDownloadStartAction(startsDownload, vm::toggleDownload)
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     if (confirm != null) AlertDialog(
@@ -113,6 +125,9 @@ fun BookDetailsScreen(
                 onPlayPart = { index -> vm.playPart(index); onPlay() },
                 onBookmarks = onBookmarks,
                 onHistory = onHistory,
+                download = download,
+                onDownloadAction = startDownload,
+                onRemoveDownload = vm::removeDownload,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -128,6 +143,9 @@ private fun BookDetailsContent(
     onPlayPart: (Int) -> Unit,
     onBookmarks: () -> Unit,
     onHistory: () -> Unit,
+    download: OfflineDownload?,
+    onDownloadAction: () -> Unit,
+    onRemoveDownload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val progress = book.progress
@@ -180,6 +198,51 @@ private fun BookDetailsContent(
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text(if (progress?.let { it.hasStarted && !it.isComplete } == true) "Resume" else "Play")
+                }
+            }
+            if (book.sourceRef != null) {
+                if (download == null) {
+                    OutlinedButton(onClick = onDownloadAction, modifier = Modifier.fillMaxWidth()) {
+                        Text(downloadAction(null))
+                    }
+                } else {
+                    val action = downloadAction(download.state)
+                    val totalBytes = download.totalBytes
+                    if (totalBytes != null || download.bytesDownloaded > 0L) {
+                        Spacer(Modifier.height(10.dp))
+                        if (totalBytes != null && totalBytes > 0L) {
+                            LinearProgressIndicator(
+                                progress = { (download.bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else if (download.state == OfflineDownloadState.DOWNLOADING) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Text(
+                            "${formatOfflineBytes(download.bytesDownloaded)} downloaded",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    when (download.state) {
+                        OfflineDownloadState.DOWNLOADED -> {
+                            Text(
+                                "Available for offline playback",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            OutlinedButton(onClick = onRemoveDownload, modifier = Modifier.fillMaxWidth()) {
+                                Text("Remove download")
+                            }
+                        }
+                        OfflineDownloadState.REMOVING,
+                        OfflineDownloadState.VERIFYING,
+                        -> Text(action, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else -> OutlinedButton(onClick = onDownloadAction, modifier = Modifier.fillMaxWidth()) {
+                            Text(action)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))

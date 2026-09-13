@@ -8,6 +8,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.omnitome.app.OmnitomeApplication
 import com.omnitome.app.di.AppContainer
 import com.omnitome.model.Book
+import com.omnitome.model.OfflineDownload
+import com.omnitome.model.OfflineDownloadState
+import com.omnitome.model.OfflineNetworkPolicy
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -21,6 +24,10 @@ class BookDetailsViewModel(
 
     val book: StateFlow<Book?> = container.libraryRepository.observeBooks()
         .map { list -> list.firstOrNull { it.id == bookId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val download: StateFlow<OfflineDownload?> = container.offlineDownloadRepository
+        .observeDownload(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Resumes from saved progress (or the start if none). */
@@ -45,6 +52,38 @@ class BookDetailsViewModel(
         viewModelScope.launch {
             container.deleteBook(bookId)
             onDeleted()
+        }
+    }
+
+    fun download() {
+        viewModelScope.launch {
+            book.value?.let { container.downloadCoordinator.enqueue(it, OfflineNetworkPolicy.UNMETERED) }
+        }
+    }
+
+    fun pauseDownload() = viewModelScope.launch { container.downloadCoordinator.pause(bookId) }
+
+    fun resumeDownload() = viewModelScope.launch { container.downloadCoordinator.resume(bookId) }
+
+    fun retryDownload() = viewModelScope.launch { container.downloadCoordinator.retry(bookId) }
+
+    fun removeDownload() = viewModelScope.launch { container.downloadCoordinator.remove(bookId) }
+
+    fun toggleDownload() {
+        when (download.value?.state) {
+            null -> download()
+            OfflineDownloadState.QUEUED,
+            OfflineDownloadState.WAITING_FOR_WIFI,
+            OfflineDownloadState.DOWNLOADING,
+            OfflineDownloadState.VERIFYING,
+            -> pauseDownload()
+            OfflineDownloadState.PAUSED -> resumeDownload()
+            OfflineDownloadState.NEEDS_SIGN_IN,
+            OfflineDownloadState.FAILED,
+            -> retryDownload()
+            OfflineDownloadState.DOWNLOADED,
+            OfflineDownloadState.REMOVING,
+            -> Unit
         }
     }
 

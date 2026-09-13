@@ -28,9 +28,13 @@ deletion API.
 
 The current remote slice supports one Audiobookshelf account, library selection, paginated
 browsing, selected-book metadata import, authenticated cover caching, direct-play session
-negotiation, local resume progress, and background playback through the same player service.
-Listening progress is currently local to Omnitome; server progress synchronization, downloads,
-transcoding, automatic discovery, and multiple simultaneous accounts are not supported.
+negotiation, local resume progress, background playback through the same player service, and
+explicit complete-book offline downloads. Downloads default to unmetered networks, resume from
+durable checkpoints, verify each part before publishing it, and play from app-private storage
+before attempting a remote session. Verified downloads remain playable when the Audiobookshelf
+account is disconnected; incomplete remote transfers are discarded during disconnect cleanup.
+Listening progress is currently local to Omnitome; server progress synchronization, transcoding,
+automatic discovery, automatic downloads, and multiple simultaneous accounts are not supported.
 
 The connection form accepts any reachable endpoint that follows the configured URL policy:
 
@@ -138,7 +142,7 @@ plays*:
 :core:model    domain models (Book, BookPart, Chapter, PlaybackProgress,
                PlaybackResource, BookMath) — no playback or storage logic
 :data:local    SAF interaction, Room catalog, metadata + chapter extraction,
-               part ordering, book assembly → LocalLibraryRepository
+               part ordering, book assembly, offline manifests/files → LocalLibraryRepository
 :data:remote   Audiobookshelf URL policy, JWT/Keystore auth, source mapping,
                authenticated covers, direct-play session and media resolution
 :playback      Media3 ExoPlayer + MediaSessionService, whole-book progress math
@@ -153,6 +157,8 @@ local files (content:// URIs) ──────┐
                                     ├─→ Book → BookPart
 Audiobookshelf source references ───┘       ↓
                                   PlaybackResource.Local/Source
+        ↓
+  Offline manifest (optional) → local MediaItems
         ↓
   MediaItems (Book → MediaItem list)
         ↓
@@ -189,6 +195,9 @@ never touches ExoPlayer directly.
   2.3.11 (the newest available line — there is no KSP 2.4.x yet).
 - **No automatic scanning or metadata scraping.** Local imports are user-selected, and remote
   metadata is requested only for a selected Audiobookshelf item.
+- **Offline downloads are intentionally conservative.** V1 downloads every source-backed part of
+  a book, keeps files in no-backup app-private storage, requires a 256 MB free-space reserve, and
+  does not evict, transcode, export, or synchronize download progress with Audiobookshelf.
 - **Audiobookshelf 2.36.0 LAN protocol verified.** The opt-in Kotlin live test covers login,
   refresh, browsing, metadata, direct-play negotiation, authenticated byte ranges, session close,
   and logout. See [verification notes](docs/superpowers/plans/audiobookshelf-verification.md)

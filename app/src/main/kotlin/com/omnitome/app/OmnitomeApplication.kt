@@ -4,6 +4,7 @@ import android.app.Application
 import com.omnitome.app.di.AppContainer
 import com.omnitome.playback.PlaybackServiceDependencies
 import com.omnitome.playback.RemotePlaybackResolver
+import com.omnitome.playback.OfflinePlaybackResolver
 import com.omnitome.model.Book
 import com.omnitome.model.records.RecordsRepository
 
@@ -18,6 +19,8 @@ class OmnitomeApplication : Application(), PlaybackServiceDependencies {
     }
 
     override fun remotePlaybackResolver(): RemotePlaybackResolver? = container.remotePlaybackResolver
+
+    override fun offlinePlaybackResolver(): OfflinePlaybackResolver = container.offlinePlaybackResolver
 
     override fun onPlaybackStopped() = container.cancelSleepTimer()
 

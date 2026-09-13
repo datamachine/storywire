@@ -3,6 +3,8 @@ package com.omnitome.app.di
 import android.content.Context
 import com.omnitome.data.local.LocalLibraryRepository
 import com.omnitome.data.remote.AudiobookshelfClient
+import com.omnitome.data.remote.AudiobookshelfDownloadBackend
+import com.omnitome.data.remote.AudiobookshelfDownloadTransport
 import com.omnitome.data.remote.AudiobookshelfPlaybackResolver
 import com.omnitome.data.remote.AudiobookshelfServicePlaybackResolver
 import com.omnitome.data.remote.AudiobookshelfSource
@@ -47,6 +49,8 @@ class RemoteConnectionCoordinator(
     private val recordsRepository: RecordsRepository,
     private val playbackController: PlaybackController,
     private val onResolverChanged: (RemotePlaybackResolver?) -> Unit,
+    private val onDownloadBackendChanged: (AudiobookshelfDownloadBackend?) -> Unit = {},
+    private val preserveOfflineBooksForAccount: suspend (String) -> Set<String> = { emptySet() },
     private val onPlaybackStopped: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
@@ -186,6 +190,7 @@ class RemoteConnectionCoordinator(
         }
         active = null
         onResolverChanged(null)
+        onDownloadBackendChanged(null)
         val error = try {
             old?.coordinator?.disconnect()
             null
@@ -194,7 +199,7 @@ class RemoteConnectionCoordinator(
         }
         try { connectionStore.clear() } catch (_: Exception) { }
         old?.config?.connectionId?.let {
-            try { localLibrary.deleteBooksForSource(it) } catch (_: Exception) { }
+            detachRemoteCatalog(it)
         }
         try { old?.artwork?.clear() } catch (_: Exception) { }
         _state.value = RemoteConnectionState(errorMessage = error?.safeMessage())
@@ -214,8 +219,14 @@ class RemoteConnectionCoordinator(
         val resolver = AudiobookshelfServicePlaybackResolver(
             AudiobookshelfPlaybackResolver(coordinator, config.address, account),
         )
+        val downloadBackend = AudiobookshelfDownloadBackend(
+            account = account,
+            source = source,
+            transport = AudiobookshelfDownloadTransport(coordinator, config.address, account),
+        )
         active = ActiveConnection(config, coordinator, source, artwork, resolver)
         onResolverChanged(resolver)
+        onDownloadBackendChanged(downloadBackend)
         _state.value = RemoteConnectionState(config = config)
     }
 
@@ -224,14 +235,26 @@ class RemoteConnectionCoordinator(
         retirePlaybackAndDetach(old.config.connectionId)
         active = null
         onResolverChanged(null)
+        onDownloadBackendChanged(null)
         try {
             old.coordinator.disconnect()
         } catch (_: Exception) {
             // Local cleanup must complete even when the server is offline.
         }
         try { connectionStore.clear() } catch (_: Exception) { }
-        try { localLibrary.deleteBooksForSource(old.config.connectionId) } catch (_: Exception) { }
+        detachRemoteCatalog(old.config.connectionId)
         try { old.artwork.clear() } catch (_: Exception) { }
+    }
+
+    private suspend fun detachRemoteCatalog(connectionId: String) {
+        val preserved = try {
+            preserveOfflineBooksForAccount(connectionId)
+        } catch (_: Exception) {
+            // Retain the catalog if download state cannot be inspected; this protects offline
+            // playback from a cleanup failure and lets the next startup reconcile it.
+            return
+        }
+        try { localLibrary.deleteBooksForSource(connectionId, preserved) } catch (_: Exception) { }
     }
 
     private suspend fun retirePlaybackAndDetach(connectionId: String) {

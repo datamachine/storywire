@@ -52,6 +52,9 @@ interface CatalogDao {
     @Query("DELETE FROM books WHERE sourceConnectionId = :connectionId")
     suspend fun deleteBooksForSource(connectionId: String)
 
+    @Query("DELETE FROM books WHERE sourceConnectionId = :connectionId AND id NOT IN (:preservedBookIds)")
+    suspend fun deleteBooksForSourceExcept(connectionId: String, preservedBookIds: List<String>)
+
     @Query("DELETE FROM book_parts WHERE bookId = :bookId")
     suspend fun deletePartsForBook(bookId: String)
 

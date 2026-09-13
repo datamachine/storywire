@@ -1,8 +1,14 @@
 package com.omnitome.app.di
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.omnitome.data.local.PreferencesStore
 import com.omnitome.data.local.createLocalData
+import com.omnitome.data.remote.AudiobookshelfDownloadBackend
+import com.omnitome.app.download.DownloadCoordinator
+import com.omnitome.app.download.DownloadScheduler
+import com.omnitome.app.download.CatalogOfflinePlaybackResolver
 import com.omnitome.playback.AccelerometerMotionResetMonitor
 import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
@@ -17,7 +23,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import com.omnitome.model.Book
+import com.omnitome.model.OfflineNetworkPolicy
 
 /**
  * Manual dependency assembly. Small enough that Hilt would add ceremony without buying anything
@@ -34,6 +42,27 @@ class AppContainer(context: Context) {
     private val localData = createLocalData(appContext)
 
     val libraryRepository = localData.library
+
+    val offlineDownloadRepository = localData.downloads
+
+    val offlinePlaybackResolver = CatalogOfflinePlaybackResolver(offlineDownloadRepository)
+
+    private val downloadScheduler = DownloadScheduler(appContext)
+
+    @Volatile
+    var remoteDownloadBackend: AudiobookshelfDownloadBackend? = null
+        private set
+
+    val downloadCoordinator = DownloadCoordinator(
+        downloads = offlineDownloadRepository,
+        backendProvider = { remoteDownloadBackend },
+        bookProvider = { bookId -> libraryRepository.book(bookId) },
+        onScheduled = { bookId, requiresUnmetered ->
+            downloadScheduler.schedule(bookId, requiresUnmetered)
+        },
+        networkAllowed = ::isDownloadNetworkAllowed,
+        onCancelled = downloadScheduler::cancel,
+    )
 
     val recordsRepository = localData.records
 
@@ -69,6 +98,15 @@ class AppContainer(context: Context) {
         recordsRepository = recordsRepository,
         playbackController = playbackController,
         onResolverChanged = { remotePlaybackResolver = it },
+        onDownloadBackendChanged = { backend ->
+            remoteDownloadBackend = backend
+            backend?.let { active ->
+                applicationScope.launch {
+                    downloadCoordinator.scheduleQueued(active.account.connectionId)
+                }
+            }
+        },
+        preserveOfflineBooksForAccount = { connectionId -> downloadCoordinator.preserveCompletedForAccount(connectionId) },
         onPlaybackStopped = ::cancelSleepTimer,
     )
 
@@ -76,7 +114,12 @@ class AppContainer(context: Context) {
     private val operations = Mutex()
     private var restored = false
 
-    init { remoteConnectionCoordinator.restore() }
+    init {
+        applicationScope.launch {
+            downloadCoordinator.reconcile()
+            remoteConnectionCoordinator.restore()
+        }
+    }
 
     /** Starts the sleep timer to pause playback after [durationMs]. */
     fun startSleepTimer(durationMs: Long) {
@@ -90,6 +133,15 @@ class AppContainer(context: Context) {
 
     private fun invalidatePendingSleepTimerStart() {
         sleepTimerStarts.cancelPendingStart()
+    }
+
+    private fun isDownloadNetworkAllowed(policy: OfflineNetworkPolicy): Boolean {
+        val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
+        val network = connectivity.activeNetwork ?: return false
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        return policy == OfflineNetworkPolicy.ANY ||
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     /** Restores the most recently played, unfinished book (paused) on app start. */
@@ -148,6 +200,7 @@ class AppContainer(context: Context) {
         }
         recordsRepository.detach(setOf(bookId))
         libraryRepository.deleteBook(bookId)
+        offlineDownloadRepository.remove(bookId)
     }
 
     suspend fun clearLibrary() = operations.withLock {
@@ -155,6 +208,8 @@ class AppContainer(context: Context) {
         cancelSleepTimer()
         playbackController.stopAndFlush()
         recordsRepository.detach(bookIds)
+        val downloadIds = offlineDownloadRepository.observeDownloads().first().map { it.bookId }
         libraryRepository.clearLibrary()
+        downloadIds.forEach { offlineDownloadRepository.remove(it) }
     }
 }

@@ -35,6 +35,21 @@ interface RemoteAuthTransport {
     suspend fun execute(request: RemoteRequest, accessToken: String): RemoteResponse
 }
 
+data class RemoteStreamResponse(
+    val statusCode: Int,
+    val headers: Map<String, String> = emptyMap(),
+)
+
+interface RemoteStreamingTransport {
+    suspend fun stream(
+        request: RemoteRequest,
+        accessToken: String,
+        headers: Map<String, String> = emptyMap(),
+        onResponse: suspend (RemoteStreamResponse) -> Unit = {},
+        sink: suspend (ByteArray) -> Unit,
+    ): RemoteStreamResponse
+}
+
 enum class RemoteMethod {
     GET,
     POST,

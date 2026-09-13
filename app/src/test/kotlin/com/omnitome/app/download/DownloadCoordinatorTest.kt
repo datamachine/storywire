@@ -1,0 +1,229 @@
+package com.omnitome.app.download
+
+import com.omnitome.data.local.OfflineDownloadFileStore
+import com.omnitome.data.local.OfflineDownloadRepository
+import com.omnitome.data.remote.AudioDownloadRequest
+import com.omnitome.data.remote.AudioDownloadResponse
+import com.omnitome.data.remote.AudiobookshelfDownloadBackend
+import com.omnitome.data.remote.AudioDownloadTransport
+import com.omnitome.model.Book
+import com.omnitome.model.BookPart
+import com.omnitome.model.OfflineDownload
+import com.omnitome.model.OfflineDownloadManifest
+import com.omnitome.model.OfflineDownloadPart
+import com.omnitome.model.OfflineDownloadState
+import com.omnitome.model.OfflineNetworkPolicy
+import com.omnitome.model.PlaybackResource
+import com.omnitome.model.source.BookSource
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourceLibrary
+import com.omnitome.model.source.SourcePage
+import java.nio.file.Files
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DownloadCoordinatorTest {
+    private val root = Files.createTempDirectory("coordinator-test").toFile()
+
+    @After
+    fun tearDown() {
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun coordinatorPublishesBookOnlyAfterAllPartsVerify() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val backend = fakeBackend()
+        val coordinator = DownloadCoordinator(repository, { backend }, { book })
+
+        coordinator.enqueue(book, OfflineNetworkPolicy.ANY).getOrThrow()
+        coordinator.runOnce(book.id).getOrThrow()
+
+        assertEquals(OfflineDownloadState.DOWNLOADED, repository.current!!.state)
+        assertEquals(5L, repository.current!!.totalBytes)
+        val generation = repository.current!!.generation
+        assertEquals(listOf(generation), repository.fileStore().publishedGenerations(book.id))
+        assertTrue(repository.fileStore().publishedFile(book.id, generation, 0).isFile)
+    }
+
+    @Test
+    fun terminalServerResponsesAreNotRetriedAsNetworkFailures() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val backend = fakeBackend(
+            response = AudioDownloadResponse(403, null, null, null, null, null),
+        )
+        val coordinator = DownloadCoordinator(repository, { backend }, { book })
+
+        coordinator.enqueue(book, OfflineNetworkPolicy.ANY).getOrThrow()
+        val result = coordinator.runOnce(book.id)
+
+        assertTrue(result.isFailure)
+        assertEquals(OfflineDownloadState.FAILED, repository.current!!.state)
+        assertEquals("DOWNLOAD_NOT_ALLOWED", repository.current!!.errorCategory)
+    }
+
+    @Test
+    fun coordinatorStopsBeforeTransferWhenStorageReserveIsUnavailable() = runBlocking {
+        val repository = FakeDownloadRepository(
+            OfflineDownloadFileStore(root),
+            availableBytes = 256L * 1024L * 1024L - 1L,
+        )
+        val coordinator = DownloadCoordinator(repository, { fakeBackend() }, { book })
+
+        coordinator.enqueue(book, OfflineNetworkPolicy.ANY).getOrThrow()
+        val result = coordinator.runOnce(book.id)
+
+        assertTrue(result.isFailure)
+        assertEquals(OfflineDownloadState.FAILED, repository.current!!.state)
+        assertEquals("STORAGE_FULL", repository.current!!.errorCategory)
+    }
+
+    @Test
+    fun removingDownloadCancelsItsScheduledWork() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val cancelled = mutableListOf<String>()
+        val coordinator = DownloadCoordinator(
+            repository,
+            { fakeBackend() },
+            { book },
+            onCancelled = cancelled::add,
+        )
+
+        coordinator.enqueue(book, OfflineNetworkPolicy.ANY).getOrThrow()
+        coordinator.remove(book.id)
+
+        assertEquals(listOf(book.id), cancelled)
+    }
+
+    private fun fakeBackend(
+        response: AudioDownloadResponse = AudioDownloadResponse(200, 5L, 5L, "\"etag\"", null, null),
+    ) = AudiobookshelfDownloadBackend(
+        account = account,
+        source = object : BookSource {
+            override suspend fun libraries(): List<SourceLibrary> = emptyList()
+            override suspend fun books(libraryId: String, page: Int): SourcePage = SourcePage(emptyList(), null)
+            override suspend fun book(ref: SourceBookRef): Book = book
+        },
+        transport = object : AudioDownloadTransport {
+            override suspend fun stream(
+                request: AudioDownloadRequest,
+                onResponse: suspend (AudioDownloadResponse) -> Unit,
+                sink: suspend (ByteArray) -> Unit,
+            ): AudioDownloadResponse {
+                onResponse(response)
+                if (response.statusCode in 200..299) sink("audio".encodeToByteArray())
+                return response
+            }
+        },
+    )
+
+    private class FakeDownloadRepository(
+        private val files: OfflineDownloadFileStore,
+        private val availableBytes: Long = Long.MAX_VALUE,
+    ) : OfflineDownloadRepository {
+        private val flow = MutableStateFlow<OfflineDownload?>(null)
+        private var manifestValue: OfflineDownloadManifest? = null
+        private val partValues = mutableListOf<OfflineDownloadPart>()
+        val current: OfflineDownload? get() = flow.value
+
+        override fun observeDownloads(): Flow<List<OfflineDownload>> = flow.map { listOfNotNull(it) }
+        override fun observeDownload(bookId: String): Flow<OfflineDownload?> = flow
+        override suspend fun find(bookId: String): OfflineDownload? = flow.value
+        override suspend fun manifest(bookId: String): OfflineDownloadManifest? = manifestValue
+
+        override suspend fun createManifest(
+            book: Book,
+            generation: String,
+            networkPolicy: OfflineNetworkPolicy,
+        ): OfflineDownloadManifest {
+            val parts = book.parts.mapIndexed { index, part ->
+                OfflineDownloadPart(book.id, generation, part.id, index, null, null, null, "$index.audio", 0L, false, null)
+            }
+            manifestValue = OfflineDownloadManifest(book.id, generation, parts)
+            partValues.clear()
+            partValues += parts
+            flow.value = OfflineDownload(
+                bookId = book.id,
+                accountConnectionId = account.connectionId,
+                generation = generation,
+                state = OfflineDownloadState.QUEUED,
+                networkPolicy = networkPolicy,
+                bytesDownloaded = 0L,
+                totalBytes = null,
+                completedParts = 0,
+                totalParts = parts.size,
+                errorCategory = null,
+                errorMessage = null,
+                createdAtMs = 1L,
+                updatedAtMs = 1L,
+            )
+            return manifestValue!!
+        }
+
+        override suspend fun parts(bookId: String): List<OfflineDownloadPart> = partValues.toList()
+
+        override suspend fun updateState(bookId: String, generation: String, state: OfflineDownloadState, errorCategory: String?, errorMessage: String?) {
+            flow.value = flow.value!!.copy(state = state, errorCategory = errorCategory, errorMessage = errorMessage)
+        }
+
+        override suspend fun updatePartProgress(bookId: String, partId: String, generation: String, bytes: Long, etag: String?, lastModified: String?) {
+            partValues.replacePart(partId) { it.copy(bytesDownloaded = bytes, etag = etag, lastModified = lastModified) }
+        }
+
+        override suspend fun updatePartMetadata(bookId: String, partId: String, generation: String, expectedBytes: Long, etag: String?, lastModified: String?) {
+            partValues.replacePart(partId) { it.copy(expectedBytes = expectedBytes, etag = etag, lastModified = lastModified) }
+            flow.value = flow.value!!.copy(totalBytes = partValues.mapNotNull { it.expectedBytes }.takeIf { it.size == partValues.size }?.sum())
+        }
+
+        override suspend fun publishPart(bookId: String, partId: String, generation: String, sha256: String) {
+            val part = partValues.first { it.sourcePartId == partId }
+            files.publishPart(bookId, generation, part.order)
+            partValues.replacePart(partId) { it.copy(complete = true, sha256 = sha256, bytesDownloaded = 5L) }
+            manifestValue = manifestValue!!.copy(parts = partValues.toList())
+        }
+
+        override suspend fun localParts(bookId: String): List<android.net.Uri>? = null
+        override suspend fun remove(bookId: String) = Unit
+        override suspend fun deleteForAccount(connectionId: String) = Unit
+        override suspend fun preserveCompletedForAccount(connectionId: String): Set<String> = emptySet()
+        override suspend fun reconcileFiles() = Unit
+        override fun fileStore(): OfflineDownloadFileStore = files
+        override fun offlineBytes(): Long = 0L
+        override fun availableBytes(): Long = availableBytes
+
+        private fun MutableList<OfflineDownloadPart>.replacePart(id: String, transform: (OfflineDownloadPart) -> OfflineDownloadPart) {
+            val index = indexOfFirst { it.sourcePartId == id }
+            this[index] = transform(this[index])
+        }
+    }
+
+    private companion object {
+        val account = SourceAccount("connection", "user")
+        val sourceRef = SourceBookRef(account, "library", "item")
+        val book = Book(
+            id = "book",
+            title = "Book",
+            author = "Author",
+            seriesName = null,
+            seriesPosition = null,
+            description = null,
+            cover = null,
+            totalDurationMs = 5_000L,
+            parts = listOf(
+                BookPart("part-1", "Part 1", 0, 5_000L, PlaybackResource.Source(com.omnitome.model.source.SourcePartRef(sourceRef, "file-1"))),
+            ),
+            chapters = emptyList(),
+            progress = null,
+            addedAtMs = 1L,
+            lastPlayedAtMs = null,
+            sourceRef = sourceRef,
+        )
+    }
+}

@@ -68,10 +68,15 @@ class LocalLibraryRepository(
         )
     }
 
-    /** Removes only records belonging to one remote account; local imports are untouched. */
-    suspend fun deleteBooksForSource(connectionId: String) = withContext(Dispatchers.IO) {
-        dao.booksForSource(connectionId).forEach(::deleteCover)
-        dao.deleteBooksForSource(connectionId)
+    /** Removes remote records while retaining verified books selected for offline playback. */
+    suspend fun deleteBooksForSource(connectionId: String, preservedBookIds: Set<String> = emptySet()) = withContext(Dispatchers.IO) {
+        val bookIds = dao.booksForSource(connectionId)
+        bookIds.filterNot(preservedBookIds::contains).forEach(::deleteCover)
+        if (preservedBookIds.isEmpty()) {
+            dao.deleteBooksForSource(connectionId)
+        } else {
+            dao.deleteBooksForSourceExcept(connectionId, preservedBookIds.toList())
+        }
     }
 
     /** Returns catalog IDs so callers can detach personal records before source deletion. */

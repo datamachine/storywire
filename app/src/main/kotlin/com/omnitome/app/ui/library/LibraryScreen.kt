@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,10 +68,12 @@ fun LibraryScreen(
     onBookClick: (String) -> Unit,
     onSettingsClick: () -> Unit,
     onRemoteLibraryClick: () -> Unit,
+    onDownloadsClick: () -> Unit,
 ) {
     val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory)
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
+    val downloadedIds by vm.downloadedIds.collectAsStateWithLifecycle()
     val importError by vm.importError.collectAsStateWithLifecycle()
     val isImporting by vm.isImporting.collectAsStateWithLifecycle()
     val connection by container.remoteConnectionCoordinator.state.collectAsStateWithLifecycle()
@@ -101,6 +104,9 @@ fun LibraryScreen(
                             Icon(Icons.Filled.Cloud, contentDescription = "Audiobookshelf library")
                         }
                     }
+                    IconButton(onClick = onDownloadsClick) {
+                        Icon(Icons.Filled.Download, contentDescription = "Offline downloads")
+                    }
                     IconButton(onClick = onSettingsClick) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
@@ -129,13 +135,15 @@ fun LibraryScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         val books = uiState.books
-        val continueListening = remember(books) {
-            books.filter { it.progress?.let { progress -> progress.hasStarted && !progress.isComplete } == true }
+        var offlineOnly by remember { mutableStateOf(false) }
+        val visibleBooks = if (offlineOnly) books.filter { it.id in downloadedIds } else books
+        val continueListening = remember(visibleBooks) {
+            visibleBooks.filter { it.progress?.let { progress -> progress.hasStarted && !progress.isComplete } == true }
                 .maxByOrNull { it.lastPlayedAtMs ?: 0L }
         }
-        val filtered = remember(books, searchQuery) {
-            if (searchQuery.isBlank()) books.filter { it.id != continueListening?.id }
-            else books.filter {
+        val filtered = remember(visibleBooks, searchQuery) {
+            if (searchQuery.isBlank()) visibleBooks.filter { it.id != continueListening?.id }
+            else visibleBooks.filter {
                 it.title.contains(searchQuery, ignoreCase = true) ||
                     it.author?.contains(searchQuery, ignoreCase = true) == true
             }
@@ -153,6 +161,12 @@ fun LibraryScreen(
                 isImporting = isImporting,
                 modifier = Modifier.padding(padding),
             )
+            offlineOnly && visibleBooks.isEmpty() -> Box(
+                Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("No downloaded books yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             else -> {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 140.dp),
@@ -167,6 +181,20 @@ fun LibraryScreen(
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                                 Text("Adding audiobook…", modifier = Modifier.padding(top = 8.dp))
                             }
+                        }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.FilterChip(
+                                selected = !offlineOnly,
+                                onClick = { offlineOnly = false },
+                                label = { Text("All") },
+                            )
+                            androidx.compose.material3.FilterChip(
+                                selected = offlineOnly,
+                                onClick = { offlineOnly = true },
+                                label = { Text("Downloaded") },
+                            )
                         }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {

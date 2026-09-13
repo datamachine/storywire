@@ -1,0 +1,321 @@
+package com.omnitome.app.download
+
+import com.omnitome.data.local.OfflineDownloadRepository
+import com.omnitome.data.remote.AudioDownloadRequest
+import com.omnitome.data.remote.AudioDownloadResponse
+import com.omnitome.data.remote.AudiobookshelfDownloadBackend
+import com.omnitome.data.remote.RemoteHttpException
+import com.omnitome.model.Book
+import com.omnitome.model.OfflineDownload
+import com.omnitome.model.OfflineDownloadState
+import com.omnitome.model.OfflineNetworkPolicy
+import com.omnitome.model.PlaybackResource
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+/** Serializes complete-book transfers and owns the publication boundary. */
+class DownloadCoordinator(
+    private val downloads: OfflineDownloadRepository,
+    private val backendProvider: () -> AudiobookshelfDownloadBackend?,
+    private val bookProvider: suspend (String) -> Book?,
+    private val onScheduled: (String, Boolean) -> Unit = { _, _ -> },
+    private val networkAllowed: (OfflineNetworkPolicy) -> Boolean = { true },
+    private val onCancelled: (String) -> Unit = {},
+) {
+    private val transferLock = Mutex()
+    private val runningJobs = ConcurrentHashMap<String, Job>()
+
+    suspend fun enqueue(book: Book, networkPolicy: OfflineNetworkPolicy): Result<OfflineDownload> = try {
+        val backend = backendProvider() ?: error("Audiobookshelf connection is not active")
+        val sourceRef = book.sourceRef ?: error("Only Audiobookshelf books can be downloaded")
+        require(sourceRef.account == backend.account) { "Source account does not match the active connection" }
+        val fresh = backend.source.book(sourceRef)
+        require(fresh.id == book.id) { "Audiobookshelf returned a different book identity" }
+        val manifest = downloads.createManifest(fresh, networkPolicy = networkPolicy)
+        downloads.updateState(book.id, manifest.generation, OfflineDownloadState.QUEUED)
+        onScheduled(book.id, networkPolicy == OfflineNetworkPolicy.UNMETERED)
+        Result.success(checkNotNull(downloads.find(book.id)))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
+    suspend fun runOnce(bookId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val owner = currentCoroutineContext()[Job]
+        if (owner != null) runningJobs[bookId] = owner
+        try {
+            transferLock.withLock {
+            val download = downloads.find(bookId)
+                ?: return@withLock Result.failure(IllegalArgumentException("Download is not queued"))
+            val manifest = downloads.manifest(bookId)
+                ?: return@withLock Result.failure(IllegalStateException("Download manifest is missing"))
+            if (!networkAllowed(download.networkPolicy)) {
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.WAITING_FOR_WIFI)
+                return@withLock Result.failure(IllegalStateException("The selected network is unavailable for this download"))
+            }
+            if (downloads.availableBytes() < MIN_FREE_STORAGE_BYTES) {
+                downloads.updateState(
+                    bookId,
+                    download.generation,
+                    OfflineDownloadState.FAILED,
+                    "STORAGE_FULL",
+                    "At least 256 MB of free storage is required to download audio.",
+                )
+                return@withLock Result.failure(IllegalStateException("Not enough free storage for an offline download"))
+            }
+            val backend = backendProvider()
+            if (backend == null) {
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN)
+                return@withLock Result.failure(IllegalStateException("Audiobookshelf authentication is required"))
+            }
+            val book = bookProvider(bookId)
+                ?: return@withLock Result.failure(IllegalArgumentException("Book is no longer in the catalog"))
+            if (book.sourceRef?.account != backend.account) {
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN)
+                return@withLock Result.failure(IllegalStateException("Audiobookshelf account changed"))
+            }
+
+            try {
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.DOWNLOADING)
+                for (part in manifest.parts.sortedBy { it.order }) {
+                    if (part.complete && publishedFile(bookId, download.generation, part.order).isFile) continue
+                    val sourcePart = book.parts.firstOrNull { it.id == part.sourcePartId }?.resource
+                        as? PlaybackResource.Source
+                        ?: error("Download source part is missing")
+                    transferPart(
+                        bookId = bookId,
+                        generation = download.generation,
+                        partId = part.sourcePartId,
+                        partIndex = part.order,
+                        offset = part.bytesDownloaded,
+                        etag = part.etag,
+                        lastModified = part.lastModified,
+                        ref = sourcePart.ref,
+                        backend = backend,
+                    )
+                }
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.VERIFYING)
+                val finalManifest = downloads.manifest(bookId)
+                if (finalManifest?.isComplete != true) {
+                    error("Offline download did not produce a complete manifest")
+                }
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.DOWNLOADED)
+                Result.success(Unit)
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable) {
+                    downloads.updateState(bookId, download.generation, OfflineDownloadState.PAUSED)
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                val (category, message, state) = error.downloadFailure()
+                downloads.updateState(bookId, download.generation, state, category, message)
+                Result.failure(error)
+            }
+            }
+        } finally {
+            if (owner != null) runningJobs.remove(bookId, owner)
+        }
+    }
+
+    suspend fun pause(bookId: String) {
+        val download = downloads.find(bookId) ?: return
+        runningJobs[bookId]?.cancel()
+        downloads.updateState(bookId, download.generation, OfflineDownloadState.PAUSED)
+    }
+
+    suspend fun resume(bookId: String) {
+        val download = downloads.find(bookId) ?: return
+        downloads.updateState(bookId, download.generation, OfflineDownloadState.QUEUED)
+        onScheduled(bookId, download.networkPolicy == OfflineNetworkPolicy.UNMETERED)
+    }
+
+    suspend fun retry(bookId: String) = resume(bookId)
+
+    suspend fun cancel(bookId: String) = remove(bookId)
+
+    suspend fun remove(bookId: String) {
+        onCancelled(bookId)
+        runningJobs[bookId]?.cancel()
+        downloads.remove(bookId)
+    }
+
+    suspend fun reconcile() = withContext(Dispatchers.IO) { downloads.reconcileFiles() }
+
+    suspend fun removeForAccount(connectionId: String) = transferLock.withLock {
+        val rows = downloads.observeDownloads().first().filter { it.accountConnectionId == connectionId }
+        rows.forEach {
+            onCancelled(it.bookId)
+            runningJobs[it.bookId]?.cancel()
+        }
+        downloads.deleteForAccount(connectionId)
+    }
+
+    /** Keeps verified books playable after disconnecting while removing resumable remote work. */
+    suspend fun preserveCompletedForAccount(connectionId: String): Set<String> = transferLock.withLock {
+        val rows = downloads.observeDownloads().first().filter { it.accountConnectionId == connectionId }
+        rows.filter { it.state != OfflineDownloadState.DOWNLOADED }.forEach {
+            onCancelled(it.bookId)
+            runningJobs[it.bookId]?.cancel()
+        }
+        downloads.preserveCompletedForAccount(connectionId)
+    }
+
+    suspend fun scheduleQueued(connectionId: String) {
+        downloads.observeDownloads().first()
+            .filter { it.accountConnectionId == connectionId }
+            .filter { it.state == OfflineDownloadState.QUEUED || it.state == OfflineDownloadState.WAITING_FOR_WIFI }
+            .forEach { download ->
+                onScheduled(download.bookId, download.networkPolicy == OfflineNetworkPolicy.UNMETERED)
+            }
+    }
+
+    private suspend fun transferPart(
+        bookId: String,
+        generation: String,
+        partId: String,
+        partIndex: Int,
+        offset: Long,
+        etag: String?,
+        lastModified: String?,
+        ref: com.omnitome.model.source.SourcePartRef,
+        backend: AudiobookshelfDownloadBackend,
+    ) {
+        val partial = downloads.fileStore().partialFile(bookId, generation, partIndex)
+        var currentOffset = partial.length().coerceAtLeast(0L)
+        if (currentOffset != offset) {
+            downloads.updatePartProgress(bookId, partId, generation, currentOffset, etag, lastModified)
+        }
+        var attempt = 0
+        while (true) {
+            try {
+                var writeOffset = currentOffset
+                val requestedOffset = writeOffset
+                var restartFromBeginning = false
+                var responseBeforeBytes: AudioDownloadResponse? = null
+                val response = backend.transport.stream(
+                    request = AudioDownloadRequest(ref, writeOffset, etag ?: lastModified),
+                    onResponse = { responseInfo ->
+                        responseBeforeBytes = responseInfo
+                        if (writeOffset > 0L && responseInfo.statusCode == 200) {
+                            partial.delete()
+                            writeOffset = 0L
+                            currentOffset = 0L
+                            restartFromBeginning = true
+                            downloads.updatePartProgress(bookId, partId, generation, 0L, null, null)
+                        }
+                    },
+                    sink = { bytes ->
+                        downloads.fileStore().writeAt(partial, writeOffset, bytes)
+                        writeOffset += bytes.size
+                        downloads.fileStore().sync(partial)
+                        val checkpoint = responseBeforeBytes
+                        downloads.updatePartProgress(
+                            bookId,
+                            partId,
+                            generation,
+                            writeOffset,
+                            checkpoint?.etag ?: etag,
+                            checkpoint?.lastModified ?: lastModified,
+                        )
+                    },
+                )
+                if (response.statusCode == 416 && attempt == 0) {
+                    partial.delete()
+                    currentOffset = 0L
+                    downloads.updatePartProgress(bookId, partId, generation, 0L, null, null)
+                    attempt++
+                    continue
+                }
+                if (response.statusCode == 401) throw AuthenticationDownloadException()
+                if (response.statusCode == 403) throw DownloadPermissionException()
+                if (response.statusCode !in 200..299) throw RemoteHttpException(response.statusCode, "audio download")
+                if (restartFromBeginning) currentOffset = 0L
+                currentOffset = partial.length()
+                val contentLength = response.contentLength
+                val totalLength = response.totalLength ?: contentLength?.let {
+                    if (response.statusCode == 206) requestedOffset + it else it
+                }
+                totalLength?.let {
+                    downloads.updatePartMetadata(
+                        bookId,
+                        partId,
+                        generation,
+                        it,
+                        response.etag ?: etag,
+                        response.lastModified ?: lastModified,
+                    )
+                }
+                if (totalLength != null && partial.length() != totalLength) {
+                    error("Audiobookshelf returned an incomplete audio file")
+                }
+                val digest = sha256(partial)
+                downloads.publishPart(bookId, partId, generation, digest)
+                return
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: AuthenticationDownloadException) {
+                throw error
+            } catch (error: DownloadPermissionException) {
+                throw error
+            } catch (error: RemoteHttpException) {
+                if (error.statusCode !in 500..599) throw error
+                if (attempt >= MAX_TRANSFER_RETRIES - 1) throw NetworkDownloadException(error)
+                attempt++
+                currentOffset = partial.length()
+                delay(RETRY_DELAY_MS * (1L shl (attempt - 1)))
+            } catch (error: IOException) {
+                if (attempt >= MAX_TRANSFER_RETRIES - 1) throw NetworkDownloadException(error)
+                attempt++
+                currentOffset = partial.length()
+                delay(RETRY_DELAY_MS * (1L shl (attempt - 1)))
+            }
+        }
+    }
+
+    private fun publishedFile(bookId: String, generation: String, index: Int): File =
+        downloads.fileStore().publishedFile(bookId, generation, index)
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+    }
+
+    private fun Throwable.downloadFailure(): Triple<String, String, OfflineDownloadState> = when (this) {
+        is AuthenticationDownloadException -> Triple("NEEDS_SIGN_IN", "Reconnect to Audiobookshelf to continue.", OfflineDownloadState.NEEDS_SIGN_IN)
+        is DownloadPermissionException -> Triple("DOWNLOAD_NOT_ALLOWED", "Audiobookshelf does not allow this account to download audio.", OfflineDownloadState.FAILED)
+        is NetworkDownloadException -> Triple("NETWORK_RETRY_EXHAUSTED", "The connection failed while downloading audio.", OfflineDownloadState.FAILED)
+        is IOException -> Triple("NETWORK", "The connection failed while downloading audio.", OfflineDownloadState.FAILED)
+        else -> Triple("DOWNLOAD", message?.take(180) ?: "Offline download failed.", OfflineDownloadState.FAILED)
+    }
+
+    private class AuthenticationDownloadException : IOException("Audiobookshelf authentication is required")
+    private class DownloadPermissionException : IOException("Audiobookshelf download permission was denied")
+    private class NetworkDownloadException(cause: Throwable) : IOException("Audiobookshelf download connection failed", cause)
+
+    private companion object {
+        const val MIN_FREE_STORAGE_BYTES = 256L * 1024L * 1024L
+        const val MAX_TRANSFER_RETRIES = 3
+        const val RETRY_DELAY_MS = 250L
+    }
+}

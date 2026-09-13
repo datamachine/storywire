@@ -47,6 +47,7 @@ import com.omnitome.app.ui.connection.ConnectionScreen
 import com.omnitome.app.ui.connection.ConnectionViewModel
 import com.omnitome.app.ui.formatSpeed
 import com.omnitome.data.local.ThemeMode
+import com.omnitome.app.ui.downloads.formatOfflineBytes
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val SKIP_OPTIONS_MS = listOf(10_000L, 15_000L, 30_000L, 60_000L)
@@ -58,7 +59,12 @@ private val THEME_OPTIONS = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenRecords: () -> Unit = {}) {
+fun SettingsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onOpenRecords: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+) {
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory)
     val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
     val skipMs by vm.skipIntervalMs.collectAsStateWithLifecycle()
@@ -70,6 +76,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenRecords: (
     val username by connectionVm.username.collectAsStateWithLifecycle()
     val password by connectionVm.password.collectAsStateWithLifecycle()
     val cleartextAcknowledged by connectionVm.cleartextAcknowledged.collectAsStateWithLifecycle()
+    val downloads by container.offlineDownloadRepository.observeDownloads().collectAsStateWithLifecycle(emptyList())
 
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -149,6 +156,19 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenRecords: (
                 onConnect = connectionVm::connect,
                 onDisconnect = connectionVm::disconnect,
             )
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            SectionHeader("Offline playback")
+            Text(
+                "${formatOfflineBytes(container.offlineDownloadRepository.offlineBytes())} stored · " +
+                    "${downloads.count { it.state.name == "DOWNLOADED" }} books available offline",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(onClick = onOpenDownloads, modifier = Modifier.fillMaxWidth()) {
+                Text("Manage downloads")
+            }
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 

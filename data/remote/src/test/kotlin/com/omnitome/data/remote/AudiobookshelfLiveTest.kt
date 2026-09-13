@@ -50,6 +50,23 @@ class AudiobookshelfLiveTest {
                     assertEquals(206, response.code)
                     assertEquals(1024, checkNotNull(response.body).bytes().size)
                 }
+                var streamedStatus: Int? = null
+                var streamedBytes = 0
+                try {
+                    AudiobookshelfDownloadTransport(coordinator, address, account).stream(
+                        AudioDownloadRequest(track.ref, offsetBytes = 1L, ifRange = null),
+                        onResponse = { streamedStatus = it.statusCode },
+                        sink = {
+                            streamedBytes += it.size
+                            throw StopAfterProbeChunkException()
+                        },
+                    )
+                    fail("The live stream probe should stop after the first chunk")
+                } catch (_: StopAfterProbeChunkException) {
+                    // The transport closed the response after the probe sink cancelled it.
+                }
+                assertEquals(206, streamedStatus)
+                assertTrue(streamedBytes > 0)
             } finally {
                 resolver.closeSession(session.id)
             }
@@ -67,4 +84,6 @@ class AudiobookshelfLiveTest {
         override suspend fun write(pair: TokenPair) { this.pair = pair }
         override suspend fun clear() { pair = null }
     }
+
+    private class StopAfterProbeChunkException : RuntimeException()
 }

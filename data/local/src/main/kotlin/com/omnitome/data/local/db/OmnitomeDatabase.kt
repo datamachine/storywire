@@ -17,13 +17,16 @@ import androidx.room.RoomDatabase
         BookmarkEntity::class,
         HistorySessionEntity::class,
         HistoryEventEntity::class,
+        DownloadBookEntity::class,
+        DownloadPartEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class OmnitomeDatabase : RoomDatabase() {
     abstract fun catalogDao(): CatalogDao
     abstract fun recordsDao(): RecordsDao
+    abstract fun downloadDao(): DownloadDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -199,8 +202,62 @@ abstract class OmnitomeDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS download_books (
+                        bookId TEXT NOT NULL,
+                        accountConnectionId TEXT NOT NULL,
+                        generation TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        networkPolicy TEXT NOT NULL,
+                        bytesDownloaded INTEGER NOT NULL,
+                        totalBytes INTEGER,
+                        completedParts INTEGER NOT NULL,
+                        totalParts INTEGER NOT NULL,
+                        errorCategory TEXT,
+                        errorMessage TEXT,
+                        createdAtMs INTEGER NOT NULL,
+                        updatedAtMs INTEGER NOT NULL,
+                        PRIMARY KEY(bookId),
+                        FOREIGN KEY(bookId) REFERENCES books(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_download_books_state ON download_books(state)")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_download_books_accountConnectionId " +
+                        "ON download_books(accountConnectionId)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS download_parts (
+                        bookId TEXT NOT NULL,
+                        generation TEXT NOT NULL,
+                        sourcePartId TEXT NOT NULL,
+                        partIndex INTEGER NOT NULL,
+                        expectedBytes INTEGER,
+                        etag TEXT,
+                        lastModified TEXT,
+                        relativePath TEXT NOT NULL,
+                        bytesDownloaded INTEGER NOT NULL,
+                        complete INTEGER NOT NULL,
+                        sha256 TEXT,
+                        PRIMARY KEY(bookId, sourcePartId),
+                        FOREIGN KEY(bookId) REFERENCES download_books(bookId)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_download_parts_bookId ON download_parts(bookId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_download_parts_generation ON download_parts(generation)")
+            }
+        }
+
         fun create(context: Context): OmnitomeDatabase =
             Room.databaseBuilder(context, OmnitomeDatabase::class.java, "omnitome.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
     }
 }

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.omnitome.app.di.AppContainer
 import com.omnitome.app.di.appViewModelFactory
 import com.omnitome.model.Book
+import com.omnitome.model.OfflineDownloadState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,10 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         )
 
     val searchQuery = MutableStateFlow("")
+
+    val downloadedIds: StateFlow<Set<String>> = container.offlineDownloadRepository.observeDownloads()
+        .map { downloads -> downloads.filter { it.state == OfflineDownloadState.DOWNLOADED }.mapTo(mutableSetOf()) { it.bookId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     private val _importError = MutableStateFlow<String?>(null)
     val importError: StateFlow<String?> = _importError.asStateFlow()

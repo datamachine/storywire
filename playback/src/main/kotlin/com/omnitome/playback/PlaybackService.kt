@@ -388,19 +388,22 @@ class PlaybackService : MediaSessionService() {
         require(book.parts.isNotEmpty()) { "Book has no playable parts" }
         val index = partIndex.coerceIn(0, book.parts.lastIndex)
         val sourceRef = book.sourceRef
-        val prepared = if (sourceRef == null) {
-            PreparedPlaylist(MediaItems.forBook(book), null, null)
-        } else {
-            val resolver = dependencies.remotePlaybackResolver()
-                ?: error("Remote playback is not configured")
-            val resolved = resolver.openBook(sourceRef)
-            require(resolved.book == sourceRef) { "Remote playback returned a different book" }
-            require(resolved.parts.isNotEmpty()) { "Remote playback returned no parts" }
-            PreparedPlaylist(
-                items = MediaItems.forResolvedSession(book, resolved),
-                resolver = resolver,
-                session = resolved,
-            )
+        val localParts = dependencies.offlinePlaybackResolver()?.localParts(book)
+        val prepared = when {
+            localParts != null -> PreparedPlaylist(MediaItems.forLocalBook(book, localParts), null, null)
+            sourceRef == null -> PreparedPlaylist(MediaItems.forBook(book), null, null)
+            else -> {
+                val resolver = dependencies.remotePlaybackResolver()
+                    ?: error("Remote playback is not configured")
+                val resolved = resolver.openBook(sourceRef)
+                require(resolved.book == sourceRef) { "Remote playback returned a different book" }
+                require(resolved.parts.isNotEmpty()) { "Remote playback returned no parts" }
+                PreparedPlaylist(
+                    items = MediaItems.forResolvedSession(book, resolved),
+                    resolver = resolver,
+                    session = resolved,
+                )
+            }
         }
 
         // Resolve and build all new media before touching the outgoing recording or session.

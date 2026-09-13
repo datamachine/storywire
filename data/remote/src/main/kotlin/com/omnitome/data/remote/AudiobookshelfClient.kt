@@ -24,7 +24,7 @@ class AudiobookshelfClient(
     private val address: ServerAddress,
     cleartextAcknowledged: Boolean,
     private val httpClient: OkHttpClient = defaultHttpClient(),
-) : RemoteAuthTransport {
+) : RemoteAuthTransport, RemoteStreamingTransport {
     private val json = Json { ignoreUnknownKeys = true }
 
     init {
@@ -77,6 +77,64 @@ class AudiobookshelfClient(
     override suspend fun execute(request: RemoteRequest, accessToken: String): RemoteResponse {
         require(accessToken.isNotBlank()) { "Access token must not be blank" }
         return executeInternal(request.copy(path = listOf("api") + request.path), accessToken)
+    }
+
+    override suspend fun stream(
+        request: RemoteRequest,
+        accessToken: String,
+        headers: Map<String, String>,
+        onResponse: suspend (RemoteStreamResponse) -> Unit,
+        sink: suspend (ByteArray) -> Unit,
+    ): RemoteStreamResponse = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank()) { "Access token must not be blank" }
+        var url = buildUrl(request.copy(path = listOf("api") + request.path))
+        var redirectHops = 0
+        while (true) {
+            val httpRequest = buildRequest(request, url, accessToken, null, null).newBuilder().apply {
+                headers.forEach { (name, value) -> header(name, value) }
+                header("Accept", "application/octet-stream")
+            }.build()
+            val response = httpClient.newCall(httpRequest).execute()
+            val location = response.header("Location")
+            if (response.code in 300..399 && location != null) {
+                try {
+                    val redirected = response.request.url.resolve(location)?.toString()
+                    if (redirected == null || !address.allows(redirected)) {
+                        throw RemoteSecurityException("Audiobookshelf redirect left the configured endpoint")
+                    }
+                    if (!request.replayable || redirectHops >= ServerAddress.MAX_REDIRECT_HOPS) {
+                        throw RemoteSecurityException("Audiobookshelf redirect limit reached")
+                    }
+                    url = redirected.toHttpUrl()
+                    redirectHops++
+                } finally {
+                    response.close()
+                }
+                continue
+            }
+
+            val responseHeaders = response.headers.toMultimap()
+                .mapValues { (_, values) -> values.lastOrNull().orEmpty() }
+            val streamResponse = RemoteStreamResponse(response.code, responseHeaders)
+            onResponse(streamResponse)
+            if (response.code !in 200..299) {
+                response.close()
+                return@withContext streamResponse
+            }
+            try {
+                val source = response.body?.source() ?: return@withContext streamResponse
+                val buffer = ByteArray(STREAM_CHUNK_BYTES)
+                while (true) {
+                    val read = source.read(buffer)
+                    if (read == -1) break
+                    sink(buffer.copyOf(read))
+                }
+                return@withContext streamResponse
+            } finally {
+                response.close()
+            }
+        }
+        error("Audiobookshelf streaming loop exited unexpectedly")
     }
 
     private suspend fun executeUnauthenticated(
@@ -193,6 +251,7 @@ class AudiobookshelfClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+        private const val STREAM_CHUNK_BYTES = 64 * 1024
 
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .followRedirects(false)

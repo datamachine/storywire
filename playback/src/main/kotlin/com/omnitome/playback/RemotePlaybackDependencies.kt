@@ -4,12 +4,18 @@ import android.net.Uri
 import androidx.media3.datasource.DataSource
 import com.omnitome.model.source.SourceBookRef
 import com.omnitome.model.source.SourcePartRef
+import com.omnitome.model.Book
 
 /** Service-owned boundary for authenticated source playback. */
 interface RemotePlaybackResolver {
     suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession
     suspend fun closeSession(sessionId: String)
     fun dataSourceFactory(): DataSource.Factory
+}
+
+/** Optional app-owned resolver for verified complete offline manifests. */
+interface OfflinePlaybackResolver {
+    suspend fun localParts(book: Book): List<Uri>?
 }
 
 data class ResolvedPlaybackSession(
@@ -28,6 +34,8 @@ data class ResolvedPlaybackPart(
 /** Application-to-service dependency seam; remote playback remains optional. */
 interface PlaybackServiceDependencies : PlaybackRecordDependencies {
     fun remotePlaybackResolver(): RemotePlaybackResolver?
+
+    fun offlinePlaybackResolver(): OfflinePlaybackResolver? = null
 
     /** Cancels app-owned timers when the service performs a terminal stop or is torn down. */
     fun onPlaybackStopped() {}
