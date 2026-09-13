@@ -1,6 +1,6 @@
 # Plex and multiple remote libraries
 
-Status: design draft for user review. No implementation changes.
+Status: approved design; no implementation changes.
 
 ## Outcome and agreed requirements
 
