@@ -85,12 +85,12 @@ git commit -m "test: define plex library mapping fixtures"
 - Add `data class RemoteLibraryKey(val account: SourceAccount, val libraryId: String)`.
 - Add `sealed interface RemoteBrowseFilter { data object All; data class Connection(val connectionId: String); data class Library(val key: RemoteLibraryKey) }`.
 - Add serializable `RemoteConnectionConfig(connectionId, provider, displayName, address, username, userId, serverIdentity, credentialRef, enabledLibraryIds, cleartextAcknowledged)`.
-- Add serializable `RemoteLibraryConfig(connectionId, userId, libraryId, name, enabled)` and `RemoteConfiguration(version, connections, libraries, filter)`.
+- Add serializable `RemoteConfiguration(version, connections, filter)`; `RemoteConnectionConfig.enabledLibraryIds` is the only persisted source of library enabled state, while discovered names are stored in the Room projection from Task 7.
 - Add `interface RemoteCredentialStore { suspend fun read(ref: String): ProviderCredential?; suspend fun write(ref: String, credential: ProviderCredential); suspend fun delete(ref: String) }`, with provider-specific credential variants kept internal to `data:remote`.
 
 - [ ] **Step 1: Write configuration tests.** Cover multiple connections with identical library/item IDs, filter round trips, enabled-library sets, endpoint validation, duplicate-key rejection, and edits that preserve `connectionId`.
 - [ ] **Step 2: Write legacy migration tests.** Seed the existing `remote_connection` keys and singleton token file, migrate into one Audiobookshelf connection while preserving connection ID/user/address/selected library, retry migration without generating a new ID, and verify missing credentials produce Needs sign-in metadata instead of deleting the config.
-- [ ] **Step 3: Implement versioned JSON configuration storage.** Store one serialized configuration document in Preferences DataStore, use one atomic edit for config and migration marker, and keep library labels in the document so they are available offline.
+- [ ] **Step 3: Implement versioned JSON configuration storage.** Store one serialized configuration document in Preferences DataStore, use one atomic edit for config and migration marker, and keep enabled library IDs plus the browse filter in the document; Room owns the offline discovered-name projection.
 - [ ] **Step 4: Implement keyed Keystore credential records.** Store one AES-GCM encrypted record per credential reference, preserve existing token refresh fields for Audiobookshelf, add Plex access-token credentials, and delete only the requested record.
 - [ ] **Step 5: Replace singleton `ConnectionConfig` callers with the collection model while retaining a migration-only decoder for old keys.** Do not remove the old decoder until migration tests pass.
 - [ ] **Step 6: Run focused persistence tests.**
@@ -265,9 +265,9 @@ git commit -m "feat: route remote operations across connection registry"
 - Modify: `data/local/src/androidTest/kotlin/com/omnitome/data/local/db/SourceIndexPersistenceTest.kt`
 
 **Interfaces:**
-- Add `SourceIndexLibraryEntity(connectionId, userId, libraryId, name, enabled, discoveredAtMs)` with composite key `(connectionId, userId, libraryId)`.
+- Add `SourceIndexLibraryEntity(connectionId, userId, libraryId, name, enabled, discoveredAtMs)` with composite key `(connectionId, userId, libraryId)`; `enabled` is a reconciled projection of `RemoteConnectionConfig.enabledLibraryIds`, not a second configuration authority.
 - Add public `data class IndexedSourceBook(val summary: SourceBookSummary, val connectionName: String, val libraryName: String)` and `RemoteLibraryIndex.observe(filter, query, offset, limit): Flow<List<IndexedSourceBook>>`.
-- Add `replaceLibraryMetadata(account, library, connectionName, enabled)` and `setLibraryEnabled(key, enabled)`; retain `replaceLibrary`’s atomic book/sync behavior.
+- Add `replaceLibraryMetadata(account, library, connectionName, enabled)` and `setLibraryEnabled(key, enabled)` for the projection; callers update DataStore enabled IDs first and then reconcile Room. Retain `replaceLibrary`’s atomic book/sync behavior.
 - Add `LocalLibraryRepository.observeSourceBookIds(): Flow<Set<String>>` and `observeSourceBookIds(connectionId): Flow<Set<String>>`, both derived from catalog rows rather than ViewModel memory.
 
 - [ ] **Step 1: Write migration and persistence tests.** Verify schema 8→9 preserves all existing rows, creates the label table, isolates identical IDs by account/library, atomically replaces books plus sync marker, searches all approved fields, and removes only one account’s index rows.
@@ -471,4 +471,3 @@ git commit -m "docs: verify plex multi-source integration"
 - [ ] Playback sessions close through their owning resolver, even when another server is being browsed or has a colliding session ID.
 - [ ] Settings, browser filters, labels, imported markers, and removal confirmation match the approved design.
 - [ ] No plan step contains an unresolved placeholder; every referenced interface is introduced before a later task consumes it.
-
