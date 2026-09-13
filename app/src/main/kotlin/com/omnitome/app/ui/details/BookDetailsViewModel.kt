@@ -63,6 +63,8 @@ class BookDetailsViewModel(
 
     fun pauseDownload() = viewModelScope.launch { container.downloadCoordinator.pause(bookId) }
 
+    fun cancelDownload() = viewModelScope.launch { container.downloadCoordinator.cancel(bookId) }
+
     fun resumeDownload() = viewModelScope.launch { container.downloadCoordinator.resume(bookId) }
 
     fun retryDownload() = viewModelScope.launch { container.downloadCoordinator.retry(bookId) }

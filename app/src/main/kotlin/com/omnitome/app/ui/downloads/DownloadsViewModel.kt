@@ -38,6 +38,10 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.downloadCoordinator.pause(item.download.bookId) }
     }
 
+    fun cancel(item: DownloadListItem) {
+        viewModelScope.launch { container.downloadCoordinator.cancel(item.download.bookId) }
+    }
+
     fun resume(item: DownloadListItem) {
         viewModelScope.launch { container.downloadCoordinator.resume(item.download.bookId) }
     }

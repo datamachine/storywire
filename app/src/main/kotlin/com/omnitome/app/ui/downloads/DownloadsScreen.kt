@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.model.OfflineDownloadState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,23 +94,23 @@ private fun DownloadRow(item: DownloadListItem, vm: DownloadsViewModel, onBookCl
     ) {
         vm.retry(item)
     }
+    val cancel = rememberDownloadStartAction(false) { vm.cancel(item) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            item.book?.title ?: "Audiobook",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-        )
-        Text(
-            when (download.state) {
-                OfflineDownloadState.FAILED,
-                OfflineDownloadState.NEEDS_SIGN_IN,
-                -> download.errorMessage ?: "Download failed"
-                OfflineDownloadState.DOWNLOADED -> "Available offline"
-                else -> download.state.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (download.state == OfflineDownloadState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            item.book?.let { book -> CoverImage(book.cover, book.title, Modifier.size(64.dp)) }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.book?.title ?: "Audiobook",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                )
+                Text(
+                    downloadStatus(download.state, download.errorMessage),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (download.state == OfflineDownloadState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         if (totalBytes != null && totalBytes > 0L) {
             LinearProgressIndicator(
                 progress = { (download.bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) },
@@ -125,12 +127,12 @@ private fun DownloadRow(item: DownloadListItem, vm: DownloadsViewModel, onBookCl
                 }
                 OfflineDownloadState.QUEUED,
                 OfflineDownloadState.WAITING_FOR_WIFI,
-                OfflineDownloadState.DOWNLOADING,
-                -> OutlinedButton(onClick = { vm.pause(item) }) { Text("Pause") }
-                OfflineDownloadState.PAUSED -> Button(onClick = resume) { Text("Resume") }
+                -> OutlinedButton(onClick = cancel) { Text(downloadAction(download.state)) }
+                OfflineDownloadState.DOWNLOADING -> OutlinedButton(onClick = { vm.pause(item) }) { Text(downloadAction(download.state)) }
+                OfflineDownloadState.PAUSED -> Button(onClick = resume) { Text(downloadAction(download.state)) }
                 OfflineDownloadState.FAILED,
                 OfflineDownloadState.NEEDS_SIGN_IN,
-                -> Button(onClick = retry) { Text("Retry") }
+                -> Button(onClick = retry) { Text(downloadAction(download.state)) }
                 else -> Unit
             }
         }

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,8 +51,11 @@ import com.omnitome.model.BookMath
 import com.omnitome.model.OfflineDownload
 import com.omnitome.model.OfflineDownloadState
 import com.omnitome.app.ui.downloads.downloadAction
+import com.omnitome.app.ui.downloads.downloadStatus
 import com.omnitome.app.ui.downloads.formatOfflineBytes
 import com.omnitome.app.ui.downloads.rememberDownloadStartAction
+import com.omnitome.app.ui.player.PlaybackAction
+import com.omnitome.app.ui.player.playbackAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,12 +70,15 @@ fun BookDetailsScreen(
     val vm: BookDetailsViewModel = viewModel(factory = BookDetailsViewModel.factory(bookId))
     val book by vm.book.collectAsStateWithLifecycle()
     val download by vm.download.collectAsStateWithLifecycle()
+    val playbackState by container.playbackController.state.collectAsStateWithLifecycle()
+    val playingBook by container.playbackController.currentBook.collectAsStateWithLifecycle()
     val startsDownload = download?.state == null || download?.state in setOf(
         OfflineDownloadState.PAUSED,
         OfflineDownloadState.FAILED,
         OfflineDownloadState.NEEDS_SIGN_IN,
     )
     val startDownload = rememberDownloadStartAction(startsDownload, vm::toggleDownload)
+    val cancelDownload = rememberDownloadStartAction(false) { vm.cancelDownload() }
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     if (confirm != null) AlertDialog(
@@ -117,16 +124,45 @@ fun BookDetailsScreen(
                 CircularProgressIndicator()
             }
         } else {
+            val pauseDownload: () -> Unit = { vm.pauseDownload() }
+            val downloadAction: () -> Unit = when (download?.state) {
+                OfflineDownloadState.QUEUED,
+                OfflineDownloadState.WAITING_FOR_WIFI,
+                -> cancelDownload
+                OfflineDownloadState.DOWNLOADING -> pauseDownload
+                else -> startDownload
+            }
+            val isCurrentBook = playingBook?.id == b.id && playbackState.isActive
+            val action = playbackAction(
+                isActive = isCurrentBook,
+                isPlaying = playbackState.isPlaying,
+                isBuffering = playbackState.isBuffering,
+                hasError = isCurrentBook && playbackState.hasError,
+                hasSavedProgress = b.progress?.let { it.hasStarted && !it.isComplete } == true,
+            )
             BookDetailsContent(
                 book = b,
-                onResume = { vm.resume(); onPlay() },
+                playbackAction = action,
+                onPlaybackAction = {
+                    when (action) {
+                        PlaybackAction.Pause,
+                        PlaybackAction.Resume,
+                        PlaybackAction.Play,
+                        -> if (isCurrentBook) container.playbackController.playPause() else {
+                            vm.resume()
+                            onPlay()
+                        }
+                        PlaybackAction.Retry -> container.playbackController.retry()
+                        PlaybackAction.Loading -> Unit
+                    }
+                },
                 onPlayFromStart = { vm.playFromStart(); onPlay() },
                 onPlayAt = { pos -> vm.playAt(pos); onPlay() },
                 onPlayPart = { index -> vm.playPart(index); onPlay() },
                 onBookmarks = onBookmarks,
                 onHistory = onHistory,
                 download = download,
-                onDownloadAction = startDownload,
+                onDownloadAction = downloadAction,
                 onRemoveDownload = vm::removeDownload,
                 modifier = Modifier.padding(padding),
             )
@@ -137,7 +173,8 @@ fun BookDetailsScreen(
 @Composable
 private fun BookDetailsContent(
     book: Book,
-    onResume: () -> Unit,
+    playbackAction: PlaybackAction,
+    onPlaybackAction: () -> Unit,
     onPlayFromStart: () -> Unit,
     onPlayAt: (Long) -> Unit,
     onPlayPart: (Int) -> Unit,
@@ -194,10 +231,25 @@ private fun BookDetailsContent(
                 Spacer(Modifier.height(12.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onResume, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Button(
+                    onClick = onPlaybackAction,
+                    enabled = playbackAction != PlaybackAction.Loading,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        if (playbackAction == PlaybackAction.Pause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                    )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (progress?.let { it.hasStarted && !it.isComplete } == true) "Resume" else "Play")
+                    Text(
+                        when (playbackAction) {
+                            PlaybackAction.Play -> "Play"
+                            PlaybackAction.Resume -> "Resume listening"
+                            PlaybackAction.Pause -> "Pause"
+                            PlaybackAction.Loading -> "Loading…"
+                            PlaybackAction.Retry -> "Retry playback"
+                        },
+                    )
                 }
             }
             if (book.sourceRef != null) {
@@ -219,7 +271,7 @@ private fun BookDetailsContent(
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
                         Text(
-                            "${formatOfflineBytes(download.bytesDownloaded)} downloaded",
+                            "${formatOfflineBytes(download.bytesDownloaded)} downloaded · ${downloadStatus(download.state, download.errorMessage)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
