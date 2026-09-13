@@ -25,8 +25,9 @@ class BookmarkUiLogicTest {
     }
 
     @Test
-    fun feedbackSlotKeepsReservedHeightRegardlessOfMessage() {
-        assertEquals(bookmarkFeedbackSlotHeightDp(false), bookmarkFeedbackSlotHeightDp(true))
+    fun feedbackSlotDoesNotReserveSpaceWhenHidden() {
+        assertEquals(0, bookmarkFeedbackSlotHeightDp(false))
+        assertEquals(64, bookmarkFeedbackSlotHeightDp(true))
     }
 
     @Test

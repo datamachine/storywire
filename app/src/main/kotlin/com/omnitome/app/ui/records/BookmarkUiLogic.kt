@@ -10,8 +10,8 @@ import com.omnitome.model.records.SavedPosition
 /** Pure interaction rules shared by bookmark Compose surfaces and their unit tests. */
 internal fun bookmarkActionEnabled(state: BookmarksUiState): Boolean = !state.isSaving
 
-/** The feedback slot is deliberately fixed so transport controls never move. */
-internal fun bookmarkFeedbackSlotHeightDp(hasMessage: Boolean): Int = 64
+/** Hidden bookmark feedback collapses so the player does not show an empty panel. */
+internal fun bookmarkFeedbackSlotHeightDp(hasMessage: Boolean): Int = if (hasMessage) 64 else 0
 
 internal enum class BookmarkRowAction { IncidentalContact, Jump, Edit, Delete }
 

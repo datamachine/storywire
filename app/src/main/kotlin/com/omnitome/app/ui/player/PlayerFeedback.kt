@@ -41,8 +41,9 @@ fun PlayerFeedbackSlot(
     onUndo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (!state.isVisible) return
     Surface(
-        modifier = modifier.fillMaxWidth().heightReservedPlayerFeedback(),
+        modifier = modifier.fillMaxWidth().height(playerFeedbackSlotHeightDp(true).dp),
         color = when (state.phase) {
             PlayerFeedbackPhase.Unavailable,
             PlayerFeedbackPhase.Retry -> MaterialTheme.colorScheme.errorContainer
@@ -88,6 +89,3 @@ fun PlayerFeedbackSlot(
         }
     }
 }
-
-private fun Modifier.heightReservedPlayerFeedback(): Modifier =
-    this.then(Modifier.height(PLAYER_FEEDBACK_SLOT_HEIGHT_DP.dp))

@@ -70,7 +70,8 @@ sealed interface PlayerFeedbackUndoOutcome {
 const val PLAYER_FEEDBACK_TIMEOUT_MS: Long = 8_000L
 const val PLAYER_FEEDBACK_SLOT_HEIGHT_DP: Int = 64
 
-fun playerFeedbackSlotHeightDp(hasMessage: Boolean): Int = PLAYER_FEEDBACK_SLOT_HEIGHT_DP
+fun playerFeedbackSlotHeightDp(hasMessage: Boolean): Int =
+    if (hasMessage) PLAYER_FEEDBACK_SLOT_HEIGHT_DP else 0
 
 fun playerFeedbackTimeoutMs(
     baseTimeoutMs: Long = PLAYER_FEEDBACK_TIMEOUT_MS,

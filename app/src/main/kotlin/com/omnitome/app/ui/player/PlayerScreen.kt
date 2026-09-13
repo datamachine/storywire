@@ -420,8 +420,9 @@ private fun BookmarkFeedbackSlot(
     onRetry: () -> Unit,
 ) {
     val hasMessage = state.isSaving || state.bookmarkSaved || state.saveError != null
+    if (!hasMessage) return
     Surface(
-        modifier = Modifier.fillMaxWidth().height(bookmarkFeedbackSlotHeightDp(hasMessage).dp),
+        modifier = Modifier.fillMaxWidth().height(bookmarkFeedbackSlotHeightDp(true).dp),
         color = if (state.saveError != null) MaterialTheme.colorScheme.errorContainer
         else MaterialTheme.colorScheme.surface,
     ) {

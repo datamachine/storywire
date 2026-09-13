@@ -8,9 +8,9 @@ import org.junit.Test
 
 class PlayerFeedbackTest {
     @Test
-    fun feedbackSlotHeightIsReservedWhetherVisibleOrEmpty() {
-        assertEquals(playerFeedbackSlotHeightDp(false), playerFeedbackSlotHeightDp(true))
-        assertEquals(64, playerFeedbackSlotHeightDp(false))
+    fun feedbackSlotDoesNotReserveSpaceWhenHidden() {
+        assertEquals(0, playerFeedbackSlotHeightDp(false))
+        assertEquals(64, playerFeedbackSlotHeightDp(true))
     }
 
     @Test
