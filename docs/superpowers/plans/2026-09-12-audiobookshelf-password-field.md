@@ -31,7 +31,7 @@
   `connectionPasswordVisibilityDescription(passwordVisible: Boolean)`.
 - Produces executable expectations for keyboard configuration, default masking/visible mode, and accessibility labels.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```kotlin
 package com.omnitome.app.ui.connection
@@ -69,7 +69,7 @@ class ConnectionScreenTest {
 }
 ```
 
-- [ ] **Step 2: Run the focused test to verify it fails for the missing helpers**
+- [x] **Step 2: Run the focused test to verify it fails for the missing helpers**
 
 Run: `./gradlew :app:testDebugUnitTest --tests 'com.omnitome.app.ui.connection.ConnectionScreenTest' --console=plain`
 
@@ -84,7 +84,7 @@ Expected: FAIL during test compilation because the three helper functions do not
 - Consumes the existing controlled `password` value and `onPasswordChanged` callback.
 - Produces a password field that uses password IME options, masks by default, and exposes an eye-button action with an accurate content description.
 
-- [ ] **Step 1: Add the minimal helper implementations and imports**
+- [x] **Step 1: Add the minimal helper implementations and imports**
 
 Add imports for `IconButton`, `Icon`, `Icons.Outlined.Visibility`, `Icons.Outlined.VisibilityOff`, `KeyboardOptions`, `KeyboardType`, and `VisualTransformation`. Add:
 
@@ -101,11 +101,11 @@ internal fun connectionPasswordVisibilityDescription(passwordVisible: Boolean): 
     if (passwordVisible) "Hide password" else "Show password"
 ```
 
-- [ ] **Step 2: Add local visibility state to `ConnectionScreen`**
+- [x] **Step 2: Add local visibility state to `ConnectionScreen`**
 
 Inside `ConnectionScreen`, initialize `var passwordVisible by rememberSaveable { mutableStateOf(false) }`. This state is UI-only, starts masked, and survives ordinary recomposition/configuration state restoration without entering the ViewModel.
 
-- [ ] **Step 3: Wire the password field to the helpers and trailing icon**
+- [x] **Step 3: Wire the password field to the helpers and trailing icon**
 
 Update the password `OutlinedTextField` as follows:
 
@@ -129,13 +129,13 @@ OutlinedTextField(
 )
 ```
 
-- [ ] **Step 4: Run the focused tests to verify the implementation passes**
+- [x] **Step 4: Run the focused tests to verify the implementation passes**
 
 Run: `./gradlew :app:testDebugUnitTest --tests 'com.omnitome.app.ui.connection.ConnectionScreenTest' --console=plain`
 
 Expected: PASS with all three password-field behavior tests green.
 
-- [ ] **Step 5: Inspect the diff for scope and credential safety**
+- [x] **Step 5: Inspect the diff for scope and credential safety**
 
 Run: `git diff --check && git diff -- app/src/main/kotlin/com/omnitome/app/ui/connection/ConnectionScreen.kt app/src/test/kotlin/com/omnitome/app/ui/connection/ConnectionScreenTest.kt`
 
@@ -146,19 +146,19 @@ Confirm that the change is limited to password-field presentation/configuration 
 **Files:**
 - No additional files.
 
-- [ ] **Step 1: Run the complete app JVM unit-test suite**
+- [x] **Step 1: Run the complete app JVM unit-test suite**
 
 Run: `./gradlew :app:testDebugUnitTest --console=plain`
 
 Expected: exit code 0 with no failing tests.
 
-- [ ] **Step 2: Compile the debug app**
+- [x] **Step 2: Compile the debug app**
 
 Run: `./gradlew :app:assembleDebug --console=plain`
 
 Expected: exit code 0 and a generated debug APK.
 
-- [ ] **Step 3: Review repository state and final diff**
+- [x] **Step 3: Review repository state and final diff**
 
 Run: `git status --short && git diff --stat HEAD`
 
