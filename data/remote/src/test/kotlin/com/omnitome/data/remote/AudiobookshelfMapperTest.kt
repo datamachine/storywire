@@ -60,6 +60,38 @@ class AudiobookshelfMapperTest {
         assertEquals("synthetic-item-002", book.sourceRef?.itemId)
     }
 
+    @Test
+    fun `compact library items map series and tags`() {
+        val page = mapper.mapPage(
+            """{"results":[{"id":"book","tags":["Sci-Fi","  Favorites ","Sci-Fi"],
+            "media":{"metadata":{"title":"Example","authors":[{"name":"Example Author"}],
+            "series":[{"name":"Example Series","sequence":"2.5"}]}}}],"total":1,"limit":20,"page":0}""",
+            account,
+            "library",
+            0,
+        )
+
+        val summary = page.items.single()
+        assertEquals("Example Series", summary.seriesName)
+        assertEquals(2.5, summary.seriesPosition!!, 0.0)
+        assertEquals(listOf("Sci-Fi", "Favorites"), summary.tags)
+    }
+
+    @Test
+    fun `compact library items default series and tags to empty`() {
+        val page = mapper.mapPage(
+            """{"results":[{"id":"book","media":{"metadata":{"title":"Example"}}}],"total":1,"limit":20,"page":0}""",
+            account,
+            "library",
+            0,
+        )
+
+        val summary = page.items.single()
+        assertNull(summary.seriesName)
+        assertNull(summary.seriesPosition)
+        assertTrue(summary.tags.isEmpty())
+    }
+
     private fun resource(name: String): String =
         checkNotNull(javaClass.classLoader?.getResource("audiobookshelf/$name")).readText()
 }

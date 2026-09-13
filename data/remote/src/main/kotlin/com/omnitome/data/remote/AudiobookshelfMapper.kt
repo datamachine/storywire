@@ -86,7 +86,25 @@ class AudiobookshelfMapper(
         val metadata = item.media?.metadata
         val title = metadata?.title?.trim().orEmpty().ifBlank { return null }
         val ref = SourceBookRef(account, item.libraryId?.takeIf { it.isNotBlank() } ?: libraryId, itemId)
-        return SourceBookSummary(ref, title, authorName(metadata))
+        return SourceBookSummary(
+            ref = ref,
+            title = title,
+            author = authorName(metadata),
+            seriesName = seriesName(metadata),
+            seriesPosition = seriesPosition(metadata),
+            tags = summaryTags(item, metadata),
+        )
+    }
+
+    private fun seriesName(metadata: MetadataDto?): String? =
+        metadata?.series?.firstOrNull()?.name?.trim()?.takeIf(String::isNotBlank)
+
+    private fun seriesPosition(metadata: MetadataDto?): Double? =
+        metadata?.series?.firstOrNull()?.sequence?.trim()?.toDoubleOrNull()
+
+    private fun summaryTags(item: LibraryItemDto, metadata: MetadataDto?): List<String> {
+        val source = item.tags.ifEmpty { metadata?.tags.orEmpty() }
+        return source.mapNotNull { it.trim().takeIf(String::isNotBlank) }.distinct()
     }
 
     private fun mapAudioFile(file: AudioFileDto, index: Int, fallbackDuration: Double?): MappedAudioFile {
@@ -207,6 +225,7 @@ internal data class LibraryItemDto(
     val id: String? = null,
     val libraryId: String? = null,
     val media: MediaDto? = null,
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable
@@ -224,6 +243,7 @@ internal data class MetadataDto(
     val description: String? = null,
     val authors: List<AuthorDto> = emptyList(),
     val series: List<SeriesDto> = emptyList(),
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable

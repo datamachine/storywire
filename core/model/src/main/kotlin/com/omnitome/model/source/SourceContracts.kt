@@ -44,6 +44,9 @@ data class SourceBookSummary(
     val ref: SourceBookRef,
     val title: String,
     val author: String?,
+    val seriesName: String? = null,
+    val seriesPosition: Double? = null,
+    val tags: List<String> = emptyList(),
 )
 
 data class SourcePage(
