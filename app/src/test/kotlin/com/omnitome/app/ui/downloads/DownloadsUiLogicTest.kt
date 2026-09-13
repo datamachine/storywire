@@ -12,16 +12,31 @@ class DownloadsUiLogicTest {
 
     @Test
     fun downloadedBookUsesPlayOfflineAction() {
-        assertEquals("Play offline", downloadAction(OfflineDownloadState.DOWNLOADED))
+        assertEquals("Available offline", downloadAction(OfflineDownloadState.DOWNLOADED))
     }
 
     @Test
     fun failedDownloadOffersRetry() {
-        assertEquals("Retry", downloadAction(OfflineDownloadState.FAILED))
+        assertEquals("Retry download", downloadAction(OfflineDownloadState.FAILED))
     }
 
     @Test
     fun activeDownloadOffersPause() {
-        assertEquals("Pause", downloadAction(OfflineDownloadState.DOWNLOADING))
+        assertEquals("Pause download", downloadAction(OfflineDownloadState.DOWNLOADING))
+    }
+
+    @Test
+    fun pausedDownloadUsesDownloadScopedResumeLabel() {
+        assertEquals("Resume download", downloadAction(OfflineDownloadState.PAUSED))
+    }
+
+    @Test
+    fun signInStateExplainsRequiredRecovery() {
+        assertEquals("Sign in to continue download", downloadAction(OfflineDownloadState.NEEDS_SIGN_IN))
+    }
+
+    @Test
+    fun downloadedStatusExplainsOfflineAvailability() {
+        assertEquals("Available offline", downloadStatus(OfflineDownloadState.DOWNLOADED, null))
     }
 }

@@ -4,14 +4,27 @@ import com.omnitome.model.OfflineDownloadState
 
 fun downloadAction(state: OfflineDownloadState?): String = when (state) {
     null -> "Download"
+    OfflineDownloadState.QUEUED -> "Cancel download"
+    OfflineDownloadState.WAITING_FOR_WIFI -> "Cancel download"
+    OfflineDownloadState.DOWNLOADING -> "Pause download"
+    OfflineDownloadState.PAUSED -> "Resume download"
+    OfflineDownloadState.NEEDS_SIGN_IN -> "Sign in to continue download"
+    OfflineDownloadState.FAILED -> "Retry download"
+    OfflineDownloadState.VERIFYING -> "Checking download…"
+    OfflineDownloadState.DOWNLOADED -> "Available offline"
+    OfflineDownloadState.REMOVING -> "Removing download…"
+}
+
+fun downloadStatus(state: OfflineDownloadState, errorMessage: String?): String = when (state) {
     OfflineDownloadState.QUEUED -> "Queued"
     OfflineDownloadState.WAITING_FOR_WIFI -> "Waiting for Wi-Fi"
-    OfflineDownloadState.DOWNLOADING -> "Pause"
-    OfflineDownloadState.PAUSED -> "Resume"
-    OfflineDownloadState.NEEDS_SIGN_IN, OfflineDownloadState.FAILED -> "Retry"
-    OfflineDownloadState.VERIFYING -> "Verifying…"
-    OfflineDownloadState.DOWNLOADED -> "Play offline"
-    OfflineDownloadState.REMOVING -> "Removing…"
+    OfflineDownloadState.DOWNLOADING -> "Downloading"
+    OfflineDownloadState.PAUSED -> "Download paused"
+    OfflineDownloadState.NEEDS_SIGN_IN -> errorMessage ?: "Sign in required to download"
+    OfflineDownloadState.FAILED -> errorMessage ?: "Download failed"
+    OfflineDownloadState.VERIFYING -> "Checking download"
+    OfflineDownloadState.DOWNLOADED -> "Available offline"
+    OfflineDownloadState.REMOVING -> "Removing download"
 }
 
 fun formatOfflineBytes(bytes: Long): String {
