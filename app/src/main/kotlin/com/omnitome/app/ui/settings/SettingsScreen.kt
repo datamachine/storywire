@@ -48,6 +48,7 @@ import com.omnitome.app.ui.connection.ConnectionViewModel
 import com.omnitome.app.ui.formatSpeed
 import com.omnitome.data.local.ThemeMode
 import com.omnitome.app.ui.downloads.formatOfflineBytes
+import com.omnitome.model.OfflineDownloadState
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val SKIP_OPTIONS_MS = listOf(10_000L, 15_000L, 30_000L, 60_000L)
@@ -159,10 +160,10 @@ fun SettingsScreen(
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
-            SectionHeader("Offline playback")
+            SectionHeader("Downloads & storage")
             Text(
                 "${formatOfflineBytes(container.offlineDownloadRepository.offlineBytes())} stored · " +
-                    "${downloads.count { it.state.name == "DOWNLOADED" }} books available offline",
+                    "${downloads.count { it.state == OfflineDownloadState.DOWNLOADED }} books available offline",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -186,7 +187,7 @@ fun SettingsScreen(
 
             SectionHeader("Records")
             OutlinedButton(onClick = onOpenRecords, modifier = Modifier.fillMaxWidth()) {
-                Text("History & retained records")
+                Text("Bookmarks & listening history")
             }
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -206,7 +207,7 @@ fun SettingsScreen(
 
             SectionHeader("About")
             Text(
-                "Omnitome 0.1.0 — Phase 0A local playback prototype",
+                "Omnitome 0.1.0",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

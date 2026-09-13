@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -42,6 +43,11 @@ internal fun connectionPasswordVisualTransformation(passwordVisible: Boolean): V
 internal fun connectionPasswordVisibilityDescription(passwordVisible: Boolean): String =
     if (passwordVisible) "Hide password" else "Show password"
 
+internal fun connectionIntroText(): String = "Connect a remote Audiobookshelf server."
+
+internal fun connectionHelpText(): String =
+    "Use a reachable HTTPS server address. Cloudflare Tunnel, LAN, and Tailscale addresses are supported."
+
 @Composable
 fun ConnectionScreen(
     state: RemoteConnectionState,
@@ -58,19 +64,22 @@ fun ConnectionScreen(
 ) {
     val isHttp = server.trimStart().lowercase().startsWith("http://")
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text("Audiobookshelf", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         if (state.isConnected && state.config != null) {
+            Text("Connected", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(state.config.address.baseUrl, style = MaterialTheme.typography.bodyMedium)
             Text("Signed in as ${state.config.username}", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = onDisconnect) { Text("Disconnect") }
         } else {
             Text(
-                "Works with a Cloudflare Tunnel, direct LAN address, Tailscale, or another reachable HTTP(S) endpoint.",
+                connectionIntroText(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            TextButton(onClick = { showHelp = true }) { Text("Connection help") }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = server,
@@ -126,5 +135,13 @@ fun ConnectionScreen(
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+    if (showHelp) {
+        AlertDialog(
+            onDismissRequest = { showHelp = false },
+            title = { Text("Connection help") },
+            text = { Text(connectionHelpText()) },
+            confirmButton = { TextButton(onClick = { showHelp = false }) { Text("Close") } },
+        )
     }
 }

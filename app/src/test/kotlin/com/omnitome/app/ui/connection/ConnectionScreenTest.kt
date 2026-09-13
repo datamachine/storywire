@@ -29,4 +29,13 @@ class ConnectionScreenTest {
         assertEquals("Show password", connectionPasswordVisibilityDescription(passwordVisible = false))
         assertEquals("Hide password", connectionPasswordVisibilityDescription(passwordVisible = true))
     }
+
+    @Test
+    fun connectionCopyLeadsWithPurposeAndKeepsNetworkDetailsInHelp() {
+        assertEquals("Connect a remote Audiobookshelf server.", connectionIntroText())
+        assertEquals(
+            "Use a reachable HTTPS server address. Cloudflare Tunnel, LAN, and Tailscale addresses are supported.",
+            connectionHelpText(),
+        )
+    }
 }
