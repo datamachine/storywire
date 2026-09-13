@@ -242,13 +242,13 @@ def main(argv=None):
     shell("am", "start", "-n", f"{PKG}/.MainActivity")
     time.sleep(4)
     for _ in range(6):
-        if wait_labels("Your library is empty", "No audiobooks yet", timeout=2):
+        if wait_labels("Your next listen starts here", "Your library is empty", "No audiobooks yet", timeout=2):
             break
         tap_labels("Allow", "ALLOW", timeout=1)
-    check("Empty library state", wait_labels("Your library is empty", "No audiobooks yet", timeout=15))
+    check("Empty library state", wait_labels("Your next listen starts here", "Your library is empty", "No audiobooks yet", timeout=15))
     screenshot("01_empty_library.png")
 
-    check("Add folder action visible", tap_labels("Add Book Folder", "Import folder"))
+    check("Add folder action visible", tap_labels("Add audiobook folder", "Add Book Folder", "Import folder"))
     check("SAF picker opened", wait_labels("USE THIS FOLDER", "Use this folder", timeout=20))
     tap_labels("Download", "Downloads")
     check("Downloads listed fixture", wait_labels("FoundationBook", timeout=15))
@@ -262,7 +262,7 @@ def main(argv=None):
     screenshot("02_library_imported.png")
 
     tap_labels("FoundationBook")
-    check("Details shows whole-book duration", wait_labels("1:00", timeout=15))
+    check("Details shows whole-book duration", wait_labels("1m", "1:00", timeout=15))
     check("Details lists 3 parts", wait_labels("03.mp3", timeout=15))
     screenshot("03_details.png")
     tap_labels("Play", "Resume", "Play Book", "Resume Book")
