@@ -11,7 +11,11 @@ import com.omnitome.data.remote.AudiobookshelfSource
 import com.omnitome.data.remote.ConnectionConfig
 import com.omnitome.data.remote.ConnectionStore
 import com.omnitome.data.remote.KeystoreTokenStore
+import com.omnitome.data.remote.NotAuthenticatedException
 import com.omnitome.data.remote.RemoteArtworkCache
+import com.omnitome.data.remote.RemoteHttpException
+import com.omnitome.data.remote.RemoteSecurityException
+import com.omnitome.data.remote.RemoteUnsupportedPlaybackException
 import com.omnitome.data.remote.ServerAddress
 import com.omnitome.data.remote.TokenCoordinator
 import com.omnitome.model.Book
@@ -23,6 +27,7 @@ import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.model.records.RecordsRepository
 import java.util.UUID
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +44,21 @@ data class RemoteConnectionState(
     val errorMessage: String? = null,
 ) {
     val isConnected: Boolean get() = config != null && errorMessage == null
+}
+
+internal fun remoteConnectionErrorMessage(error: Throwable?): String = when (error) {
+    is NotAuthenticatedException -> "We couldn't sign you in. Check your username and password."
+    is RemoteHttpException -> when (error.statusCode) {
+        401, 403 -> "We couldn't sign you in. Check your username and password."
+        404 -> "The server was found, but Audiobookshelf could not find its API. Check the address."
+        else -> "Audiobookshelf returned an error. Check the server and try again."
+    }
+    is RemoteSecurityException -> "We couldn't establish a trusted secure connection to this server."
+    is RemoteUnsupportedPlaybackException -> "This server does not support the required audiobook connection."
+    is IllegalArgumentException -> "Check the server address and try again."
+    is IOException -> "We couldn't reach the server. Check the address and your network connection."
+    null -> "We couldn't connect to the server. Try again."
+    else -> "We couldn't connect to the server. Check the details and try again."
 }
 
 /** Owns the one-account remote lifecycle and the resolver injected into PlaybackService. */
@@ -274,9 +294,7 @@ class RemoteConnectionCoordinator(
         recordsRepository.detach(catalogBookIds)
     }
 
-    private fun Throwable.safeMessage(): String = message
-        ?.takeIf { it.isNotBlank() }
-        ?: "Remote connection failed"
+    private fun Throwable.safeMessage(): String = remoteConnectionErrorMessage(this)
 
     private suspend fun <T> remoteResult(block: suspend (ActiveConnection) -> T): Result<T> {
         val connection = active

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +35,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,9 +61,9 @@ internal fun remoteLibraryStatusMessage(state: RemoteLibraryUiState): String? = 
     else -> "Library index up to date"
 }
 
-internal fun remoteLibraryEmptyMessage(state: RemoteLibraryUiState, hasQuery: Boolean): String? = when {
+internal fun remoteLibraryEmptyMessage(state: RemoteLibraryUiState, hasQuery: Boolean, query: String = ""): String? = when {
     state.isLoading -> null
-    hasQuery -> "No books match your search."
+    hasQuery -> if (query.isBlank()) "No books match your search." else "No books match “$query”. Clear search to see all books."
     state.neverSynced && state.isSyncing -> "Building library index…"
     state.neverSynced -> "Could not build the library index."
     else -> "No books in this library."
@@ -71,6 +75,7 @@ fun RemoteLibraryScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onImported: (String) -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val vm: RemoteLibraryViewModel = viewModel(factory = RemoteLibraryViewModel.factory)
     val connection by vm.connection.collectAsStateWithLifecycle()
@@ -95,12 +100,18 @@ fun RemoteLibraryScreen(
         },
     ) { padding ->
         if (!connection.isConnected) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxSize().padding(padding).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Text(
                     connection.errorMessage ?: "Connect an Audiobookshelf account in Settings first.",
-                    modifier = Modifier.padding(24.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Button(onClick = onOpenSettings, modifier = Modifier.padding(top = 16.dp)) {
+                    Text("Open Settings")
+                }
             }
             return@Scaffold
         }
@@ -169,7 +180,7 @@ fun RemoteLibraryScreen(
             }
 
             val filtered = catalog.books
-            remoteLibraryEmptyMessage(catalog, hasQuery = catalog.searchQuery.isNotBlank())?.let { message ->
+            remoteLibraryEmptyMessage(catalog, hasQuery = catalog.searchQuery.isNotBlank(), query = catalog.searchQuery)?.let { message ->
                 if (filtered.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -181,6 +192,7 @@ fun RemoteLibraryScreen(
                     summary = summary,
                     isImporting = SourceIdentity.bookId(summary.ref) in catalog.importingIds,
                     isImported = SourceIdentity.bookId(summary.ref) in catalog.importedIds,
+                    importError = catalog.importErrors[SourceIdentity.bookId(summary.ref)],
                     onImport = { vm.importBook(summary) },
                     onOpen = {
                         val id = SourceIdentity.bookId(summary.ref)
@@ -197,6 +209,7 @@ private fun RemoteBookCard(
     summary: SourceBookSummary,
     isImporting: Boolean,
     isImported: Boolean,
+    importError: String?,
     onImport: () -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -226,10 +239,23 @@ private fun RemoteBookCard(
             )
         }
         if (isImported) {
-            Text("Added to Omnitome", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Added", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            }
+        } else if (importError != null) {
+            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(8.dp)) {
+                    Text(importError, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onImport) { Text("Retry") }
+                }
+            }
         } else {
             TextButton(onClick = onImport, enabled = !isImporting) {
-                if (isImporting) CircularProgressIndicator(strokeWidth = 2.dp)
+                if (isImporting) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.padding(end = 8.dp))
+                    Text("Adding…")
+                }
                 else {
                     Icon(Icons.Filled.Add, contentDescription = null)
                     Text(" Add")

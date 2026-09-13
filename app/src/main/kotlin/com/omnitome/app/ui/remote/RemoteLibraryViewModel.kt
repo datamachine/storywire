@@ -42,6 +42,7 @@ data class RemoteLibraryUiState(
     val neverSynced: Boolean = false,
     val importingIds: Set<String> = emptySet(),
     val importedIds: Set<String> = emptySet(),
+    val importErrors: Map<String, String> = emptyMap(),
     val errorMessage: String? = null,
     val syncErrorMessage: String? = null,
 )
@@ -112,6 +113,7 @@ class RemoteLibraryViewModel(
                     neverSynced = true,
                     syncErrorMessage = null,
                     errorMessage = null,
+                    importErrors = emptyMap(),
                 )
             }
             startIndex(SourceAccount(config.connectionId, config.userId), libraryId)
@@ -122,7 +124,13 @@ class RemoteLibraryViewModel(
         val id = SourceIdentity.bookId(summary.ref)
         val state = _catalog.value
         if (id in state.importedIds || id in state.importingIds) return
-        _catalog.update { it.copy(importingIds = it.importingIds + id, errorMessage = null) }
+        _catalog.update {
+            it.copy(
+                importingIds = it.importingIds + id,
+                importErrors = it.importErrors - id,
+                errorMessage = null,
+            )
+        }
         viewModelScope.launch {
             try {
                 val result = gateway.importBook(summary.ref)
@@ -131,11 +139,16 @@ class RemoteLibraryViewModel(
                         current.copy(
                             importingIds = current.importingIds - id,
                             importedIds = current.importedIds + id,
+                            importErrors = current.importErrors - id,
                         )
                     }
                 }.onFailure { error ->
-                    showError(error)
-                    _catalog.update { current -> current.copy(importingIds = current.importingIds - id) }
+                    _catalog.update { current ->
+                        current.copy(
+                            importingIds = current.importingIds - id,
+                            importErrors = current.importErrors + (id to error.toUserMessage()),
+                        )
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 _catalog.update { current -> current.copy(importingIds = current.importingIds - id) }

@@ -8,6 +8,7 @@ import com.omnitome.model.Book
 import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookRef
 import com.omnitome.model.source.SourceBookSummary
+import com.omnitome.model.source.SourceIdentity
 import com.omnitome.model.source.SourceLibrary
 import com.omnitome.model.source.SourcePage
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +153,23 @@ class RemoteLibraryViewModelTest {
         advanceUntilIdle()
 
         assertEquals(setOf("source:x"), vm.catalog.value.importedIds)
+    }
+
+    @Test
+    fun failedImportKeepsErrorOnTheBookCard() = runTest(dispatcher) {
+        val gateway = FakeGateway()
+        val index = FakeIndex().apply { lastSuccess = 1_000L }
+        val vm = viewModel(gateway, index, now = 1_000L)
+        val book = summary("dune")
+
+        gateway.connection.value = connected()
+        advanceUntilIdle()
+        vm.importBook(book)
+        advanceUntilIdle()
+
+        val id = SourceIdentity.bookId(book.ref)
+        assertEquals("Audiobookshelf request failed. Try again.", vm.catalog.value.importErrors[id])
+        assertEquals(null, vm.catalog.value.errorMessage)
     }
 
     @Test

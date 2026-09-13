@@ -188,6 +188,7 @@ fun OmnitomeApp(container: AppContainer) {
                 RemoteLibraryScreen(
                     container = container,
                     onBack = { navController.popBackStack() },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     onImported = { id ->
                         navController.popBackStack()
                         navController.navigate(Routes.bookDetails(id))

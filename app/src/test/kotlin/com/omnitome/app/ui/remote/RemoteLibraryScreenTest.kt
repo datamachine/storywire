@@ -41,8 +41,8 @@ class RemoteLibraryScreenTest {
             remoteLibraryEmptyMessage(RemoteLibraryUiState(neverSynced = false), hasQuery = false),
         )
         assertEquals(
-            "No books match your search.",
-            remoteLibraryEmptyMessage(RemoteLibraryUiState(), hasQuery = true),
+            "No books match “dune”. Clear search to see all books.",
+            remoteLibraryEmptyMessage(RemoteLibraryUiState(), hasQuery = true, query = "dune"),
         )
         assertNull(remoteLibraryEmptyMessage(RemoteLibraryUiState(isLoading = true), hasQuery = false))
     }
