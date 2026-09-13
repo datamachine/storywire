@@ -198,7 +198,7 @@ class AudiobookshelfSource(
     }
 
     private companion object {
-        const val PAGE_SIZE = 20
+        const val PAGE_SIZE = 100
     }
 }
 

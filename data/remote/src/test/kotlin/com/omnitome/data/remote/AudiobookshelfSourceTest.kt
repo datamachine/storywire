@@ -17,7 +17,7 @@ class AudiobookshelfSourceTest {
         val page = source.books("synthetic-library-001", 0)
 
         assertEquals(listOf("libraries", "synthetic-library-001", "items"), transport.lastRequest?.path)
-        assertEquals("20", transport.lastRequest?.query?.get("limit"))
+        assertEquals("100", transport.lastRequest?.query?.get("limit"))
         assertEquals(1, page.nextPage)
     }
 

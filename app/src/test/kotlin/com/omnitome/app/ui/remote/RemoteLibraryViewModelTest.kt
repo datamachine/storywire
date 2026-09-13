@@ -108,6 +108,21 @@ class RemoteLibraryViewModelTest {
     }
 
     @Test
+    fun selectingLibraryClearsSearchQuery() = runTest(dispatcher) {
+        val gateway = FakeGateway()
+        val index = FakeIndex().apply { lastSuccess = 1_000L }
+        val vm = viewModel(gateway, index, now = 1_000L)
+
+        gateway.connection.value = connected()
+        advanceUntilIdle()
+        vm.setSearchQuery("dune")
+        vm.selectLibrary("lib")
+        advanceUntilIdle()
+
+        assertEquals("", vm.catalog.value.searchQuery)
+    }
+
+    @Test
     fun disconnectClearsIndexState() = runTest(dispatcher) {
         val gateway = FakeGateway()
         val index = FakeIndex().apply { lastSuccess = 1_000L }

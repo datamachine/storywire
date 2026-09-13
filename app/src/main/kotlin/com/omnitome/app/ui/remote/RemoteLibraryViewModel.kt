@@ -106,6 +106,7 @@ class RemoteLibraryViewModel(
                 it.copy(
                     selectedLibraryId = libraryId,
                     books = emptyList(),
+                    searchQuery = "",
                     lastSyncedAtMs = null,
                     isStale = false,
                     neverSynced = true,
