@@ -71,7 +71,10 @@ class OfflineDownloadFileStore(private val root: File) {
         File(root, safeSegment(bookId)).deleteRecursively()
     }
 
-    fun availableBytes(): Long = root.usableSpace
+    fun availableBytes(): Long {
+        root.mkdirs()
+        return root.usableSpace
+    }
 
     fun rootDirectory(): File = root
 

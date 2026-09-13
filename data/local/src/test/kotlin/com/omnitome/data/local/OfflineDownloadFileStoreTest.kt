@@ -35,4 +35,12 @@ class OfflineDownloadFileStoreTest {
         assertFalse(partial.exists())
         assertEquals(listOf("generation-a"), store.publishedGenerations("book"))
     }
+
+    @Test
+    fun availableBytesReportsSpaceWhenRootDoesNotYetExist() {
+        val missingRoot = java.io.File(root, "not-yet-created")
+        val missingStore = OfflineDownloadFileStore(missingRoot)
+
+        assertTrue(missingStore.availableBytes() > 0L)
+    }
 }
