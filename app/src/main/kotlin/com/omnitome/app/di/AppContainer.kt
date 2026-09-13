@@ -136,9 +136,11 @@ class AppContainer(context: Context) {
         }
         applicationScope.launch {
             var wasPlaying = false
+            var lastBookId: String? = null
             playbackController.state.collect { state ->
-                if (wasPlaying && !state.isPlaying && state.isActive && !state.isBuffering) {
-                    playbackController.currentBookId()?.let { bookId ->
+                playbackController.currentBookId()?.let { lastBookId = it }
+                if (wasPlaying && !state.isPlaying && !state.isBuffering) {
+                    lastBookId?.let { bookId ->
                         val now = System.currentTimeMillis()
                         libraryRepository.touchLastPlayed(bookId, now)
                         libraryRepository.touchContextRewind(bookId, now)
