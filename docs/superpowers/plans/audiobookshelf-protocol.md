@@ -8,6 +8,12 @@ downloads are outside this boundary.
 
 ## Authority and pin
 
+Live validation against 2.36.0 corrected three assumptions in the original review:
+authenticated routes are under `/api`, libraries are wrapped in a `libraries`
+object property, and direct play is numeric `playMethod: 0`.
+All library/item/session paths below are relative to `/api`; authentication
+paths remain relative to the configured installation root.
+
 The route and response-shape review was performed against the official
 Audiobookshelf server repository at commit:
 
@@ -52,7 +58,7 @@ an authentication/endpoint error instead of being parsed as JSON.
 | Login | `POST /login` | JSON `{ "username": ..., "password": ... }`; header `x-return-tokens: true` | `user`, `user.accessToken`, `user.refreshToken` |
 | Refresh | `POST /auth/refresh` | header `x-refresh-token: <refresh token>` | refreshed token payload containing `user.accessToken` and, when rotated, `user.refreshToken` |
 | Logout | `POST /logout` | header `x-refresh-token: <refresh token>` | success status; local credentials are cleared regardless of response |
-| Current user | `GET /me` | bearer access token | user object |
+| Current user | `GET /api/me` | bearer access token | user object |
 
 Bearer access tokens are sent in the `Authorization` header. A 401 response
 causes one serialized refresh attempt using the refresh token, followed by one
@@ -68,7 +74,7 @@ server is unreachable.
 
 | Operation | Method and path | Query/response contract |
 | --- | --- | --- |
-| List libraries | `GET /libraries` | response is an array of library objects; select the configured audiobook library |
+| List libraries | `GET /libraries` | response is `{"libraries":[...]}`; select a book library |
 | Library detail | `GET /libraries/{libraryId}` | library object |
 | Page library items | `GET /libraries/{libraryId}/items` | query `include`, `limit`, `page`, `sort`, `desc`, `filter`; response contains `results`, `total`, `limit`, and `page` |
 | Search library | `GET /libraries/{libraryId}/search` | server search response; mapped to the same safe item model |

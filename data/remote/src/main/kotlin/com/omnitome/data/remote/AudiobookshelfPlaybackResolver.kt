@@ -94,8 +94,7 @@ class AudiobookshelfPlaybackResolver(
         }
         val sessionId = session.id?.takeIf { it.isNotBlank() }
             ?: throw RemoteProtocolException("Audiobookshelf playback session was missing an id")
-        val playMethod = session.playMethod?.lowercase().orEmpty()
-        if (playMethod != "directplay" && playMethod != "direct_play") {
+        if (session.playMethod != 0) {
             throw RemoteUnsupportedPlaybackException("Audiobookshelf returned an unsupported playback method")
         }
         val parts = session.audioTracks.sortedBy { it.index ?: Int.MAX_VALUE }.mapIndexed { index, track ->
@@ -119,7 +118,7 @@ class AudiobookshelfPlaybackResolver(
             )
         }
         if (parts.isEmpty()) throw RemoteProtocolException("Audiobookshelf playback session had no tracks")
-        return RemotePlaybackSession(sessionId, ref, playMethod, parts)
+        return RemotePlaybackSession(sessionId, ref, "directplay", parts)
     }
 
     suspend fun closeSession(sessionId: String) {
@@ -198,7 +197,7 @@ private data class DeviceInfoDto(
 @Serializable
 private data class PlaybackSessionDto(
     val id: String? = null,
-    val playMethod: String? = null,
+    val playMethod: Int? = null,
     val audioTracks: List<AudioTrackDto> = emptyList(),
 )
 

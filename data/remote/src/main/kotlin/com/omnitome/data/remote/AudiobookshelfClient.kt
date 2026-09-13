@@ -76,7 +76,7 @@ class AudiobookshelfClient(
 
     override suspend fun execute(request: RemoteRequest, accessToken: String): RemoteResponse {
         require(accessToken.isNotBlank()) { "Access token must not be blank" }
-        return executeInternal(request, accessToken)
+        return executeInternal(request.copy(path = listOf("api") + request.path), accessToken)
     }
 
     private suspend fun executeUnauthenticated(

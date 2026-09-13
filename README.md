@@ -189,9 +189,11 @@ never touches ExoPlayer directly.
   2.3.11 (the newest available line — there is no KSP 2.4.x yet).
 - **No automatic scanning or metadata scraping.** Local imports are user-selected, and remote
   metadata is requested only for a selected Audiobookshelf item.
-- **Remote runtime validation remains open.** JVM transport/mapping tests, compilation, and lint
-  pass, but a live Audiobookshelf server, Cloudflare Tunnel, Tailscale path, and Android device
-  have not yet been used for the remote login→browse→play journey.
+- **Audiobookshelf 2.36.0 LAN protocol verified.** The opt-in Kotlin live test covers login,
+  refresh, browsing, metadata, direct-play negotiation, authenticated byte ranges, session close,
+  and logout. See [verification notes](docs/superpowers/plans/audiobookshelf-verification.md)
+  for configuration and device results. Cloudflare Tunnel, Tailscale, and Android 17 remain
+  separate validation targets.
 
 ## Validation
 

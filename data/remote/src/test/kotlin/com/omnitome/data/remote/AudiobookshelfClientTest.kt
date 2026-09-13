@@ -77,7 +77,7 @@ class AudiobookshelfClientTest {
         val request = server.takeRequest()
 
         assertEquals(200, response.statusCode)
-        assertEquals("/abs/me", request.path)
+        assertEquals("/abs/api/me", request.path)
         assertEquals("Bearer access-secret", request.getHeader("Authorization"))
     }
 

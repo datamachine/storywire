@@ -13,6 +13,25 @@ class AudiobookshelfMapperTest {
     private val account = SourceAccount("connection-synthetic", "user-synthetic")
 
     @Test
+    fun `library envelope excludes podcasts and preserves empty libraries`() {
+        val libraries = mapper.mapLibraries("""{"libraries":[
+            {"id":"books","name":"Books","mediaType":"book"},
+            {"id":"podcasts","name":"Podcasts","mediaType":"podcast"}
+        ]}""")
+        assertEquals(listOf("books"), libraries.map { it.id })
+        assertTrue(mapper.mapLibraries("""{"libraries":[]}""").isEmpty())
+    }
+
+    @Test
+    fun `compact library items retain author names`() {
+        val page = mapper.mapPage("""{"results":[{"id":"book","media":{"metadata":{
+            "title":"Example","authorName":"Example Author"
+        }}}],"total":1,"limit":20,"page":0}""", account, "library", 0)
+        assertEquals("Example Author", page.items.single().author)
+        assertNull(page.nextPage)
+    }
+
+    @Test
     fun `page maps safe summaries and next page`() {
         val page = mapper.mapPage(resource("library-page-1.json"), account, "synthetic-library-001", 0)
 

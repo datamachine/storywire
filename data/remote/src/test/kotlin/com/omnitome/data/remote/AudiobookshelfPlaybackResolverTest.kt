@@ -33,7 +33,7 @@ class AudiobookshelfPlaybackResolverTest {
         server.enqueue(json("""
             {
               "id":"session-1",
-              "playMethod":"directplay",
+              "playMethod":0,
               "audioTracks":[
                 {"index":1,"startOffset":0,"duration":61.25,"title":"Part 2","contentUrl":"/api/items/item-1/file/audio-2","mimeType":"audio/mpeg","metadata":{"ino":"audio-2"}},
                 {"index":0,"startOffset":0,"duration":60,"title":"Part 1","contentUrl":"/api/items/item-1/file/audio-1","mimeType":"audio/mpeg","metadata":{"ino":"audio-1"}}
@@ -45,7 +45,7 @@ class AudiobookshelfPlaybackResolverTest {
         val session = resolver.openBook(book)
         val request = server.takeRequest()
 
-        assertEquals("/abs/items/item-1/play", request.path)
+        assertEquals("/abs/api/items/item-1/play", request.path)
         assertEquals("Bearer access", request.getHeader("Authorization"))
         assertEquals(listOf("audio-1", "audio-2"), session.parts.map { it.ref.audioFileId })
         assertEquals(listOf(60_000L, 61_250L), session.parts.map { it.durationMs })
@@ -55,7 +55,7 @@ class AudiobookshelfPlaybackResolverTest {
 
     @Test
     fun `transcode session is rejected explicitly`() = runBlocking {
-        server.enqueue(json("""{"id":"session-1","playMethod":"transcode","audioTracks":[]}"""))
+        server.enqueue(json("""{"id":"session-1","playMethod":1,"audioTracks":[]}"""))
 
         assertThrows(RemoteUnsupportedPlaybackException::class.java) { runBlocking { resolver().openBook(book) } }
         Unit
@@ -63,7 +63,7 @@ class AudiobookshelfPlaybackResolverTest {
 
     @Test
     fun `cross origin media route is rejected`() = runBlocking {
-        server.enqueue(json("""{"id":"session-1","playMethod":"directplay","audioTracks":[{"index":0,"duration":1,"contentUrl":"https://evil.example/audio","mimeType":"audio/mpeg","metadata":{"ino":"audio-1"}}]}"""))
+        server.enqueue(json("""{"id":"session-1","playMethod":0,"audioTracks":[{"index":0,"duration":1,"contentUrl":"https://evil.example/audio","mimeType":"audio/mpeg","metadata":{"ino":"audio-1"}}]}"""))
 
         assertThrows(RemoteSecurityException::class.java) { runBlocking { resolver().openBook(book) } }
         Unit
@@ -76,7 +76,7 @@ class AudiobookshelfPlaybackResolverTest {
         resolver().closeSession("session-1")
         val request = server.takeRequest()
 
-        assertEquals("/abs/session/session-1/close", request.path)
+        assertEquals("/abs/api/session/session-1/close", request.path)
         assertEquals("Bearer access", request.getHeader("Authorization"))
     }
 

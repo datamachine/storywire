@@ -20,7 +20,8 @@ import kotlin.math.roundToLong
 class AudiobookshelfMapper(
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
-    fun mapLibraries(body: String): List<SourceLibrary> = json.decodeFromString<List<LibraryDto>>(body)
+    fun mapLibraries(body: String): List<SourceLibrary> = json.decodeFromString<LibrariesDto>(body).libraries
+        .filter { it.mediaType == "book" }
         .mapNotNull { library ->
             val id = library.id?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             SourceLibrary(id, library.name?.takeIf { it.isNotBlank() } ?: id)
@@ -129,7 +130,7 @@ class AudiobookshelfMapper(
         ?.mapNotNull { it.name?.trim()?.takeIf(String::isNotBlank) }
         ?.distinct()
         ?.joinToString(", ")
-        ?.takeIf(String::isNotBlank)
+        ?.takeIf(String::isNotBlank) ?: metadata?.authorName?.takeIf(String::isNotBlank)
 
     private fun secondsToMillis(seconds: Double?): Long {
         if (seconds == null || !seconds.isFinite() || seconds < 0.0) return BookMath.UNKNOWN_DURATION_MS
@@ -184,6 +185,9 @@ class AudiobookshelfSource(
 }
 
 @Serializable
+internal data class LibrariesDto(val libraries: List<LibraryDto>)
+
+@Serializable
 internal data class LibraryDto(
     val id: String? = null,
     val name: String? = null,
@@ -215,6 +219,7 @@ internal data class MediaDto(
 
 @Serializable
 internal data class MetadataDto(
+    val authorName: String? = null,
     val title: String? = null,
     val description: String? = null,
     val authors: List<AuthorDto> = emptyList(),
