@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -26,7 +27,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -57,6 +57,9 @@ private val THEME_OPTIONS = listOf(
     ThemeMode.LIGHT to "Light",
     ThemeMode.DARK to "Dark",
 )
+
+internal fun exportRecordsDescription(): String =
+    "Includes books in your library and removed books; audio files are not included."
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,9 +179,11 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(onClick = onOpenDownloads, modifier = Modifier.fillMaxWidth()) {
-                Text("Manage downloads")
-            }
+            SettingsNavigationRow(
+                label = "Manage downloads",
+                description = "Review offline books and partial transfers",
+                onClick = onOpenDownloads,
+            )
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
@@ -195,12 +200,19 @@ fun SettingsScreen(
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
             SectionHeader("Personal records")
-            OutlinedButton(onClick = onOpenRecords, modifier = Modifier.fillMaxWidth()) {
-                Text("Saved records")
-            }
+            SettingsNavigationRow(
+                label = "Saved records",
+                description = "Bookmarks and history from removed books",
+                onClick = onOpenRecords,
+            )
             TextButton(onClick = onExportRecords, modifier = Modifier.fillMaxWidth()) {
                 Text("Export bookmarks & history")
             }
+            Text(
+                exportRecordsDescription(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
@@ -252,6 +264,32 @@ private fun SectionHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
     )
+}
+
+@Composable
+private fun SettingsNavigationRow(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = "Open $label",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

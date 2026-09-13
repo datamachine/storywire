@@ -85,6 +85,9 @@ import kotlinx.coroutines.launch
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val TIMER_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 60)
 
+internal fun useCompactHorizontalPlayerLayout(widthDp: Float, heightDp: Float): Boolean =
+    widthDp >= 600f && widthDp / heightDp >= 1.45f
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
@@ -336,7 +339,12 @@ private fun PlayerContent(
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-    val artworkSize = minOf(maxWidth - 48.dp, maxHeight * 0.36f, 320.dp).coerceAtLeast(96.dp)
+    val horizontalLayout = useCompactHorizontalPlayerLayout(maxWidth.value, maxHeight.value)
+    val artworkSize = if (horizontalLayout) {
+        minOf(maxWidth * 0.38f, maxHeight * 0.72f, 220.dp).coerceAtLeast(96.dp)
+    } else {
+        minOf(maxWidth - 48.dp, maxHeight * 0.36f, 320.dp).coerceAtLeast(96.dp)
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -346,18 +354,25 @@ private fun PlayerContent(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CoverImage(
-            cover = book.cover,
-            title = book.title,
-            modifier = Modifier.size(artworkSize),
-        )
-        Spacer(Modifier.height(24.dp))
-        Text(book.title, style = MaterialTheme.typography.headlineSmall)
-        book.author?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (horizontalLayout) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                CoverImage(
+                    cover = book.cover,
+                    title = book.title,
+                    modifier = Modifier.size(artworkSize),
+                )
+                Spacer(Modifier.width(20.dp))
+                PlayerMetadata(book, locationLabel, Modifier.weight(1f))
+            }
+        } else {
+            CoverImage(
+                cover = book.cover,
+                title = book.title,
+                modifier = Modifier.size(artworkSize),
+            )
+            Spacer(Modifier.height(24.dp))
+            PlayerMetadata(book, locationLabel)
         }
-        Spacer(Modifier.height(4.dp))
-        Text(locationLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Spacer(Modifier.height(24.dp))
 
@@ -422,6 +437,18 @@ private fun PlayerContent(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun PlayerMetadata(book: Book, locationLabel: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(book.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        book.author?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(locationLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

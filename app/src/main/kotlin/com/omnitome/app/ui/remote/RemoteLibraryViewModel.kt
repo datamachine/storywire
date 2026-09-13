@@ -43,6 +43,8 @@ data class RemoteLibraryUiState(
     val importingIds: Set<String> = emptySet(),
     val importedIds: Set<String> = emptySet(),
     val importErrors: Map<String, String> = emptyMap(),
+    val coverUris: Map<String, String> = emptyMap(),
+    val coverLoadingIds: Set<String> = emptySet(),
     val errorMessage: String? = null,
     val syncErrorMessage: String? = null,
 )
@@ -114,6 +116,8 @@ class RemoteLibraryViewModel(
                     syncErrorMessage = null,
                     errorMessage = null,
                     importErrors = emptyMap(),
+                    coverUris = emptyMap(),
+                    coverLoadingIds = emptySet(),
                 )
             }
             startIndex(SourceAccount(config.connectionId, config.userId), libraryId)
@@ -154,6 +158,27 @@ class RemoteLibraryViewModel(
                 _catalog.update { current -> current.copy(importingIds = current.importingIds - id) }
                 throw cancelled
             }
+        }
+    }
+
+    fun loadCover(summary: SourceBookSummary) {
+        val id = SourceIdentity.bookId(summary.ref)
+        val state = _catalog.value
+        if (id in state.coverUris || id in state.coverLoadingIds) return
+        _catalog.update { it.copy(coverLoadingIds = it.coverLoadingIds + id) }
+        viewModelScope.launch {
+            gateway.cover(summary.ref)
+                .onSuccess { uri ->
+                    _catalog.update { current ->
+                        current.copy(
+                            coverLoadingIds = current.coverLoadingIds - id,
+                            coverUris = uri?.let { current.coverUris + (id to it) } ?: current.coverUris,
+                        )
+                    }
+                }
+                .onFailure {
+                    _catalog.update { current -> current.copy(coverLoadingIds = current.coverLoadingIds - id) }
+                }
         }
     }
 

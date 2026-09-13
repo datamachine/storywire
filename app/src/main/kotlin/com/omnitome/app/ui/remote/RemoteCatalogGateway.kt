@@ -11,6 +11,7 @@ interface RemoteCatalogGateway {
     val connection: StateFlow<RemoteConnectionState>
     suspend fun libraries(): Result<List<SourceLibrary>>
     suspend fun books(libraryId: String, page: Int): Result<SourcePage>
+    suspend fun cover(ref: SourceBookRef): Result<String?>
     suspend fun selectLibrary(libraryId: String?): Result<Unit>
     suspend fun importBook(ref: SourceBookRef): Result<Book>
 }

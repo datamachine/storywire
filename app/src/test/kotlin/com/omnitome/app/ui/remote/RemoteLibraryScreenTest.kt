@@ -6,6 +6,12 @@ import org.junit.Test
 
 class RemoteLibraryScreenTest {
     @Test
+    fun importActionNamesTheLibraryDestination() {
+        assertEquals("Add to library", remoteLibraryImportActionLabel(isImporting = false))
+        assertEquals("Adding…", remoteLibraryImportActionLabel(isImporting = true))
+    }
+
+    @Test
     fun statusReportsSyncAndStaleAndFreshStates() {
         assertEquals(
             "Updating library index…",

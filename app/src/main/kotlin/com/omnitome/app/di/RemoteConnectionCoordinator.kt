@@ -120,6 +120,15 @@ class RemoteConnectionCoordinator(
             remoteResult { it.source.books(libraryId, page) }
         }
 
+    override suspend fun cover(ref: SourceBookRef): Result<String?> = operations.withLock {
+        remoteResult { connection ->
+            require(ref.account == SourceAccount(connection.config.connectionId, connection.config.userId)) {
+                "Source account does not match the active connection"
+            }
+            connection.artwork.cover(ref)?.toString()
+        }
+    }
+
     /** Fetches complete metadata and persists it without exposing remote credentials to the catalog. */
     override suspend fun importBook(ref: SourceBookRef): Result<Book> = operations.withLock {
         remoteResult { connection ->

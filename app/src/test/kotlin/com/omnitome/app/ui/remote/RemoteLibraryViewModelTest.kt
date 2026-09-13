@@ -173,6 +173,23 @@ class RemoteLibraryViewModelTest {
     }
 
     @Test
+    fun loadingRemoteCoverStoresItForTheBookCard() = runTest(dispatcher) {
+        val gateway = FakeGateway().apply {
+            coverResult = Result.success("content://covers/dune")
+        }
+        val index = FakeIndex().apply { lastSuccess = 1_000L }
+        val vm = viewModel(gateway, index, now = 1_000L)
+        val book = summary("dune")
+
+        gateway.connection.value = connected()
+        advanceUntilIdle()
+        vm.loadCover(book)
+        advanceUntilIdle()
+
+        assertEquals("content://covers/dune", vm.catalog.value.coverUris[SourceIdentity.bookId(book.ref)])
+    }
+
+    @Test
     fun manualRefreshReloadsLibrariesWhenNoneSelected() = runTest(dispatcher) {
         val gateway = FakeGateway(failLibraries = true)
         val index = FakeIndex().apply { lastSuccess = 1_000L }
@@ -220,6 +237,7 @@ class RemoteLibraryViewModelTest {
     private class FakeGateway(private val failLibraries: Boolean = false) : RemoteCatalogGateway {
         override val connection = MutableStateFlow(RemoteConnectionState())
         var librariesCalls = 0
+        var coverResult: Result<String?> = Result.success(null)
         override suspend fun libraries(): Result<List<SourceLibrary>> {
             librariesCalls++
             return if (failLibraries) Result.failure(IllegalStateException("boom"))
@@ -230,6 +248,7 @@ class RemoteLibraryViewModelTest {
         override suspend fun selectLibrary(libraryId: String?): Result<Unit> = Result.success(Unit)
         override suspend fun importBook(ref: SourceBookRef): Result<Book> =
             Result.failure(IllegalStateException("unused"))
+        override suspend fun cover(ref: SourceBookRef): Result<String?> = coverResult
     }
 
     private class FakeIndex : RemoteLibraryIndex {

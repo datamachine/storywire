@@ -3,6 +3,7 @@ package com.omnitome.app.ui.details
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,6 +59,8 @@ import com.omnitome.app.ui.downloads.formatOfflineBytes
 import com.omnitome.app.ui.downloads.rememberDownloadStartAction
 import com.omnitome.app.ui.player.PlaybackAction
 import com.omnitome.app.ui.player.playbackAction
+
+internal fun useWideBookDetailsLayout(widthDp: Float): Boolean = widthDp >= 600f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -196,29 +199,30 @@ private fun BookDetailsContent(
     val progress = book.progress
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                CoverImage(
-                    cover = book.cover,
-                    title = book.title,
-                    modifier = Modifier.size(180.dp).align(Alignment.CenterHorizontally),
-                )
-                Spacer(Modifier.width(16.dp))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(book.title, style = MaterialTheme.typography.headlineMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    book.author?.let { author ->
-                        Text(author, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (useWideBookDetailsLayout(maxWidth.value)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        CoverImage(
+                            cover = book.cover,
+                            title = book.title,
+                            modifier = Modifier.size(180.dp),
+                        )
+                        Spacer(Modifier.width(24.dp))
+                        BookIdentity(book, Alignment.Start, Modifier.weight(1f))
                     }
-                    book.seriesName?.let { series ->
-                        val position = book.seriesPosition?.let { p -> " #${p}" } ?: ""
-                        Text("$series$position", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        CoverImage(
+                            cover = book.cover,
+                            title = book.title,
+                            modifier = Modifier.size(180.dp),
+                        )
+                        BookIdentity(book, Alignment.CenterHorizontally)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    val durationText = if (book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) "Unknown length" else formatDurationReadable(book.totalDurationMs)
-                    Text(durationText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -386,6 +390,57 @@ private fun BookDetailsContent(
                 HorizontalDivider()
             }
         }
+    }
+}
+
+@Composable
+private fun BookIdentity(
+    book: Book,
+    horizontalAlignment: Alignment.Horizontal,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, horizontalAlignment = horizontalAlignment) {
+        Text(
+            book.title,
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = if (horizontalAlignment == Alignment.CenterHorizontally) {
+                androidx.compose.ui.text.style.TextAlign.Center
+            } else {
+                androidx.compose.ui.text.style.TextAlign.Start
+            },
+        )
+        book.author?.let { author ->
+            Text(
+                author,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (horizontalAlignment == Alignment.CenterHorizontally) {
+                    androidx.compose.ui.text.style.TextAlign.Center
+                } else {
+                    androidx.compose.ui.text.style.TextAlign.Start
+                },
+            )
+        }
+        book.seriesName?.let { series ->
+            val position = book.seriesPosition?.let { p -> " #${p}" } ?: ""
+            Text(
+                "$series$position",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (horizontalAlignment == Alignment.CenterHorizontally) {
+                    androidx.compose.ui.text.style.TextAlign.Center
+                } else {
+                    androidx.compose.ui.text.style.TextAlign.Start
+                },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        val durationText = if (book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) {
+            "Unknown length"
+        } else {
+            formatDurationReadable(book.totalDurationMs)
+        }
+        Text(durationText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

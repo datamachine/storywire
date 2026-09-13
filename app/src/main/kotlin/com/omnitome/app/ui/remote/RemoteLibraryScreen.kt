@@ -1,5 +1,6 @@
 package com.omnitome.app.ui.remote
 
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -60,6 +61,9 @@ internal fun remoteLibraryStatusMessage(state: RemoteLibraryUiState): String? = 
     state.isStale -> "Offline — showing the saved library"
     else -> "Library index up to date"
 }
+
+internal fun remoteLibraryImportActionLabel(isImporting: Boolean): String =
+    if (isImporting) "Adding…" else "Add to library"
 
 internal fun remoteLibraryEmptyMessage(state: RemoteLibraryUiState, hasQuery: Boolean, query: String = ""): String? = when {
     state.isLoading -> null
@@ -190,9 +194,11 @@ fun RemoteLibraryScreen(
             items(filtered, key = { it.ref.itemId }) { summary ->
                 RemoteBookCard(
                     summary = summary,
+                    cover = catalog.coverUris[SourceIdentity.bookId(summary.ref)]?.let(Uri::parse),
                     isImporting = SourceIdentity.bookId(summary.ref) in catalog.importingIds,
                     isImported = SourceIdentity.bookId(summary.ref) in catalog.importedIds,
                     importError = catalog.importErrors[SourceIdentity.bookId(summary.ref)],
+                    onLoadCover = { vm.loadCover(summary) },
                     onImport = { vm.importBook(summary) },
                     onOpen = {
                         val id = SourceIdentity.bookId(summary.ref)
@@ -207,12 +213,15 @@ fun RemoteLibraryScreen(
 @Composable
 private fun RemoteBookCard(
     summary: SourceBookSummary,
+    cover: Uri?,
     isImporting: Boolean,
     isImported: Boolean,
     importError: String?,
+    onLoadCover: () -> Unit,
     onImport: () -> Unit,
     onOpen: () -> Unit,
 ) {
+    androidx.compose.runtime.LaunchedEffect(summary.ref) { onLoadCover() }
     Column(
         Modifier
             .fillMaxWidth()
@@ -221,7 +230,7 @@ private fun RemoteBookCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         CoverImage(
-            cover = null,
+            cover = cover,
             title = summary.title,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
@@ -254,11 +263,11 @@ private fun RemoteBookCard(
             TextButton(onClick = onImport, enabled = !isImporting) {
                 if (isImporting) {
                     CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.padding(end = 8.dp))
-                    Text("Adding…")
+                    Text(remoteLibraryImportActionLabel(isImporting = true))
                 }
                 else {
                     Icon(Icons.Filled.Add, contentDescription = null)
-                    Text(" Add")
+                    Text(remoteLibraryImportActionLabel(isImporting = false))
                 }
             }
         }
