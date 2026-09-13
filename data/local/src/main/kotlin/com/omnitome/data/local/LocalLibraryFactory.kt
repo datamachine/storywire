@@ -13,6 +13,7 @@ import com.omnitome.model.records.RecordsRepository
 data class LocalData(
     val library: LocalLibraryRepository,
     val downloads: OfflineDownloadRepository,
+    val remoteIndex: RemoteLibraryIndex,
     val offlineFiles: OfflineDownloadFileStore,
     val records: RecordsRepository,
     val recordLinker: RecordLinker,
@@ -41,6 +42,7 @@ fun createLocalData(context: Context): LocalData {
     return LocalData(
         library = library,
         downloads = downloads,
+        remoteIndex = RemoteLibraryIndexRepository(database.sourceIndexDao()),
         offlineFiles = offlineFiles,
         records = RoomRecordsRepository(database),
         recordLinker = RecordLinker(database),

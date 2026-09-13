@@ -1,0 +1,78 @@
+package com.omnitome.data.local
+
+import com.omnitome.data.local.db.SourceIndexBookEntity
+import com.omnitome.data.local.db.SourceIndexDao
+import com.omnitome.data.local.db.SourceIndexSyncEntity
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourceBookSummary
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class RemoteLibraryIndexRepositoryTest {
+    private val account = SourceAccount("conn", "user")
+    private val summary = SourceBookSummary(
+        ref = SourceBookRef(account, "lib", "item"),
+        title = "Dune",
+        author = "Frank Herbert",
+    )
+
+    @Test
+    fun replaceMapsSummariesAndWritesSyncMarker() = runBlocking {
+        val dao = RecordingDao()
+        val repository = RemoteLibraryIndexRepository(dao)
+
+        repository.replaceLibrary(account, "lib", listOf(summary), syncedAtMs = 99L)
+
+        assertEquals(1, dao.replaced?.first?.size)
+        assertEquals("dune\u0000frank herbert", dao.replaced?.first?.single()?.searchText)
+        assertEquals(SourceIndexSyncEntity("conn", "user", "lib", 99L), dao.replaced?.second)
+    }
+
+    @Test
+    fun searchDelegatesWithEscapedPattern() {
+        val dao = RecordingDao()
+        val repository = RemoteLibraryIndexRepository(dao)
+
+        repository.search(account, "lib", "100%_done")
+
+        assertEquals("%100\\%\\_done%", dao.lastPattern)
+    }
+
+    private class RecordingDao : SourceIndexDao {
+        var replaced: Pair<List<SourceIndexBookEntity>, SourceIndexSyncEntity>? = null
+        var lastPattern: String? = null
+
+        override fun observeLibrary(connectionId: String, userId: String, libraryId: String): Flow<List<SourceIndexBookEntity>> =
+            flowOf(emptyList())
+
+        override fun search(
+            connectionId: String,
+            userId: String,
+            libraryId: String,
+            pattern: String,
+        ): Flow<List<SourceIndexBookEntity>> {
+            lastPattern = pattern
+            return flowOf(emptyList())
+        }
+
+        override suspend fun lastSuccessAtMs(connectionId: String, userId: String, libraryId: String): Long? = null
+
+        override suspend fun replaceLibrary(books: List<SourceIndexBookEntity>, sync: SourceIndexSyncEntity) {
+            replaced = books to sync
+        }
+
+        override suspend fun deleteLibrary(connectionId: String, userId: String, libraryId: String) = Unit
+
+        override suspend fun insertBooks(books: List<SourceIndexBookEntity>) = Unit
+
+        override suspend fun upsertSync(sync: SourceIndexSyncEntity) = Unit
+
+        override suspend fun deleteBooksForAccount(connectionId: String) = Unit
+
+        override suspend fun deleteSyncForAccount(connectionId: String) = Unit
+    }
+}

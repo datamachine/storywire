@@ -45,6 +45,8 @@ class AppContainer(context: Context) {
 
     val offlineDownloadRepository = localData.downloads
 
+    val remoteLibraryIndex = localData.remoteIndex
+
     val offlinePlaybackResolver = CatalogOfflinePlaybackResolver(offlineDownloadRepository)
 
     private val downloadScheduler = DownloadScheduler(appContext)
