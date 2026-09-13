@@ -19,14 +19,17 @@ import androidx.room.RoomDatabase
         HistoryEventEntity::class,
         DownloadBookEntity::class,
         DownloadPartEntity::class,
+        SourceIndexBookEntity::class,
+        SourceIndexSyncEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class OmnitomeDatabase : RoomDatabase() {
     abstract fun catalogDao(): CatalogDao
     abstract fun recordsDao(): RecordsDao
     abstract fun downloadDao(): DownloadDao
+    abstract fun sourceIndexDao(): SourceIndexDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -256,8 +259,43 @@ abstract class OmnitomeDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS source_index_books (
+                        connectionId TEXT NOT NULL,
+                        userId TEXT NOT NULL,
+                        libraryId TEXT NOT NULL,
+                        itemId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        author TEXT,
+                        seriesName TEXT,
+                        seriesPosition REAL,
+                        tags TEXT NOT NULL,
+                        searchText TEXT NOT NULL,
+                        indexedAtMs INTEGER NOT NULL,
+                        PRIMARY KEY(connectionId, userId, libraryId, itemId)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS source_index_sync (
+                        connectionId TEXT NOT NULL,
+                        userId TEXT NOT NULL,
+                        libraryId TEXT NOT NULL,
+                        lastSuccessAtMs INTEGER NOT NULL,
+                        PRIMARY KEY(connectionId, userId, libraryId)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): OmnitomeDatabase =
             Room.databaseBuilder(context, OmnitomeDatabase::class.java, "omnitome.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .build()
     }
 }

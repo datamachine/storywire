@@ -172,6 +172,7 @@ class DatabaseMigrationTest {
                 OmnitomeDatabase.MIGRATION_3_4,
                 OmnitomeDatabase.MIGRATION_4_5,
                 OmnitomeDatabase.MIGRATION_5_6,
+                OmnitomeDatabase.MIGRATION_6_7,
             )
             .build()
         try {
@@ -187,6 +188,36 @@ class DatabaseMigrationTest {
             migrated.close()
         }
         context.deleteDatabase(V1_TEST_DB)
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun migration6To7AddsIndexTablesWithoutTouchingExistingData() {
+        helper.createDatabase(TEST_DB, 6).apply {
+            execSQL(
+                """
+                INSERT INTO books (id, title, author, seriesName, seriesPosition, description,
+                    coverUri, totalDurationMs, addedAtMs, lastPlayedAtMs)
+                VALUES ('local-1', 'Local Book', NULL, NULL, NULL, NULL, NULL, 1000, 10, NULL)
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(TEST_DB, 7, true, OmnitomeDatabase.MIGRATION_6_7).use { db ->
+            db.query("SELECT COUNT(*) FROM books").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+            db.query("SELECT COUNT(*) FROM source_index_books").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+            db.query("SELECT COUNT(*) FROM source_index_sync").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        }
     }
 
     private fun insertMultipartFixture(db: androidx.sqlite.db.SupportSQLiteDatabase) {
