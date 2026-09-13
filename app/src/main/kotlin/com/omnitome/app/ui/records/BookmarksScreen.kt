@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
-import com.omnitome.app.ui.formatTime
 import com.omnitome.model.Book
 import com.omnitome.model.records.Bookmark
 import com.omnitome.model.records.RecordBook
@@ -253,6 +252,7 @@ private fun BookmarksContent(
     editing?.let { bookmark ->
         BookmarkEditor(
             bookmark = bookmark,
+            positionLabel = bookmarkPositionLabel(bookmark, catalogBook, recordBook),
             onSave = { edited ->
                 scope.launch {
                     vm.edit(edited)
@@ -274,14 +274,10 @@ internal fun BookmarkRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val partTitle = catalogBook?.chapters?.firstOrNull { it.id == bookmark.position.partId }?.title
-        ?: catalogBook?.parts?.firstOrNull { it.id == bookmark.position.partId }?.title
-        ?: recordBook?.layout?.parts?.firstOrNull { it.id == bookmark.position.partId }?.id
-        ?: bookmark.position.partId
-    val context = "$partTitle · ${formatTime(bookmark.position.offsetMs)}"
+    val context = bookmarkPositionLabel(bookmark, catalogBook, recordBook)
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(
-            bookmark.title?.takeIf { it.isNotBlank() } ?: "Untitled bookmark",
+            bookmarkDisplayTitle(bookmark),
             style = MaterialTheme.typography.titleSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -294,11 +290,11 @@ internal fun BookmarkRow(
             Button(
                 onClick = onJump,
                 enabled = playbackEnabled,
-                modifier = Modifier.semantics { contentDescription = "Jump to bookmark at $context" },
+                modifier = Modifier.semantics { contentDescription = "Go to bookmark position at $context" },
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
-                Text(if (playbackEnabled) "Jump" else "Unavailable")
+                Text(bookmarkPositionActionLabel(playbackEnabled))
             }
             IconButton(onClick = onEdit, modifier = Modifier.semantics { contentDescription = "Edit bookmark" }) {
                 Icon(Icons.Filled.Edit, contentDescription = null)

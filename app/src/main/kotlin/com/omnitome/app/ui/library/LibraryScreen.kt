@@ -27,10 +27,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -95,37 +94,55 @@ fun LibraryScreen(
 
     Scaffold(
         topBar = {
-            var menuExpanded by remember { mutableStateOf(false) }
+            var addMenuExpanded by remember { mutableStateOf(false) }
+            var moreMenuExpanded by remember { mutableStateOf(false) }
             TopAppBar(
                 title = { Text("Omnitome") },
                 actions = {
-                    if (connection.isConnected) {
-                        IconButton(onClick = onRemoteLibraryClick) {
-                            Icon(Icons.Filled.Cloud, contentDescription = "Audiobookshelf library")
-                        }
+                    IconButton(onClick = { addMenuExpanded = true }, enabled = !isImporting) {
+                        Icon(Icons.Filled.Add, contentDescription = "Add audiobook")
                     }
-                    IconButton(onClick = onDownloadsClick) {
-                        Icon(Icons.Filled.Download, contentDescription = "Offline downloads")
-                    }
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                    }
-                    IconButton(onClick = { menuExpanded = true }, enabled = !isImporting) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add")
-                    }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenu(expanded = addMenuExpanded, onDismissRequest = { addMenuExpanded = false }) {
                         DropdownMenuItem(
-                            text = { Text("Add Book") },
+                            text = { Text("Add audiobook") },
                             onClick = {
-                                menuExpanded = false
+                                addMenuExpanded = false
                                 openDocument.launch(arrayOf("*/*"))
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Add Book Folder") },
+                            text = { Text("Add audiobook folder") },
                             onClick = {
-                                menuExpanded = false
+                                addMenuExpanded = false
                                 openTree.launch(null)
+                            },
+                        )
+                    }
+                    IconButton(onClick = { moreMenuExpanded = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More library options")
+                    }
+                    DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
+                        if (connection.isConnected) {
+                            DropdownMenuItem(
+                                text = { Text("Browse Audiobookshelf") },
+                                onClick = {
+                                    moreMenuExpanded = false
+                                    onRemoteLibraryClick()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Downloads") },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onDownloadsClick()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onSettingsClick()
                             },
                         )
                     }
@@ -207,6 +224,13 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text("Search library") },
                             leadingIcon = { Icon(Icons.Filled.Search, null) },
+                            trailingIcon = if (searchQuery.isNotBlank()) {
+                                {
+                                    IconButton(onClick = { vm.setSearchQuery("") }) {
+                                        Icon(Icons.Filled.Clear, contentDescription = "Clear library search")
+                                    }
+                                }
+                            } else null,
                             singleLine = true,
                         )
                     }

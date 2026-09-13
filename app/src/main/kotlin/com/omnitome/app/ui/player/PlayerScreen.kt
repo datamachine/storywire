@@ -67,8 +67,9 @@ import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.app.ui.formatSpeed
 import com.omnitome.app.ui.formatTime
-import com.omnitome.app.ui.formatTimeRemaining
+import com.omnitome.app.ui.formatTimeLeft
 import com.omnitome.app.ui.records.BookmarkEditor
+import com.omnitome.app.ui.records.BookmarkRecordState
 import com.omnitome.app.ui.records.BookmarksUiState
 import com.omnitome.app.ui.records.BookmarksViewModel
 import com.omnitome.app.ui.records.bookmarkActionEnabled
@@ -106,6 +107,8 @@ fun PlayerScreen(
         )
     }
     val bookmarkUiState by (currentBookmarkViewModel?.uiState ?: kotlinx.coroutines.flow.MutableStateFlow(BookmarksUiState()))
+        .collectAsStateWithLifecycle()
+    val bookmarkRecordState by (currentBookmarkViewModel?.recordState ?: kotlinx.coroutines.flow.MutableStateFlow(BookmarkRecordState()))
         .collectAsStateWithLifecycle()
     val bookmarkScope = rememberCoroutineScope()
     var editingBookmark by remember { mutableStateOf<com.omnitome.model.records.Bookmark?>(null) }
@@ -281,6 +284,11 @@ fun PlayerScreen(
     editingBookmark?.let { bookmark ->
         BookmarkEditor(
             bookmark = bookmark,
+            positionLabel = com.omnitome.app.ui.records.bookmarkPositionLabel(
+                bookmark,
+                b,
+                bookmarkRecordState.recordBook,
+            ),
             onSave = { edited ->
                 currentBookmarkViewModel?.let { vm -> bookmarkScope.launch { vm.edit(edited) } }
                 editingBookmark = null
@@ -368,7 +376,7 @@ private fun PlayerContent(
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatTime(shownPosition), style = MaterialTheme.typography.labelMedium)
-                Text(formatTimeRemaining(shownPosition, duration), style = MaterialTheme.typography.labelMedium)
+                Text(formatTimeLeft(shownPosition, duration), style = MaterialTheme.typography.labelMedium)
             }
         } else {
             Text("Part elapsed · ${formatTime(state.currentPartPositionMs)}", style = MaterialTheme.typography.labelMedium)

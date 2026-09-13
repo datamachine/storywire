@@ -22,6 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,12 +39,22 @@ fun MiniPlayer(container: AppContainer, onOpen: () -> Unit) {
 
     val b = book ?: return
     if (!state.isActive) return
+    val action = playbackAction(
+        isActive = state.isActive,
+        isPlaying = state.isPlaying,
+        isBuffering = state.isBuffering,
+        hasError = state.hasError,
+        hasSavedProgress = b.progress?.hasStarted == true,
+    )
+    val actionLabel = playbackActionLabel(action)
 
     Surface(
         onClick = onOpen,
         tonalElevation = 3.dp,
         shadowElevation = 4.dp,
-        modifier = Modifier.navigationBarsPadding(),
+        modifier = Modifier.navigationBarsPadding().semantics {
+            contentDescription = "Open player for ${b.title}"
+        },
     ) {
         Column {
             Row(
@@ -64,10 +76,16 @@ fun MiniPlayer(container: AppContainer, onOpen: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = { container.playbackController.playPause() }) {
+                IconButton(
+                    onClick = {
+                        if (action == PlaybackAction.Retry) container.playbackController.retry()
+                        else container.playbackController.playPause()
+                    },
+                    enabled = action != PlaybackAction.Loading,
+                ) {
                     Icon(
                         if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        contentDescription = actionLabel,
                     )
                 }
             }

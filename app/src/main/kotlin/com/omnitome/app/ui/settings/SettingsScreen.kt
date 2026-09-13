@@ -64,6 +64,7 @@ fun SettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onOpenRecords: () -> Unit = {},
+    onExportRecords: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
 ) {
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory)
@@ -161,8 +162,13 @@ fun SettingsScreen(
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
             SectionHeader("Downloads & storage")
+            val partialDownloads = downloads.count {
+                it.state != OfflineDownloadState.DOWNLOADED && it.state != OfflineDownloadState.REMOVING
+            }
+            val partialLabel = if (partialDownloads == 1) "1 partial download" else "$partialDownloads partial downloads"
             Text(
                 "${formatOfflineBytes(container.offlineDownloadRepository.offlineBytes())} stored · " +
+                    "$partialLabel · " +
                     "${downloads.count { it.state == OfflineDownloadState.DOWNLOADED }} books available offline",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -185,9 +191,12 @@ fun SettingsScreen(
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
-            SectionHeader("Records")
+            SectionHeader("Personal records")
             OutlinedButton(onClick = onOpenRecords, modifier = Modifier.fillMaxWidth()) {
-                Text("Bookmarks & listening history")
+                Text("Saved records")
+            }
+            TextButton(onClick = onExportRecords, modifier = Modifier.fillMaxWidth()) {
+                Text("Export bookmarks & history")
             }
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))

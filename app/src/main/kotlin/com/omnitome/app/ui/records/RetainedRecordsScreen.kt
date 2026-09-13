@@ -72,7 +72,7 @@ fun RetainedRecordsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Retained records") },
+                title = { Text(savedRecordsTitle()) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
@@ -93,7 +93,7 @@ fun RetainedRecordsScreen(
             }
             records!!.isEmpty() -> Box(contentModifier.padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("No retained records. Removed catalog books keep their bookmarks and history here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(savedRecordsEmptyCopy(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { onOpenArchive(null) }, modifier = Modifier.semantics { contentDescription = retainedArchiveActionLabel(false) }) {
                         Text(retainedArchiveActionLabel(false))
                     }
@@ -109,7 +109,7 @@ fun RetainedRecordsScreen(
                         Text(retainedArchiveActionLabel(true))
                     }
                     Text(
-                        "These records remain inspectable after a catalog book is removed. Playback and restore stay disabled until the book is relinked.",
+                        savedRecordsScopeCopy(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -124,7 +124,15 @@ fun RetainedRecordsScreen(
     }
 }
 
-fun retainedArchiveActionLabel(hasRecords: Boolean): String = "Export all records"
+internal fun savedRecordsTitle(): String = "Saved records"
+
+internal fun savedRecordsEmptyCopy(): String =
+    "No saved records from removed books."
+
+internal fun savedRecordsScopeCopy(): String =
+    "Bookmarks and listening history from books removed from your library appear here. Playback and restore stay disabled until a book is relinked."
+
+internal fun retainedArchiveActionLabel(hasRecords: Boolean): String = "Export bookmarks & history"
 
 @Composable
 private fun RetainedRecordRow(

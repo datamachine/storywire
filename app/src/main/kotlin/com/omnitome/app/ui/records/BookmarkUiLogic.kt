@@ -6,9 +6,41 @@ import com.omnitome.model.records.PositionResolution
 import com.omnitome.model.records.PositionResolver
 import com.omnitome.model.records.RecordBook
 import com.omnitome.model.records.SavedPosition
+import com.omnitome.app.ui.formatTime
 
 /** Pure interaction rules shared by bookmark Compose surfaces and their unit tests. */
 internal fun bookmarkActionEnabled(state: BookmarksUiState): Boolean = !state.isSaving
+
+/** A missing title is still useful when it identifies the saved coordinate. */
+internal fun bookmarkDisplayTitle(bookmark: Bookmark): String =
+    bookmark.title?.trim()?.takeIf { it.isNotEmpty() }
+        ?: "Bookmark at ${formatTime(bookmark.position.offsetMs)}"
+
+/** This action moves to the saved coordinate; it does not promise to start playback. */
+internal fun bookmarkPositionActionLabel(playbackEnabled: Boolean): String =
+    if (playbackEnabled) "Go to position" else "Unavailable"
+
+/** Formats the saved coordinate without exposing opaque part IDs from the record store. */
+internal fun bookmarkPositionLabel(
+    bookmark: Bookmark,
+    catalogBook: Book?,
+    recordBook: RecordBook?,
+): String {
+    val partIndex = catalogBook?.parts?.indexOfFirst { it.id == bookmark.position.partId }
+        ?.takeIf { it >= 0 }
+        ?: recordBook?.layout?.parts?.indexOfFirst { it.id == bookmark.position.partId }
+            ?.takeIf { it >= 0 }
+    val title = partIndex?.let { index ->
+        catalogBook?.parts?.getOrNull(index)?.title?.trim()?.takeIf { it.isNotEmpty() }
+            ?.takeUnless { AUDIO_FILE_NAME_PATTERN.matches(it) }
+    }
+    val location = partIndex?.let { index ->
+        "Part ${index + 1}${title?.let { " · $it" }.orEmpty()}"
+    } ?: "Saved position"
+    return "$location · ${formatTime(bookmark.position.offsetMs)}"
+}
+
+private val AUDIO_FILE_NAME_PATTERN = Regex("(?i)^.+\\.(aac|flac|m4a|m4b|mp3|ogg|wav)$")
 
 /** Hidden bookmark feedback collapses so the player does not show an empty panel. */
 internal fun bookmarkFeedbackSlotHeightDp(hasMessage: Boolean): Int = if (hasMessage) 64 else 0

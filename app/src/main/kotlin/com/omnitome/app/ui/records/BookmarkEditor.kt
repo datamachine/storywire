@@ -25,6 +25,7 @@ import com.omnitome.model.records.Bookmark
 @Composable
 fun BookmarkEditor(
     bookmark: Bookmark,
+    positionLabel: String = "Saved position · ${formatTime(bookmark.position.offsetMs)}",
     onSave: (Bookmark) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -40,7 +41,7 @@ fun BookmarkEditor(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "${bookmark.position.partId} · ${formatTime(bookmark.position.offsetMs)}",
+                    positionLabel,
                     modifier = Modifier.semantics { contentDescription = "Bookmark position, cannot be edited" },
                 )
                 OutlinedTextField(

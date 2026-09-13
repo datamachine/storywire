@@ -57,9 +57,22 @@ fun DownloadsScreen(
             )
         },
     ) { padding ->
+        val partialDownloads = items.count {
+            it.download.state != OfflineDownloadState.DOWNLOADED &&
+                it.download.state != OfflineDownloadState.REMOVING
+        }
+        val storageSummary = downloadStorageSummary(storage.offlineBytes, partialDownloads, storage.availableBytes)
         if (items.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No offline downloads yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                Text(
+                    storageSummary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No offline downloads yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         } else {
             LazyColumn(
@@ -69,7 +82,7 @@ fun DownloadsScreen(
             ) {
                 item {
                     Text(
-                        "${formatOfflineBytes(storage.offlineBytes)} stored · ${formatOfflineBytes(storage.availableBytes)} available",
+                        storageSummary,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -154,6 +154,7 @@ fun OmnitomeApp(container: AppContainer) {
                     container = container,
                     onBack = { navController.popBackStack() },
                     onOpenRecords = { navController.navigate(Routes.RETAINED_RECORDS) },
+                    onExportRecords = { navController.navigate(Routes.archive()) },
                     onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
                 )
             }

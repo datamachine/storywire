@@ -80,7 +80,7 @@ fun ArchiveScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (recordBookId == null) "Export & import records" else "Export record") },
+                title = { Text(if (recordBookId == null) "Export bookmarks & history" else "Export record") },
                 navigationIcon = {
                     androidx.compose.material3.IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -100,12 +100,12 @@ fun ArchiveScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "Personal records stay on this device until you choose to export them. The archive contains readable listening history and bookmark notes.",
+                archiveScopeCopy(recordBookId),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "Import merges records and never propagates deletions, overwrites resume progress, or moves playback.",
+                "Audio files are never included. Import merges records and never propagates deletions, overwrites resume progress, or moves playback.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -113,7 +113,7 @@ fun ArchiveScreen(
                 OutlinedButton(
                     onClick = { createDocument.launch(if (recordBookId == null) "omnitome-records.json" else "omnitome-record.json") },
                     enabled = !isBusy,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = if (recordBookId == null) "Export all records" else "Export this record" },
+                    modifier = Modifier.weight(1f).semantics { contentDescription = if (recordBookId == null) "Export bookmarks and listening history" else "Export this record" },
                 ) {
                     Icon(Icons.Filled.FileDownload, contentDescription = null)
                     Text("Export", Modifier.padding(start = 6.dp))
@@ -200,6 +200,12 @@ fun ArchiveScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+internal fun archiveScopeCopy(recordBookId: String?): String = if (recordBookId == null) {
+    "Export includes bookmarks and listening history for books in your library and books in Saved records."
+} else {
+    "Export includes bookmarks and listening history for this book."
 }
 
 @Composable

@@ -23,7 +23,9 @@ fun playbackActionLabel(
     isBuffering: Boolean,
     hasError: Boolean,
     hasSavedProgress: Boolean,
-): String = when (playbackAction(isActive, isPlaying, isBuffering, hasError, hasSavedProgress)) {
+): String = playbackActionLabel(playbackAction(isActive, isPlaying, isBuffering, hasError, hasSavedProgress))
+
+fun playbackActionLabel(action: PlaybackAction): String = when (action) {
     PlaybackAction.Play -> "Play"
     PlaybackAction.Resume -> "Resume listening"
     PlaybackAction.Pause -> "Pause"

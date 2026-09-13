@@ -27,6 +27,11 @@ fun downloadStatus(state: OfflineDownloadState, errorMessage: String?): String =
     OfflineDownloadState.REMOVING -> "Removing download"
 }
 
+fun downloadStorageSummary(offlineBytes: Long, partialDownloads: Int, availableBytes: Long): String {
+    val partialLabel = if (partialDownloads == 1) "1 partial download" else "$partialDownloads partial downloads"
+    return "${formatOfflineBytes(offlineBytes)} stored · $partialLabel · ${formatOfflineBytes(availableBytes)} available"
+}
+
 fun formatOfflineBytes(bytes: Long): String {
     val value = bytes.coerceAtLeast(0L).toDouble()
     return when {

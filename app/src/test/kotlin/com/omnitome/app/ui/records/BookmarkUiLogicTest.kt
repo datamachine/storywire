@@ -25,6 +25,36 @@ class BookmarkUiLogicTest {
     }
 
     @Test
+    fun untitledBookmarkGetsAReadableCoordinateFallback() {
+        val bookmark = bookmark("fallback").copy(title = " ", position = bookmark("fallback").position.copy(offsetMs = 23_000L))
+
+        assertEquals("Bookmark at 0:23", bookmarkDisplayTitle(bookmark))
+        assertEquals("Named bookmark", bookmarkDisplayTitle(bookmark.copy(title = " Named bookmark ")))
+    }
+
+    @Test
+    fun bookmarkActionDoesNotPromisePlaybackWhenUnavailable() {
+        assertEquals("Go to position", bookmarkPositionActionLabel(playbackEnabled = true))
+        assertEquals("Unavailable", bookmarkPositionActionLabel(playbackEnabled = false))
+    }
+
+    @Test
+    fun bookmarkPositionLabelUsesPartOrdinalInsteadOfOpaqueRecordId() {
+        val bookmark = bookmark("position").copy(
+            position = SavedPosition("record-book", "part-2", 1_200L, null, "layout"),
+        )
+        val record = RecordBook(
+            "record-book",
+            "catalog-book",
+            "Test book",
+            null,
+            MediaLayout.fromParts(listOf(LayoutPart("part-1", 5_000L), LayoutPart("part-2", 8_000L))),
+        )
+
+        assertEquals("Part 2 · 0:01", bookmarkPositionLabel(bookmark, null, record))
+    }
+
+    @Test
     fun feedbackSlotDoesNotReserveSpaceWhenHidden() {
         assertEquals(0, bookmarkFeedbackSlotHeightDp(false))
         assertEquals(64, bookmarkFeedbackSlotHeightDp(true))

@@ -26,4 +26,10 @@ fun formatTimeRemaining(ms: Long, durationMs: Long): String {
     return "-${formatTime(remaining)}"
 }
 
+/** Formats remaining time with explicit meaning for readers who do not infer a leading minus. */
+fun formatTimeLeft(ms: Long, durationMs: Long): String {
+    val remaining = (durationMs - ms).coerceAtLeast(0L)
+    return "${formatTime(remaining)} left"
+}
+
 private fun Long.pad(): String = toString().padStart(2, '0')
