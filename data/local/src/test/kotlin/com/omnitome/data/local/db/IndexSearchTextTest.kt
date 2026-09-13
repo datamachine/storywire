@@ -13,7 +13,7 @@ class IndexSearchTextTest {
             tags = listOf("Sci-Fi", "Favorites"),
         )
 
-        assertEquals("dune\u0000frank herbert\u0000dune chronicles\u0000sci-fi\u0000favorites", text)
+        assertEquals("dune\u001ffrank herbert\u001fdune chronicles\u001fsci-fi\u001ffavorites", text)
     }
 
     @Test

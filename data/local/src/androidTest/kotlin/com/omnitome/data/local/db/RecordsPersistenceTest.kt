@@ -104,6 +104,7 @@ class RecordsPersistenceTest {
                 OmnitomeDatabase.MIGRATION_3_4,
                 OmnitomeDatabase.MIGRATION_4_5,
                 OmnitomeDatabase.MIGRATION_5_6,
+                OmnitomeDatabase.MIGRATION_6_7,
             )
             .build()
         records = RoomRecordsRepository(database) { "personal-migrated" }

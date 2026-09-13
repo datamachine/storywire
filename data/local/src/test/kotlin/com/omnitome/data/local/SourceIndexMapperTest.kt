@@ -24,7 +24,7 @@ class SourceIndexMapperTest {
         assertEquals("user", entity.userId)
         assertEquals("library", entity.libraryId)
         assertEquals("item", entity.itemId)
-        assertEquals("dune\u0000frank herbert\u0000dune chronicles\u0000sci-fi\u0000favorites", entity.searchText)
+        assertEquals("dune\u001ffrank herbert\u001fdune chronicles\u001fsci-fi\u001ffavorites", entity.searchText)
         assertEquals(42L, entity.indexedAtMs)
         assertEquals(summary, SourceIndexMapper.toDomain(entity))
     }

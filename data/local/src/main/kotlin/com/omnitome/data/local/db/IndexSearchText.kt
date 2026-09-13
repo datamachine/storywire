@@ -3,7 +3,7 @@ package com.omnitome.data.local.db
 import com.omnitome.model.source.SourceBookSummary
 
 object IndexSearchText {
-    private const val SEPARATOR = "\u0000"
+    private const val SEPARATOR = "\u001F"
 
     fun build(summary: SourceBookSummary): String =
         build(summary.title, summary.author, summary.seriesName, summary.tags)

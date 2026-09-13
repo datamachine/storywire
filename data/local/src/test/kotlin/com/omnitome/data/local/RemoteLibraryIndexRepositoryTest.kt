@@ -28,7 +28,7 @@ class RemoteLibraryIndexRepositoryTest {
         repository.replaceLibrary(account, "lib", listOf(summary), syncedAtMs = 99L)
 
         assertEquals(1, dao.replaced?.first?.size)
-        assertEquals("dune\u0000frank herbert", dao.replaced?.first?.single()?.searchText)
+        assertEquals("dune\u001ffrank herbert", dao.replaced?.first?.single()?.searchText)
         assertEquals(SourceIndexSyncEntity("conn", "user", "lib", 99L), dao.replaced?.second)
     }
 
