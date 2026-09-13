@@ -2,22 +2,31 @@ package com.omnitome.app.ui.remote
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.omnitome.app.di.AppContainer
 import com.omnitome.app.di.RemoteConnectionState
 import com.omnitome.app.di.appViewModelFactory
+import com.omnitome.data.local.RemoteLibraryIndex
 import com.omnitome.data.remote.NotAuthenticatedException
 import com.omnitome.data.remote.RemoteHttpException
 import com.omnitome.data.remote.RemoteSecurityException
 import com.omnitome.data.remote.RemoteUnsupportedPlaybackException
+import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookSummary
 import com.omnitome.model.source.SourceIdentity
 import com.omnitome.model.source.SourceLibrary
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -25,34 +34,45 @@ data class RemoteLibraryUiState(
     val libraries: List<SourceLibrary> = emptyList(),
     val selectedLibraryId: String? = null,
     val books: List<SourceBookSummary> = emptyList(),
-    val nextPage: Int? = null,
     val searchQuery: String = "",
     val isLoading: Boolean = false,
-    val isLoadingMore: Boolean = false,
+    val isSyncing: Boolean = false,
+    val lastSyncedAtMs: Long? = null,
+    val isStale: Boolean = false,
+    val neverSynced: Boolean = false,
     val importingIds: Set<String> = emptySet(),
     val importedIds: Set<String> = emptySet(),
     val errorMessage: String? = null,
+    val syncErrorMessage: String? = null,
 )
 
-class RemoteLibraryViewModel(private val container: AppContainer) : ViewModel() {
-    private val coordinator = container.remoteConnectionCoordinator
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class RemoteLibraryViewModel(
+    private val gateway: RemoteCatalogGateway,
+    private val index: RemoteLibraryIndex,
+    private val syncer: RemoteLibraryIndexSyncer,
+    private val observeImportedIds: (String) -> Flow<Set<String>>,
+) : ViewModel() {
     private val _catalog = MutableStateFlow(RemoteLibraryUiState())
 
     val catalog: StateFlow<RemoteLibraryUiState> = _catalog.asStateFlow()
-    val connection: StateFlow<RemoteConnectionState> = coordinator.state
+    val connection: StateFlow<RemoteConnectionState> = gateway.connection
 
     private var loadedConnectionId: String? = null
+    private var indexJob: Job? = null
+    private var syncJob: Job? = null
+    private var importedJob: Job? = null
 
     init {
         viewModelScope.launch {
-            coordinator.state.collectLatest { state ->
+            gateway.connection.collectLatest { state ->
                 val config = state.config
                 if (!state.isConnected || config == null) {
-                    loadedConnectionId = null
-                    _catalog.value = RemoteLibraryUiState()
+                    reset()
                 } else if (loadedConnectionId != config.connectionId) {
                     loadedConnectionId = config.connectionId
-                    refreshLibraries(config.libraryId)
+                    _catalog.value = RemoteLibraryUiState()
+                    loadLibraries(SourceAccount(config.connectionId, config.userId), config.libraryId)
                 }
             }
         }
@@ -64,13 +84,16 @@ class RemoteLibraryViewModel(private val container: AppContainer) : ViewModel() 
 
     fun refresh() {
         val config = connection.value.config ?: return
-        viewModelScope.launch { refreshLibraries(config.libraryId) }
+        val libraryId = _catalog.value.selectedLibraryId ?: return
+        if (_catalog.value.isSyncing) return
+        startSync(SourceAccount(config.connectionId, config.userId), libraryId)
     }
 
     fun selectLibrary(libraryId: String) {
         if (_catalog.value.isLoading) return
+        val config = connection.value.config ?: return
         viewModelScope.launch {
-            val result = coordinator.selectLibrary(libraryId)
+            val result = gateway.selectLibrary(libraryId)
             if (result.isFailure) {
                 showError(result.exceptionOrNull())
                 return@launch
@@ -79,20 +102,15 @@ class RemoteLibraryViewModel(private val container: AppContainer) : ViewModel() 
                 it.copy(
                     selectedLibraryId = libraryId,
                     books = emptyList(),
-                    nextPage = null,
+                    lastSyncedAtMs = null,
+                    isStale = false,
+                    neverSynced = true,
+                    syncErrorMessage = null,
                     errorMessage = null,
                 )
             }
-            loadPage(libraryId, 0, append = false)
+            startIndex(SourceAccount(config.connectionId, config.userId), libraryId)
         }
-    }
-
-    fun loadNextPage() {
-        val state = _catalog.value
-        val libraryId = state.selectedLibraryId ?: return
-        val nextPage = state.nextPage ?: return
-        if (state.isLoading || state.isLoadingMore) return
-        viewModelScope.launch { loadPage(libraryId, nextPage, append = true) }
     }
 
     fun importBook(summary: SourceBookSummary) {
@@ -102,7 +120,7 @@ class RemoteLibraryViewModel(private val container: AppContainer) : ViewModel() 
         _catalog.update { it.copy(importingIds = it.importingIds + id, errorMessage = null) }
         viewModelScope.launch {
             try {
-                val result = coordinator.importBook(summary.ref)
+                val result = gateway.importBook(summary.ref)
                 result.onSuccess {
                     _catalog.update { current ->
                         current.copy(
@@ -122,56 +140,89 @@ class RemoteLibraryViewModel(private val container: AppContainer) : ViewModel() 
     }
 
     fun clearError() {
-        _catalog.update { it.copy(errorMessage = null) }
+        _catalog.update { it.copy(errorMessage = null, syncErrorMessage = null) }
     }
 
-    private suspend fun refreshLibraries(preferredLibraryId: String?) {
-        _catalog.update { it.copy(isLoading = true, errorMessage = null, books = emptyList(), nextPage = null) }
-        try {
-            val result = coordinator.libraries()
-            result.onSuccess { libraries ->
-                val selected = preferredLibraryId?.takeIf { id -> libraries.any { it.id == id } }
-                    ?: libraries.firstOrNull()?.id
-                _catalog.update { it.copy(libraries = libraries, selectedLibraryId = selected) }
-                if (selected != null) loadPage(selected, 0, append = false)
-                else _catalog.update { it.copy(isLoading = false) }
-            }.onFailure { error ->
-                showError(error)
-                _catalog.update { it.copy(isLoading = false) }
-            }
-        } catch (cancelled: CancellationException) {
-            _catalog.update { it.copy(isLoading = false) }
-            throw cancelled
+    private suspend fun loadLibraries(account: SourceAccount, preferredLibraryId: String?) {
+        _catalog.update { it.copy(isLoading = true, errorMessage = null) }
+        val result = gateway.libraries()
+        result.onSuccess { libraries ->
+            val selected = preferredLibraryId?.takeIf { id -> libraries.any { it.id == id } }
+                ?: libraries.firstOrNull()?.id
+            _catalog.update { it.copy(libraries = libraries, selectedLibraryId = selected, isLoading = false) }
+            if (selected != null) startIndex(account, selected)
+        }.onFailure { error ->
+            _catalog.update { it.copy(isLoading = false, errorMessage = error.toUserMessage()) }
         }
     }
 
-    private suspend fun loadPage(libraryId: String, page: Int, append: Boolean) {
-        _catalog.update {
-            it.copy(
-                isLoading = !append,
-                isLoadingMore = append,
-                errorMessage = null,
-            )
-        }
-        try {
-            val result = coordinator.books(libraryId, page)
-            result.onSuccess { response ->
-                _catalog.update { current ->
-                    current.copy(
-                        books = if (append) current.books + response.items else response.items,
-                        nextPage = response.nextPage,
-                        isLoading = false,
-                        isLoadingMore = false,
-                    )
+    private fun startIndex(account: SourceAccount, libraryId: String) {
+        indexJob?.cancel()
+        syncJob?.cancel()
+        importedJob?.cancel()
+        indexJob = viewModelScope.launch {
+            _catalog.map { it.searchQuery }
+                .distinctUntilChanged()
+                .debounce(SEARCH_DEBOUNCE_MS)
+                .flatMapLatest { query ->
+                    if (query.isBlank()) index.observeLibrary(account, libraryId)
+                    else index.search(account, libraryId, query)
                 }
-            }.onFailure { error ->
-                showError(error)
-                _catalog.update { it.copy(isLoading = false, isLoadingMore = false) }
-            }
-        } catch (cancelled: CancellationException) {
-            _catalog.update { it.copy(isLoading = false, isLoadingMore = false) }
-            throw cancelled
+                .collect { books -> _catalog.update { it.copy(books = books) } }
         }
+        importedJob = viewModelScope.launch {
+            observeImportedIds(account.connectionId).collect { ids ->
+                _catalog.update { it.copy(importedIds = ids) }
+            }
+        }
+        viewModelScope.launch {
+            val lastSuccess = index.lastSuccessAtMs(account, libraryId)
+            if (_catalog.value.selectedLibraryId != libraryId) return@launch
+            val stale = syncer.isStale(lastSuccess)
+            _catalog.update {
+                it.copy(
+                    lastSyncedAtMs = lastSuccess,
+                    isStale = stale,
+                    neverSynced = lastSuccess == null,
+                )
+            }
+            if (stale) startSync(account, libraryId)
+        }
+    }
+
+    private fun startSync(account: SourceAccount, libraryId: String) {
+        if (syncJob?.isActive == true) return
+        syncJob = viewModelScope.launch {
+            _catalog.update { it.copy(isSyncing = true, syncErrorMessage = null) }
+            try {
+                syncer.sync(account, libraryId)
+                    .onSuccess { outcome ->
+                        _catalog.update {
+                            it.copy(
+                                isSyncing = false,
+                                lastSyncedAtMs = outcome.syncedAtMs,
+                                isStale = false,
+                                neverSynced = false,
+                                syncErrorMessage = null,
+                            )
+                        }
+                    }
+                    .onFailure { error ->
+                        _catalog.update { it.copy(isSyncing = false, syncErrorMessage = error.toUserMessage()) }
+                    }
+            } catch (cancelled: CancellationException) {
+                _catalog.update { it.copy(isSyncing = false) }
+                throw cancelled
+            }
+        }
+    }
+
+    private fun reset() {
+        loadedConnectionId = null
+        indexJob?.cancel()
+        syncJob?.cancel()
+        importedJob?.cancel()
+        _catalog.value = RemoteLibraryUiState()
     }
 
     private fun showError(error: Throwable?) {
@@ -192,6 +243,17 @@ class RemoteLibraryViewModel(private val container: AppContainer) : ViewModel() 
     }.take(180)
 
     companion object {
-        val factory = appViewModelFactory { RemoteLibraryViewModel(it) }
+        private const val SEARCH_DEBOUNCE_MS = 250L
+
+        val factory = appViewModelFactory { container ->
+            RemoteLibraryViewModel(
+                gateway = container.remoteCatalogGateway,
+                index = container.remoteLibraryIndex,
+                syncer = container.remoteLibraryIndexSyncer,
+                observeImportedIds = { connectionId ->
+                    container.libraryRepository.observeImportedSourceBookIds(connectionId)
+                },
+            )
+        }
     }
 }

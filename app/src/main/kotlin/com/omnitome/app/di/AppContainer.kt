@@ -14,6 +14,8 @@ import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.playback.SleepTimer
 import com.omnitome.app.ui.records.RecordsArchiveGateway
+import com.omnitome.app.ui.remote.RemoteCatalogGateway
+import com.omnitome.app.ui.remote.RemoteLibraryIndexSyncer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,6 +113,13 @@ class AppContainer(context: Context) {
         preserveOfflineBooksForAccount = { connectionId -> downloadCoordinator.preserveCompletedForAccount(connectionId) },
         onPlaybackStopped = ::cancelSleepTimer,
         deleteIndexForAccount = { connectionId -> localData.remoteIndex.deleteForAccount(connectionId) },
+    )
+
+    val remoteCatalogGateway: RemoteCatalogGateway get() = remoteConnectionCoordinator
+
+    val remoteLibraryIndexSyncer = RemoteLibraryIndexSyncer(
+        index = remoteLibraryIndex,
+        fetchPage = { libraryId, page -> remoteConnectionCoordinator.books(libraryId, page) },
     )
 
     val skipIntervalMs = preferencesStore.skipIntervalMs.stateIn(applicationScope, SharingStarted.Eagerly, 30_000L)

@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +42,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
 import com.omnitome.model.source.SourceBookSummary
+import com.omnitome.model.source.SourceIdentity
+
+internal fun remoteLibraryStatusMessage(state: RemoteLibraryUiState): String? = when {
+    state.isSyncing -> "Updating library index…"
+    state.syncErrorMessage != null -> state.syncErrorMessage
+    state.lastSyncedAtMs == null -> null
+    state.isStale -> "Offline — showing the saved library"
+    else -> "Library index up to date"
+}
+
+internal fun remoteLibraryEmptyMessage(state: RemoteLibraryUiState, hasQuery: Boolean): String? = when {
+    state.isLoading -> null
+    hasQuery -> "No books match your search."
+    state.neverSynced && state.isSyncing -> "Building library index…"
+    state.neverSynced -> "Could not build the library index."
+    else -> "No books in this library."
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,57 +137,42 @@ fun RemoteLibraryScreen(
                         value = catalog.searchQuery,
                         onValueChange = vm::setSearchQuery,
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search loaded books") },
+                        placeholder = { Text("Search this library") },
                         singleLine = true,
                     )
                     catalog.errorMessage?.let { message ->
                         Text(message, color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = { vm.clearError(); vm.refresh() }) { Text("Try again") }
                     }
-                    if (catalog.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    remoteLibraryStatusMessage(catalog)?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    catalog.syncErrorMessage?.let {
+                        TextButton(onClick = { vm.clearError(); vm.refresh() }) { Text("Retry") }
+                    }
+                    if (catalog.isLoading || catalog.isSyncing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
 
-            val filtered = catalog.books.filter { summary ->
-                catalog.searchQuery.isBlank() || summary.title.contains(catalog.searchQuery, true) ||
-                    summary.author?.contains(catalog.searchQuery, true) == true
-            }
-            if (!catalog.isLoading && filtered.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        if (catalog.books.isEmpty()) "No books were returned by this library."
-                        else "No loaded books match your search.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            val filtered = catalog.books
+            remoteLibraryEmptyMessage(catalog, hasQuery = catalog.searchQuery.isNotBlank())?.let { message ->
+                if (filtered.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             items(filtered, key = { it.ref.itemId }) { summary ->
                 RemoteBookCard(
                     summary = summary,
-                    isImporting = summary.ref.let { ref ->
-                        com.omnitome.model.source.SourceIdentity.bookId(ref) in catalog.importingIds
-                    },
-                    isImported = summary.ref.let { ref ->
-                        com.omnitome.model.source.SourceIdentity.bookId(ref) in catalog.importedIds
-                    },
+                    isImporting = SourceIdentity.bookId(summary.ref) in catalog.importingIds,
+                    isImported = SourceIdentity.bookId(summary.ref) in catalog.importedIds,
                     onImport = { vm.importBook(summary) },
                     onOpen = {
-                        val id = com.omnitome.model.source.SourceIdentity.bookId(summary.ref)
+                        val id = SourceIdentity.bookId(summary.ref)
                         if (id in catalog.importedIds) onImported(id)
                     },
                 )
-            }
-            if (catalog.nextPage != null && catalog.searchQuery.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Button(
-                        onClick = vm::loadNextPage,
-                        enabled = !catalog.isLoadingMore,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (catalog.isLoadingMore) CircularProgressIndicator(strokeWidth = 2.dp)
-                        else Text("Load more")
-                    }
-                }
             }
         }
     }
@@ -195,6 +196,15 @@ private fun RemoteBookCard(
         Text(summary.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         summary.author?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        summary.seriesName?.let { series ->
+            Text(
+                series,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (isImported) {
             Text("Added to Omnitome", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
