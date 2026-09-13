@@ -158,6 +158,9 @@ fun LibraryScreen(
             books.isEmpty() -> EmptyLibrary(
                 onAddBook = { openDocument.launch(arrayOf("*/*")) },
                 onAddFolder = { openTree.launch(null) },
+                isConnected = connection.isConnected,
+                onBrowseRemote = onRemoteLibraryClick,
+                onConnect = onSettingsClick,
                 isImporting = isImporting,
                 modifier = Modifier.padding(padding),
             )
@@ -298,36 +301,48 @@ private fun BookGridItem(book: Book, onClick: () -> Unit) {
 private fun EmptyLibrary(
     onAddBook: () -> Unit,
     onAddFolder: () -> Unit,
+    isConnected: Boolean,
+    onBrowseRemote: () -> Unit,
+    onConnect: () -> Unit,
     isImporting: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val copy = emptyLibraryCopy(isConnected)
     Column(
         modifier = modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Your library is empty", style = MaterialTheme.typography.titleLarge)
+        Text(copy.title, style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Add an audiobook file or a folder of files to get started.",
+            copy.description,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
         )
         Box(Modifier.height(24.dp))
         if (isImporting) {
             CircularProgressIndicator()
             Text("Adding audiobook…")
-        } else AddActions(onAddBook = onAddBook, onAddFolder = onAddFolder)
-    }
-}
-
-@Composable
-private fun AddActions(onAddBook: () -> Unit, onAddFolder: () -> Unit) {
-    Column {
-        androidx.compose.material3.Button(onClick = onAddBook, modifier = Modifier.fillMaxWidth()) {
-            Text("Add Book")
-        }
-        androidx.compose.material3.OutlinedButton(onClick = onAddFolder, modifier = Modifier.fillMaxWidth()) {
-            Text("Add Book Folder")
+        } else {
+            if (isConnected) {
+                Button(onClick = onBrowseRemote, modifier = Modifier.fillMaxWidth()) {
+                    Text("Browse Audiobookshelf")
+                }
+                androidx.compose.material3.OutlinedButton(onClick = onAddBook, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add local audiobook")
+                }
+            } else {
+                Button(onClick = onAddBook, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add audiobook")
+                }
+                androidx.compose.material3.OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
+                    Text("Connect Audiobookshelf")
+                }
+            }
+            androidx.compose.material3.TextButton(onClick = onAddFolder) {
+                Text("Add an audiobook folder")
+            }
         }
     }
 }
