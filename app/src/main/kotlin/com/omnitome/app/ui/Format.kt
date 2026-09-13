@@ -13,6 +13,20 @@ fun formatTime(ms: Long): String {
     }
 }
 
+/** Formats a duration for book metadata, such as `17h 35m` or `42m`. */
+fun formatDurationReadable(ms: Long): String {
+    val totalSeconds = ms.coerceAtLeast(0L) / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return when {
+        hours > 0L && minutes > 0L -> "${hours}h ${minutes}m"
+        hours > 0L -> "${hours}h"
+        minutes > 0L -> "${minutes}m"
+        else -> "${seconds}s"
+    }
+}
+
 /** Formats a playback speed as `1×`, `1.25×`, `0.75×`, etc. */
 fun formatSpeed(speed: Float): String {
     val rounded = kotlin.math.round(speed * 100) / 100f

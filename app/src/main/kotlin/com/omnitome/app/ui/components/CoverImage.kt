@@ -36,7 +36,7 @@ fun CoverImage(
     cover: Uri?,
     title: String,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
 ) {
     var failed by remember(cover) { mutableStateOf(false) }
     if (cover != null && !failed) {

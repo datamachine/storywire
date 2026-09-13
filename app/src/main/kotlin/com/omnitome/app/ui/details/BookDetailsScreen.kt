@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.Button
@@ -46,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.app.ui.formatTime
+import com.omnitome.app.ui.formatDurationReadable
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
 import com.omnitome.model.OfflineDownload
@@ -161,6 +163,8 @@ fun BookDetailsScreen(
                 onPlayPart = { index -> vm.playPart(index); onPlay() },
                 onBookmarks = onBookmarks,
                 onHistory = onHistory,
+                currentChapterIndex = if (isCurrentBook) playbackState.currentChapterIndex else null,
+                currentPartIndex = if (isCurrentBook) playbackState.currentPartIndex else null,
                 download = download,
                 onDownloadAction = downloadAction,
                 onRemoveDownload = vm::removeDownload,
@@ -180,6 +184,8 @@ private fun BookDetailsContent(
     onPlayPart: (Int) -> Unit,
     onBookmarks: () -> Unit,
     onHistory: () -> Unit,
+    currentChapterIndex: Int?,
+    currentPartIndex: Int?,
     download: OfflineDownload?,
     onDownloadAction: () -> Unit,
     onRemoveDownload: () -> Unit,
@@ -188,24 +194,28 @@ private fun BookDetailsContent(
     val progress = book.progress
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 CoverImage(
                     cover = book.cover,
                     title = book.title,
                     modifier = Modifier.size(180.dp).align(Alignment.CenterHorizontally),
                 )
                 Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(book.title, style = MaterialTheme.typography.headlineMedium)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(book.title, style = MaterialTheme.typography.headlineMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     book.author?.let { author ->
-                        Text(author, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(author, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                     book.seriesName?.let { series ->
                         val position = book.seriesPosition?.let { p -> " #${p}" } ?: ""
-                        Text("$series$position", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$series$position", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                     Spacer(Modifier.height(8.dp))
-                    val durationText = if (book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) "Unknown length" else formatTime(book.totalDurationMs)
+                    val durationText = if (book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) "Unknown length" else formatDurationReadable(book.totalDurationMs)
                     Text(durationText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -366,6 +376,9 @@ private fun BookDetailsContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                    if ((useParts && currentPartIndex == index) || (!useParts && currentChapterIndex == index)) {
+                        Icon(Icons.Filled.Check, contentDescription = "Current ${if (useParts) "part" else "chapter"}")
                     }
                 }
                 HorizontalDivider()

@@ -7,7 +7,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Typography
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 
 private val Ink = Color(0xFF1A1C1A)
 private val InkSoft = Color(0xFF4A4E4A)
@@ -87,6 +90,11 @@ fun OmnitomeTheme(
             headlineSmall = base.headlineSmall.copy(fontFamily = FontFamily.Serif),
             titleLarge = base.titleLarge.copy(fontFamily = FontFamily.Serif),
         ) },
+        shapes = Shapes(
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(24.dp),
+        ),
         content = content,
     )
 }
