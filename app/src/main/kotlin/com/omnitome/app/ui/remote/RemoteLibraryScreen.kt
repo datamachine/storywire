@@ -2,6 +2,7 @@ package com.omnitome.app.ui.remote
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -41,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.model.source.SourceBookSummary
 import com.omnitome.model.source.SourceIdentity
 
@@ -112,11 +117,12 @@ fun RemoteLibraryScreen(
                     Text("Library", style = MaterialTheme.typography.titleMedium)
                     Box {
                         val selected = catalog.libraries.firstOrNull { it.id == catalog.selectedLibraryId }
-                        TextButton(
+                        androidx.compose.material3.OutlinedButton(
                             onClick = { libraryMenuExpanded = true },
                             enabled = catalog.libraries.isNotEmpty(),
                         ) {
                             Text(selected?.name ?: "No library selected")
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
                         }
                         DropdownMenu(
                             expanded = libraryMenuExpanded,
@@ -138,6 +144,14 @@ fun RemoteLibraryScreen(
                         onValueChange = vm::setSearchQuery,
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = { Text("Search this library") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = catalog.searchQuery.takeIf { it.isNotEmpty() }?.let {
+                            {
+                                IconButton(onClick = { vm.setSearchQuery("") }) {
+                                    Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                                }
+                            }
+                        },
                         singleLine = true,
                     )
                     catalog.errorMessage?.let { message ->
@@ -193,6 +207,11 @@ private fun RemoteBookCard(
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        CoverImage(
+            cover = null,
+            title = summary.title,
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+        )
         Text(summary.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         summary.author?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
