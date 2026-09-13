@@ -84,7 +84,11 @@ class RemoteLibraryViewModel(
 
     fun refresh() {
         val config = connection.value.config ?: return
-        val libraryId = _catalog.value.selectedLibraryId ?: return
+        val libraryId = _catalog.value.selectedLibraryId
+        if (libraryId == null) {
+            viewModelScope.launch { loadLibraries(SourceAccount(config.connectionId, config.userId), config.libraryId) }
+            return
+        }
         if (_catalog.value.isSyncing) return
         startSync(SourceAccount(config.connectionId, config.userId), libraryId)
     }

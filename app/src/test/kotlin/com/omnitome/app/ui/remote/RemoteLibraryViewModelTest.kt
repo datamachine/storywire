@@ -139,6 +139,21 @@ class RemoteLibraryViewModelTest {
         assertEquals(setOf("source:x"), vm.catalog.value.importedIds)
     }
 
+    @Test
+    fun manualRefreshReloadsLibrariesWhenNoneSelected() = runTest(dispatcher) {
+        val gateway = FakeGateway(failLibraries = true)
+        val index = FakeIndex().apply { lastSuccess = 1_000L }
+        val vm = viewModel(gateway, index, now = 1_000L)
+
+        gateway.connection.value = connected()
+        advanceUntilIdle()
+        val callsBefore = gateway.librariesCalls
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertTrue(gateway.librariesCalls > callsBefore)
+    }
+
     private fun viewModel(
         gateway: FakeGateway,
         index: FakeIndex,
@@ -169,10 +184,14 @@ class RemoteLibraryViewModelTest {
         ),
     )
 
-    private class FakeGateway : RemoteCatalogGateway {
+    private class FakeGateway(private val failLibraries: Boolean = false) : RemoteCatalogGateway {
         override val connection = MutableStateFlow(RemoteConnectionState())
-        override suspend fun libraries(): Result<List<SourceLibrary>> =
-            Result.success(listOf(SourceLibrary("lib", "Library")))
+        var librariesCalls = 0
+        override suspend fun libraries(): Result<List<SourceLibrary>> {
+            librariesCalls++
+            return if (failLibraries) Result.failure(IllegalStateException("boom"))
+            else Result.success(listOf(SourceLibrary("lib", "Library")))
+        }
         override suspend fun books(libraryId: String, page: Int): Result<SourcePage> =
             Result.success(SourcePage(emptyList(), null))
         override suspend fun selectLibrary(libraryId: String?): Result<Unit> = Result.success(Unit)
