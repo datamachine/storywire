@@ -146,6 +146,7 @@ fun SettingsScreen(
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
+            SectionHeader("Audiobookshelf")
             ConnectionScreen(
                 state = connectionState,
                 server = server,

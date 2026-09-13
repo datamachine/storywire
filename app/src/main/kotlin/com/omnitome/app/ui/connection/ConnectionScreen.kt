@@ -45,7 +45,7 @@ internal fun connectionPasswordVisualTransformation(passwordVisible: Boolean): V
 internal fun connectionPasswordVisibilityDescription(passwordVisible: Boolean): String =
     if (passwordVisible) "Hide password" else "Show password"
 
-internal fun connectionIntroText(): String = "Connect a remote Audiobookshelf server."
+internal fun connectionIntroText(): String = "Connect to your audiobook server."
 
 internal fun connectionHelpText(): String =
     "Use a reachable HTTPS server address. Cloudflare Tunnel, LAN, and Tailscale addresses are supported."
@@ -69,14 +69,12 @@ fun ConnectionScreen(
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).imePadding()) {
-        Text("Audiobookshelf", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
         if (state.isConnected && state.config != null) {
             Text("Connected", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(state.config.address.baseUrl, style = MaterialTheme.typography.bodyMedium)
             Text("Signed in as ${state.config.username}", style = MaterialTheme.typography.bodySmall)
             Row {
-                TextButton(onClick = onBrowseLibrary) { Text("Browse library") }
+                Button(onClick = onBrowseLibrary) { Text("Browse library") }
                 TextButton(onClick = onDisconnect) { Text("Disconnect") }
             }
         } else {
