@@ -82,6 +82,13 @@ class PlexClientTest {
         assertEquals("application/json", request.getHeader("Accept"))
         assertEquals("server-secret", request.getHeader("X-Plex-Token"))
     }
+
+    @Test fun `server supplied redirect queries are rejected before another request`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/library/sections?token=secret"))
+        server.enqueue(MockResponse().setBody(plexFixture("music-sections.json")))
+        assertThrows(RemoteSecurityException::class.java) { runBlocking { plexClient(server).libraries() } }
+        assertEquals(1, server.requestCount)
+    }
 }
 
 internal fun plexFixture(name: String): String = checkNotNull(PlexClientTest::class.java.classLoader?.getResource("plex/$name")).readText()

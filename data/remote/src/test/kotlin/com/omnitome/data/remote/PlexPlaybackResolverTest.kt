@@ -38,4 +38,11 @@ class PlexPlaybackResolverTest {
             assertThrows(java.io.IOException::class.java) { runBlocking { resolver().directParts(ref) } }
         }
     }
+
+    @Test fun `server supplied playback queries cannot expose credentials or control downloads`() = runBlocking {
+        for (query in listOf("token=secret", "access_token=secret", "download=1", "arbitrary=value")) {
+            enqueuePlexAlbum(server, transform = { it.replace("/library/parts/11/file.m4b", "/library/parts/11/file.m4b?$query") })
+            assertThrows(RemoteSecurityException::class.java) { runBlocking { resolver().directParts(ref) } }
+        }
+    }
 }

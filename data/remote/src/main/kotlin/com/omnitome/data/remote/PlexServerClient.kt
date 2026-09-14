@@ -69,8 +69,8 @@ internal class PlexHttpClient(
             throw RemoteSecurityException("Plex route left the configured endpoint")
         }
         val parsed = url.toHttpUrl()
-        if (parsed.fragment != null || parsed.queryParameterNames.any { it.equals("X-Plex-Token", true) || it.equals("authToken", true) }) {
-            throw RemoteSecurityException("Plex route contained credentials or a fragment")
+        if (parsed.fragment != null || parsed.query != null) {
+            throw RemoteSecurityException("Plex route contained a query or fragment")
         }
         return url
     }
@@ -78,9 +78,8 @@ internal class PlexHttpClient(
     suspend fun request(request: RemoteRequest, accessToken: String? = token): RemoteResponse {
         val url = address.baseUrl.toHttpUrl().newBuilder().apply {
             request.path.forEach(::addPathSegment)
-            request.query.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build().toString()
-        return withResponse(url, request.method, accessToken, request.replayable, emptyMap()) { response ->
+        return withResponse(url, request.method, accessToken, request.replayable, query = request.query) { response ->
             val body = response.body
             if ((body?.contentLength() ?: 0) > MAX_BODY_BYTES) throw RemoteProtocolException("Plex response too large")
             val bytes = body?.source()?.let { source ->
@@ -97,13 +96,18 @@ internal class PlexHttpClient(
         accessToken: String? = token,
         replayable: Boolean = true,
         headers: Map<String, String> = emptyMap(),
+        query: Map<String, String> = emptyMap(),
         consume: suspend (Response) -> T,
     ): T = withContext(Dispatchers.IO) {
         var next = route(url)
         var hops = 0
         while (true) {
             currentCoroutineContext().ensureActive()
-            val request = Request.Builder().url(next).header("Accept", "application/json")
+            // Validate every server-supplied route first; only callers may add protocol parameters.
+            val requestUrl = next.toHttpUrl().newBuilder().apply {
+                query.forEach { (key, value) -> addQueryParameter(key, value) }
+            }.build()
+            val request = Request.Builder().url(requestUrl).header("Accept", "application/json")
                 .header("X-Plex-Client-Identifier", clientIdentifier).header("X-Plex-Product", product)
                 .apply {
                     accessToken?.let { header("X-Plex-Token", it) }

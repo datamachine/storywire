@@ -4,7 +4,6 @@ import com.omnitome.model.Book
 import com.omnitome.model.source.SourceBookRef
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import okhttp3.HttpUrl.Companion.toHttpUrl
 
 class PlexDownloadTransport(private val source: PlexSource) : RemoteDownloadBackend {
     override val account get() = source.account
@@ -22,14 +21,13 @@ class PlexDownloadTransport(private val source: PlexSource) : RemoteDownloadBack
             return response
         }
         val route = album.routes[request.ref.audioFileId] ?: throw RemoteUnsupportedPlaybackException("Plex original media part is no longer available")
-        val url = route.toHttpUrl().newBuilder().setQueryParameter("download", "1").build().toString()
         val headers = buildMap {
             put("Accept", "application/octet-stream")
             put("Accept-Encoding", "identity")
             if (request.offsetBytes > 0) put("Range", "bytes=${request.offsetBytes}-")
             request.ifRange?.takeIf(String::isNotBlank)?.let { put("If-Range", it) }
         }
-        return source.client.http.withResponse(url, headers = headers) { response ->
+        return source.client.http.withResponse(route, headers = headers, query = mapOf("download" to "1")) { response ->
             val lengthHeader = response.header("Content-Length")
             val length = lengthHeader?.toLongOrNull()
             val contentRange = response.header("Content-Range")

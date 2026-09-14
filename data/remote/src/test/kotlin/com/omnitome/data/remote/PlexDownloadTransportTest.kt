@@ -85,4 +85,16 @@ class PlexDownloadTransportTest {
             assertEquals(status, observed)
         }
     }
+
+    @Test fun `same origin download redirects retain only the internally controlled query`() = runBlocking {
+        enqueuePlexAlbum(server)
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/library/parts/updated/file.m4b"))
+        server.enqueue(MockResponse().setBody("fixture-original"))
+        var bytes = ""
+        backend().stream(AudioDownloadRequest(ref, 0, null)) { bytes += it.decodeToString() }
+        assertEquals("fixture-original", bytes)
+        server.takeRequest(); server.takeRequest()
+        assertEquals("/library/parts/11/file.m4b?download=1", server.takeRequest().path)
+        assertEquals("/library/parts/updated/file.m4b?download=1", server.takeRequest().path)
+    }
 }
