@@ -3,13 +3,18 @@ package com.omnitome.app.ui.remote
 import com.omnitome.data.local.RemoteLibraryIndex
 import com.omnitome.model.source.RemoteLibraryKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 data class RefreshReport(
@@ -25,37 +30,80 @@ sealed interface RemoteLibrarySyncStatus {
     data class Succeeded(val syncedAtMs: Long) : RemoteLibrarySyncStatus
 }
 
-/** Coordinates independent library refreshes without allowing one source to block the others. */
+/**
+ * Owns the process-wide refresh budget and per-library lifetime.  A refresh remains shared while
+ * any caller waits for it; lifecycle invalidation advances a generation and serializes with its
+ * final Room replacement.
+ */
 class RemoteLibrarySyncCoordinator(
     private val index: RemoteLibraryIndex,
     private val syncer: RemoteLibraryIndexSyncer,
     private val isRefreshAllowed: suspend (RemoteLibraryKey) -> Boolean = { true },
     private val maxConcurrentLibraries: Int = DEFAULT_MAX_CONCURRENT_LIBRARIES,
+    private val workerScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
+    private val mutex = Mutex()
+    private val budget = Semaphore(maxConcurrentLibraries)
+    private val inFlight = mutableMapOf<RemoteLibraryKey, kotlinx.coroutines.Deferred<RefreshReport>>()
+    private val generations = mutableMapOf<RemoteLibraryKey, Long>()
+    private val publicationGates = mutableMapOf<RemoteLibraryKey, Mutex>()
     private val _statuses = MutableStateFlow<Map<RemoteLibraryKey, RemoteLibrarySyncStatus>>(emptyMap())
     val statuses: StateFlow<Map<RemoteLibraryKey, RemoteLibrarySyncStatus>> = _statuses.asStateFlow()
 
     suspend fun refresh(keys: Set<RemoteLibraryKey>, force: Boolean): Result<RefreshReport> = try {
-        val semaphore = Semaphore(maxConcurrentLibraries)
-        val results = coroutineScope {
-            keys.map { key -> async {
-                semaphore.withPermit { refreshOne(key, force) }
-            } }.awaitAll()
-        }
-        Result.success(results.fold(RefreshReport()) { report, next -> report.merge(next) })
+        val reports = coroutineScope { keys.map { refreshShared(it, force) }.awaitAll() }
+        Result.success(reports.fold(RefreshReport()) { report, next -> report.merge(next) })
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Throwable) {
         Result.failure(error)
     }
 
-    private suspend fun refreshOne(key: RemoteLibraryKey, force: Boolean): RefreshReport {
-        if (!isRefreshAllowed(key)) return RefreshReport(skipped = setOf(key))
-        val lastSuccess = index.lastSuccessAtMs(key.account, key.libraryId)
+    /** Prevents an already-fetched response from replacing rows after disable/removal. */
+    suspend fun invalidate(key: RemoteLibraryKey) {
+        val gate = mutex.withLock {
+            generations[key] = (generations[key] ?: 0L) + 1L
+            inFlight.remove(key)?.cancel()
+            _statuses.value = _statuses.value + (key to RemoteLibrarySyncStatus.Idle)
+            publicationGates.getOrPut(key, ::Mutex)
+        }
+        // Wait for any publish that began before the generation changed to leave its critical area.
+        gate.withLock { }
+    }
+
+    private suspend fun refreshShared(key: RemoteLibraryKey, force: Boolean) = mutex.withLock {
+        inFlight[key] ?: workerScope.async {
+            try {
+                refreshOne(key, force, generationFor(key))
+            } finally {
+                mutex.withLock { inFlight.remove(key) }
+            }
+        }.also { inFlight[key] = it }
+    }
+
+    private suspend fun generationFor(key: RemoteLibraryKey): Long = mutex.withLock { generations[key] ?: 0L }
+
+    private suspend fun refreshOne(key: RemoteLibraryKey, force: Boolean, generation: Long): RefreshReport {
+        if (!isCurrentAndAllowed(key, generation)) return RefreshReport(skipped = setOf(key))
+        val lastSuccess = try {
+            index.lastSuccessAtMs(key.account, key.libraryId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            updateStatus(key, RemoteLibrarySyncStatus.Failed(error))
+            return RefreshReport(failures = mapOf(key to error))
+        }
         if (!force && !syncer.isStale(lastSuccess)) return RefreshReport(skipped = setOf(key))
         updateStatus(key, RemoteLibrarySyncStatus.Refreshing)
         return try {
-            val outcome = syncer.sync(key.account, key.libraryId) { isRefreshAllowed(key) }.getOrThrow()
+            val outcome = budget.withPermit {
+                syncer.sync(
+                    key.account,
+                    key.libraryId,
+                    canPublish = { isCurrentAndAllowed(key, generation) },
+                    publish = { books, syncedAtMs -> publishIfCurrent(key, generation, books, syncedAtMs) },
+                ).getOrThrow()
+            }
             updateStatus(key, RemoteLibrarySyncStatus.Succeeded(outcome.syncedAtMs))
             RefreshReport(succeeded = setOf(key))
         } catch (_: IndexPublicationInvalidatedException) {
@@ -70,6 +118,22 @@ class RemoteLibrarySyncCoordinator(
         }
     }
 
+    private suspend fun publishIfCurrent(
+        key: RemoteLibraryKey,
+        generation: Long,
+        books: List<com.omnitome.model.source.SourceBookSummary>,
+        syncedAtMs: Long,
+    ): Boolean = gateFor(key).withLock {
+        if (!isCurrentAndAllowed(key, generation)) return@withLock false
+        index.replaceLibrary(key.account, key.libraryId, books, syncedAtMs)
+        true
+    }
+
+    private suspend fun isCurrentAndAllowed(key: RemoteLibraryKey, generation: Long): Boolean =
+        mutex.withLock { (generations[key] ?: 0L) == generation } && isRefreshAllowed(key)
+
+    private suspend fun gateFor(key: RemoteLibraryKey): Mutex = mutex.withLock { publicationGates.getOrPut(key, ::Mutex) }
+
     private fun updateStatus(key: RemoteLibraryKey, status: RemoteLibrarySyncStatus) {
         _statuses.value = _statuses.value + (key to status)
     }
@@ -80,7 +144,5 @@ class RemoteLibrarySyncCoordinator(
         skipped = skipped + other.skipped,
     )
 
-    companion object {
-        const val DEFAULT_MAX_CONCURRENT_LIBRARIES = 2
-    }
+    companion object { const val DEFAULT_MAX_CONCURRENT_LIBRARIES = 2 }
 }

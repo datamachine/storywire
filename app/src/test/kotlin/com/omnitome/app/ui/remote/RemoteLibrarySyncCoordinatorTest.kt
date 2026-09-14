@@ -97,6 +97,34 @@ class RemoteLibrarySyncCoordinatorTest {
         assertTrue(index.replacedLibraries.isEmpty())
     }
 
+    @Test
+    fun concurrentRefreshCallsShareTheSameLibraryFetch() = runTest {
+        val account = SourceAccount("one", "user")
+        val key = RemoteLibraryKey(account, "library")
+        val index = FakeIndex(emptyMap())
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        var calls = 0
+        val coordinator = RemoteLibrarySyncCoordinator(
+            index,
+            RemoteLibraryIndexSyncer(index, { _, _, _ ->
+                calls++
+                started.complete(Unit)
+                release.await()
+                Result.success(SourcePage(emptyList(), null))
+            }),
+        )
+
+        val first = async { coordinator.refresh(setOf(key), force = true) }
+        started.await()
+        val second = async { coordinator.refresh(setOf(key), force = true) }
+        release.complete(Unit)
+        first.await().getOrThrow()
+        second.await().getOrThrow()
+
+        assertEquals(1, calls)
+    }
+
     private class FakeIndex(private val timestamps: Map<String, Long?>) : RemoteLibraryIndex {
         val replacedLibraries = mutableListOf<String>()
         override fun observeLibrary(account: SourceAccount, libraryId: String): Flow<List<SourceBookSummary>> = MutableStateFlow(emptyList())

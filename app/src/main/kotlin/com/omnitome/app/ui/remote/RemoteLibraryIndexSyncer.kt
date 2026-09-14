@@ -26,6 +26,10 @@ class RemoteLibraryIndexSyncer(
         account: SourceAccount,
         libraryId: String,
         canPublish: suspend () -> Boolean = { true },
+        publish: suspend (List<SourceBookSummary>, Long) -> Boolean = { books, syncedAtMs ->
+            index.replaceLibrary(account, libraryId, books, syncedAtMs)
+            true
+        },
     ): Result<IndexSyncOutcome> {
         val accumulated = mutableListOf<SourceBookSummary>()
         var page = 0
@@ -47,7 +51,7 @@ class RemoteLibraryIndexSyncer(
         currentCoroutineContext().ensureActive()
         if (!canPublish()) return Result.failure(IndexPublicationInvalidatedException())
         val syncedAtMs = now()
-        index.replaceLibrary(account, libraryId, accumulated, syncedAtMs)
+        if (!publish(accumulated, syncedAtMs)) return Result.failure(IndexPublicationInvalidatedException())
         return Result.success(IndexSyncOutcome(accumulated.size, syncedAtMs))
     }
 

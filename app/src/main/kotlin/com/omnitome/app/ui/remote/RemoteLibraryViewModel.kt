@@ -53,6 +53,9 @@ data class RemoteLibraryUiState(
     val searchQuery: String = "",
     val isLoading: Boolean = false,
     val isSyncing: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = true,
+    val nextOffset: Int = 0,
     val lastSyncedAtMs: Long? = null,
     val isStale: Boolean = false,
     val neverSynced: Boolean = false,
@@ -80,7 +83,10 @@ class RemoteLibraryViewModel(
     private val _catalog = MutableStateFlow(RemoteLibraryUiState())
     private val selectedFilter = MutableStateFlow<RemoteBrowseFilter>(RemoteBrowseFilter.All)
     private val query = MutableStateFlow("")
-    private val discoveryRequested = mutableSetOf<String>()
+    private val offset = MutableStateFlow(0)
+    private val discoveryInFlight = mutableSetOf<String>()
+    private val discoveredConnections = mutableSetOf<String>()
+    private var enabledKeys = emptySet<RemoteLibraryKey>()
 
     val catalog: StateFlow<RemoteLibraryUiState> = _catalog.asStateFlow()
     val connection: StateFlow<RemoteConnectionState> = gateway.connections
@@ -90,10 +96,10 @@ class RemoteLibraryViewModel(
             gateway.connections.collectLatest { state ->
                 state.connections
                     .filter { it.authState == RemoteConnectionAuthState.CONNECTED }
-                    .filter { discoveryRequested.add(it.config.connectionId) }
+                    .filter { it.config.connectionId !in discoveredConnections }
+                    .filter { discoveryInFlight.add(it.config.connectionId) }
                     .forEach { status ->
-                        // Registry publishes the resulting discovered-library projection.
-                        viewModelScope.launch { gateway.libraries(status.config.connectionId) }
+                        discover(status.config.connectionId)
                     }
                 val libraries = state.connections.flatMap { status ->
                     val account = SourceAccount(status.config.connectionId, status.config.userId)
@@ -109,6 +115,9 @@ class RemoteLibraryViewModel(
                 val validFilter = selectedFilter.value.takeIf { filter -> filter.isValidAgainst(state.connections, libraries) }
                     ?: RemoteBrowseFilter.All
                 if (validFilter != selectedFilter.value) selectedFilter.value = validFilter
+                val nextEnabled = libraries.filter(RemoteLibraryUiLibrary::enabled).map(RemoteLibraryUiLibrary::key).toSet()
+                (enabledKeys - nextEnabled).forEach { key -> viewModelScope.launch { syncCoordinator.invalidate(key) } }
+                enabledKeys = nextEnabled
                 _catalog.update {
                     it.copy(
                         connections = state.connections,
@@ -133,10 +142,23 @@ class RemoteLibraryViewModel(
             combine(
                 selectedFilter,
                 query.map(String::trim).debounce(SEARCH_DEBOUNCE_MS).distinctUntilChanged(),
-            ) { filter, search -> filter to search }
-                .flatMapLatest { (filter, search) -> index.observe(filter, search, offset = 0, limit = PAGE_SIZE) }
-                .collect { rows ->
-                    _catalog.update { it.copy(indexedBooks = rows, books = rows.map(IndexedSourceBook::summary)) }
+                offset,
+            ) { filter, search, pageOffset -> Triple(filter, search, pageOffset) }
+                .flatMapLatest { (filter, search, pageOffset) ->
+                    index.observe(filter, search, offset = pageOffset, limit = PAGE_SIZE).map { pageOffset to it }
+                }
+                .collect { (pageOffset, rows) ->
+                    _catalog.update { current ->
+                        val combined = if (pageOffset == 0) rows else (current.indexedBooks + rows)
+                            .distinctBy { it.summary.ref }
+                        current.copy(
+                            indexedBooks = combined,
+                            books = combined.map(IndexedSourceBook::summary),
+                            hasMore = rows.size == PAGE_SIZE,
+                            isLoadingMore = false,
+                            nextOffset = combined.size,
+                        )
+                    }
                 }
         }
         viewModelScope.launch {
@@ -157,11 +179,13 @@ class RemoteLibraryViewModel(
     }
 
     fun setSearchQuery(value: String) {
+        offset.value = 0
         query.value = value
         _catalog.update { it.copy(searchQuery = value) }
     }
 
     fun selectFilter(filter: RemoteBrowseFilter) {
+        offset.value = 0
         selectedFilter.value = filter
         _catalog.update { it.copy(filter = filter, errorMessage = null) }
     }
@@ -174,6 +198,13 @@ class RemoteLibraryViewModel(
     }
 
     fun refresh() = refreshLibraries(keysFor(selectedFilter.value, _catalog.value.libraries), force = true)
+
+    fun loadNextPage() {
+        val state = _catalog.value
+        if (state.isLoadingMore || !state.hasMore) return
+        _catalog.update { it.copy(isLoadingMore = true) }
+        offset.value = state.nextOffset
+    }
 
     fun importBook(summary: SourceBookSummary) {
         val id = SourceIdentity.bookId(summary.ref)
@@ -207,10 +238,25 @@ class RemoteLibraryViewModel(
     fun clearError() = _catalog.update { it.copy(errorMessage = null, syncErrorMessage = null) }
 
     private fun refreshLibraries(keys: Set<RemoteLibraryKey>, force: Boolean) {
+        if (force) {
+            connection.value.connections
+                .filter { it.authState == RemoteConnectionAuthState.CONNECTED && it.config.connectionId !in discoveredConnections }
+                .forEach { discover(it.config.connectionId) }
+        }
         if (keys.isEmpty()) return
         viewModelScope.launch {
             syncCoordinator.refresh(keys, force).onFailure { error ->
                 if (error !is CancellationException) _catalog.update { it.copy(syncErrorMessage = error.toUserMessage()) }
+            }
+        }
+    }
+
+    private fun discover(connectionId: String) {
+        viewModelScope.launch {
+            gateway.libraries(connectionId).onSuccess {
+                discoveredConnections += connectionId
+            }.also {
+                discoveryInFlight -= connectionId
             }
         }
     }

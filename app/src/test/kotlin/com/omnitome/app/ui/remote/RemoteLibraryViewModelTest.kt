@@ -120,6 +120,25 @@ class RemoteLibraryViewModelTest {
         assertEquals(listOf("one"), gateway.bookCalls.map { it.account.connectionId }.distinct())
     }
 
+    @Test
+    fun loadNextPageAppendsTheNextCombinedIndexWindow() = runTest(dispatcher) {
+        val gateway = FakeGateway()
+        val index = FakeIndex().apply {
+            pages[0] = (0 until RemoteLibraryViewModel.PAGE_SIZE).map { indexed("one", "book-$it") }
+            pages[RemoteLibraryViewModel.PAGE_SIZE] = listOf(indexed("two", "next"))
+        }
+        val vm = viewModel(gateway, index)
+        advanceUntilIdle()
+
+        assertTrue(vm.catalog.value.hasMore)
+        vm.loadNextPage()
+        advanceUntilIdle()
+
+        assertEquals(RemoteLibraryViewModel.PAGE_SIZE, index.lastOffset)
+        assertEquals(RemoteLibraryViewModel.PAGE_SIZE + 1, vm.catalog.value.books.size)
+        assertTrue(!vm.catalog.value.hasMore)
+    }
+
     private fun viewModel(gateway: FakeGateway, index: FakeIndex): RemoteLibraryViewModel =
         RemoteLibraryViewModel(gateway, index, syncer(index, gateway), { MutableStateFlow(emptySet()) })
 
@@ -170,14 +189,17 @@ class RemoteLibraryViewModelTest {
 
     private class FakeIndex : RemoteLibraryIndex {
         val rows = MutableStateFlow<List<IndexedSourceBook>>(emptyList())
+        val pages = mutableMapOf<Int, List<IndexedSourceBook>>()
         var lastFilter: RemoteBrowseFilter? = null
         var lastQuery: String? = null
+        var lastOffset: Int = 0
         override fun observeLibrary(account: SourceAccount, libraryId: String): Flow<List<SourceBookSummary>> = MutableStateFlow(emptyList())
         override fun search(account: SourceAccount, libraryId: String, query: String): Flow<List<SourceBookSummary>> = MutableStateFlow(emptyList())
         override fun observe(filter: RemoteBrowseFilter, query: String, offset: Int, limit: Int): Flow<List<IndexedSourceBook>> {
             lastFilter = filter
             lastQuery = query
-            return rows
+            lastOffset = offset
+            return MutableStateFlow(pages[offset] ?: rows.value)
         }
         override suspend fun lastSuccessAtMs(account: SourceAccount, libraryId: String): Long? = 1_000L
         override suspend fun replaceLibrary(account: SourceAccount, libraryId: String, books: List<SourceBookSummary>, syncedAtMs: Long) = Unit
