@@ -4,6 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.omnitome.model.source.RemoteBrowseFilter
+import com.omnitome.model.source.RemoteLibraryKey
+import com.omnitome.model.source.SourceAccount
 
 class RemoteLibraryScreenTest {
     @Test
@@ -38,8 +41,8 @@ class RemoteLibraryScreenTest {
     @Test
     fun syncErrorTakesPrecedenceInStatus() {
         assertEquals(
-            "Could not reach Audiobookshelf.",
-            remoteLibraryStatusMessage(RemoteLibraryUiState(syncErrorMessage = "Could not reach Audiobookshelf.")),
+            "Could not reach the remote server.",
+            remoteLibraryStatusMessage(RemoteLibraryUiState(syncErrorMessage = "Could not reach the remote server.")),
         )
     }
 
@@ -58,5 +61,45 @@ class RemoteLibraryScreenTest {
             remoteLibraryEmptyMessage(RemoteLibraryUiState(), hasQuery = true, query = "dune"),
         )
         assertNull(remoteLibraryEmptyMessage(RemoteLibraryUiState(isLoading = true), hasQuery = false))
+    }
+
+    @Test
+    fun combinedFilterLabelsIncludeAllServerAndLibraryIdentity() {
+        val key = RemoteLibraryKey(SourceAccount("server-1", "reader"), "music")
+        assertEquals("All libraries", remoteLibraryFilterLabel(RemoteBrowseFilter.All))
+        assertEquals("Server One", remoteLibraryFilterLabel(RemoteBrowseFilter.Connection("server-1"), mapOf("server-1" to "Server One")))
+        assertEquals("Server One · Music", remoteLibraryFilterLabel(RemoteBrowseFilter.Library(key), mapOf("server-1" to "Server One"), mapOf(key to "Music")))
+    }
+
+    @Test
+    fun originLabelKeepsServerAndLibraryVisibleForEveryCard() {
+        assertEquals("Server One · Music", remoteLibraryOriginLabel("Server One", "Music"))
+    }
+
+    @Test
+    fun statusShowsPartialLibraryErrorsWithoutHidingCachedRows() {
+        val key = RemoteLibraryKey(SourceAccount("server-1", "reader"), "music")
+        assertEquals(
+            "Music: Remote request failed. Try again.",
+            remoteLibraryStatusMessage(
+                RemoteLibraryUiState(
+                    indexedBooks = listOf(),
+                    syncStatuses = mapOf(key to RemoteLibrarySyncStatus.Failed(IllegalStateException("offline"))),
+                    libraries = listOf(RemoteLibraryUiLibrary(key, "Music", "Server One", enabled = true)),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun emptyMessageDistinguishesEmptyLibraryFromNoMatches() {
+        assertEquals(
+            "No books match “dune”. Clear search to see all books.",
+            remoteLibraryEmptyMessage(RemoteLibraryUiState(), hasQuery = true, query = "dune"),
+        )
+        assertEquals(
+            "No books in this library.",
+            remoteLibraryEmptyMessage(RemoteLibraryUiState(), hasQuery = false),
+        )
     }
 }

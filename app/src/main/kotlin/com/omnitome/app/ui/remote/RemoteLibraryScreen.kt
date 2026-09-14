@@ -53,14 +53,55 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.model.source.SourceBookSummary
+import com.omnitome.model.source.RemoteBrowseFilter
+import com.omnitome.model.source.RemoteLibraryKey
 import com.omnitome.model.source.SourceIdentity
 
-internal fun remoteLibraryStatusMessage(state: RemoteLibraryUiState): String? = when {
-    state.isSyncing -> "Updating library index…"
-    state.syncErrorMessage != null -> state.syncErrorMessage
-    state.lastSyncedAtMs == null -> null
-    state.isStale -> "Offline — showing the saved library"
-    else -> "Library index up to date"
+internal fun remoteLibraryFilterLabel(
+    filter: RemoteBrowseFilter,
+    connectionNames: Map<String, String> = emptyMap(),
+    libraryNames: Map<RemoteLibraryKey, String> = emptyMap(),
+): String = when (filter) {
+    RemoteBrowseFilter.All -> "All libraries"
+    is RemoteBrowseFilter.Connection -> connectionNames[filter.connectionId] ?: filter.connectionId
+    is RemoteBrowseFilter.Library -> {
+        val connection = connectionNames[filter.key.account.connectionId] ?: filter.key.account.connectionId
+        val library = libraryNames[filter.key] ?: filter.key.libraryId
+        remoteLibraryOriginLabel(connection, library)
+    }
+}
+
+internal fun remoteLibraryOriginLabel(connectionName: String, libraryName: String): String =
+    "$connectionName · $libraryName"
+
+internal fun remoteLibraryStatusMessage(state: RemoteLibraryUiState): String? {
+    val selectedKeys = state.libraries.filter { library ->
+        library.enabled && when (val filter = state.filter) {
+            RemoteBrowseFilter.All -> true
+            is RemoteBrowseFilter.Connection -> library.key.account.connectionId == filter.connectionId
+            is RemoteBrowseFilter.Library -> library.key == filter.key
+        }
+    }.map { it.key }
+    val failed = selectedKeys.firstNotNullOfOrNull { key ->
+        (state.syncStatuses[key] as? RemoteLibrarySyncStatus.Failed)?.let { key to it }
+    }
+    return when {
+        failed != null -> {
+            val library = state.libraries.firstOrNull { it.key == failed.first }
+            val name = library?.name ?: failed.first.libraryId
+            "$name: ${remoteLibraryFailureMessage(failed.second.error)}"
+        }
+        state.syncErrorMessage != null -> state.syncErrorMessage
+        state.isSyncing -> "Updating library index…"
+        state.lastSyncedAtMs == null -> null
+        state.isStale -> "Offline — showing the saved library"
+        else -> "Library index up to date"
+    }
+}
+
+internal fun remoteLibraryFailureMessage(error: Throwable): String = when (error) {
+    is java.io.IOException -> "Could not reach the remote server."
+    else -> "Remote request failed. Try again."
 }
 
 internal fun remoteLibraryImportActionLabel(isImporting: Boolean): String =
@@ -142,24 +183,43 @@ fun RemoteLibraryScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Library", style = MaterialTheme.typography.titleMedium)
                     Box {
-                        val selected = catalog.libraries.firstOrNull { it.id == catalog.selectedLibraryId }
+                        val connectionNames = catalog.connections.associate { it.config.connectionId to it.config.displayName }
+                        val libraryNames = catalog.libraries.associate { it.key to it.name }
                         androidx.compose.material3.OutlinedButton(
                             onClick = { libraryMenuExpanded = true },
                             enabled = catalog.libraries.isNotEmpty(),
                         ) {
-                            Text(selected?.name ?: "No library selected")
+                            Text(remoteLibraryFilterLabel(catalog.filter, connectionNames, libraryNames))
                             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
                         }
                         DropdownMenu(
                             expanded = libraryMenuExpanded,
                             onDismissRequest = { libraryMenuExpanded = false },
                         ) {
-                            catalog.libraries.forEach { library ->
+                            DropdownMenuItem(
+                                text = { Text("All libraries") },
+                                onClick = {
+                                    libraryMenuExpanded = false
+                                    vm.selectFilter(RemoteBrowseFilter.All)
+                                },
+                            )
+                            catalog.connections.filter { status ->
+                                catalog.libraries.any { it.enabled && it.key.account.connectionId == status.config.connectionId }
+                            }.forEach { status ->
                                 DropdownMenuItem(
-                                    text = { Text(library.name) },
+                                    text = { Text(status.config.displayName) },
                                     onClick = {
                                         libraryMenuExpanded = false
-                                        vm.selectLibrary(library.id)
+                                        vm.selectFilter(RemoteBrowseFilter.Connection(status.config.connectionId))
+                                    },
+                                )
+                            }
+                            catalog.libraries.filter { it.enabled }.forEach { library ->
+                                DropdownMenuItem(
+                                    text = { Text(remoteLibraryOriginLabel(library.connectionName, library.name)) },
+                                    onClick = {
+                                        libraryMenuExpanded = false
+                                        vm.selectFilter(RemoteBrowseFilter.Library(library.key))
                                     },
                                 )
                             }
@@ -169,7 +229,7 @@ fun RemoteLibraryScreen(
                         value = catalog.searchQuery,
                         onValueChange = vm::setSearchQuery,
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search this library") },
+                        placeholder = { Text(if (catalog.filter == RemoteBrowseFilter.All) "Search all libraries" else "Search this library") },
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         trailingIcon = catalog.searchQuery.takeIf { it.isNotEmpty() }?.let {
                             {
@@ -194,7 +254,7 @@ fun RemoteLibraryScreen(
                 }
             }
 
-            val filtered = catalog.books
+            val filtered = catalog.indexedBooks
             remoteLibraryEmptyMessage(catalog, hasQuery = catalog.searchQuery.isNotBlank(), query = catalog.searchQuery)?.let { message ->
                 if (filtered.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -202,9 +262,12 @@ fun RemoteLibraryScreen(
                     }
                 }
             }
-            items(filtered, key = { it.ref.itemId }) { summary ->
+            items(filtered, key = { SourceIdentity.bookId(it.summary.ref) }) { indexed ->
+                val summary = indexed.summary
                 RemoteBookCard(
                     summary = summary,
+                    connectionName = indexed.connectionName,
+                    libraryName = indexed.libraryName,
                     cover = catalog.coverUris[SourceIdentity.bookId(summary.ref)]?.let(Uri::parse),
                     isImporting = SourceIdentity.bookId(summary.ref) in catalog.importingIds,
                     isImported = SourceIdentity.bookId(summary.ref) in catalog.importedIds,
@@ -217,6 +280,13 @@ fun RemoteLibraryScreen(
                     },
                 )
             }
+            if (catalog.hasMore && filtered.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    TextButton(onClick = vm::loadNextPage, enabled = !catalog.isLoadingMore) {
+                        Text(if (catalog.isLoadingMore) "Loading…" else "Load more")
+                    }
+                }
+            }
         }
         }
     }
@@ -225,6 +295,8 @@ fun RemoteLibraryScreen(
 @Composable
 private fun RemoteBookCard(
     summary: SourceBookSummary,
+    connectionName: String,
+    libraryName: String,
     cover: Uri?,
     isImporting: Boolean,
     isImported: Boolean,
@@ -247,6 +319,13 @@ private fun RemoteBookCard(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Text(summary.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            remoteLibraryOriginLabel(connectionName, libraryName),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         summary.author?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
