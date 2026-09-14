@@ -2,6 +2,9 @@ package com.omnitome.data.local
 
 import com.omnitome.data.local.db.SourceIndexBookEntity
 import com.omnitome.data.local.db.SourceIndexDao
+import com.omnitome.data.local.db.SourceIndexBookWithLibrary
+import com.omnitome.data.local.db.SourceIndexLibraryDao
+import com.omnitome.data.local.db.SourceIndexLibraryEntity
 import com.omnitome.data.local.db.SourceIndexSyncEntity
 import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookRef
@@ -23,7 +26,7 @@ class RemoteLibraryIndexRepositoryTest {
     @Test
     fun replaceMapsSummariesAndWritesSyncMarker() = runBlocking {
         val dao = RecordingDao()
-        val repository = RemoteLibraryIndexRepository(dao)
+        val repository = RemoteLibraryIndexRepository(dao, RecordingLibraryDao())
 
         repository.replaceLibrary(account, "lib", listOf(summary), syncedAtMs = 99L)
 
@@ -35,7 +38,7 @@ class RemoteLibraryIndexRepositoryTest {
     @Test
     fun searchDelegatesWithEscapedPattern() {
         val dao = RecordingDao()
-        val repository = RemoteLibraryIndexRepository(dao)
+        val repository = RemoteLibraryIndexRepository(dao, RecordingLibraryDao())
 
         repository.search(account, "lib", "100%_done")
 
@@ -59,6 +62,16 @@ class RemoteLibraryIndexRepositoryTest {
             return flowOf(emptyList())
         }
 
+        override fun observeCombinedRaw(
+            filterKind: String,
+            connectionId: String?,
+            userId: String?,
+            libraryId: String?,
+            pattern: String?,
+            offset: Int,
+            limit: Int,
+        ): Flow<List<SourceIndexBookWithLibrary>> = flowOf(emptyList())
+
         override suspend fun lastSuccessAtMs(connectionId: String, userId: String, libraryId: String): Long? = null
 
         override suspend fun replaceLibrary(books: List<SourceIndexBookEntity>, sync: SourceIndexSyncEntity) {
@@ -74,5 +87,13 @@ class RemoteLibraryIndexRepositoryTest {
         override suspend fun deleteBooksForAccount(connectionId: String) = Unit
 
         override suspend fun deleteSyncForAccount(connectionId: String) = Unit
+
+        override suspend fun deleteLibrariesForAccount(connectionId: String) = Unit
+    }
+
+    private class RecordingLibraryDao : SourceIndexLibraryDao {
+        override suspend fun upsert(entity: SourceIndexLibraryEntity) = Unit
+        override suspend fun setEnabled(connectionId: String, userId: String, libraryId: String, enabled: Boolean) = Unit
+        override suspend fun deleteForAccount(connectionId: String) = Unit
     }
 }

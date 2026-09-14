@@ -42,7 +42,7 @@ fun createLocalData(context: Context): LocalData {
     return LocalData(
         library = library,
         downloads = downloads,
-        remoteIndex = RemoteLibraryIndexRepository(database.sourceIndexDao()),
+        remoteIndex = RemoteLibraryIndexRepository(database.sourceIndexDao(), database.sourceIndexLibraryDao()),
         offlineFiles = offlineFiles,
         records = RoomRecordsRepository(database),
         recordLinker = RecordLinker(database),

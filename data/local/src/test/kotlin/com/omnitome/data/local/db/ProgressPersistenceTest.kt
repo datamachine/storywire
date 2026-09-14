@@ -39,6 +39,8 @@ class ProgressPersistenceTest {
         override suspend fun booksForResources(uris: List<String>): List<String> = emptyList()
         override suspend fun booksForSource(connectionId: String): List<String> = emptyList()
         override fun observeImportedSourceIds(connectionId: String): Flow<List<String>> = flowOf(emptyList())
+        override fun observeSourceBookIds(): Flow<List<String>> = flowOf(emptyList())
+        override fun observeSourceBookIds(connectionId: String): Flow<List<String>> = flowOf(emptyList())
         override suspend fun deleteBooksForSource(connectionId: String) = Unit
         override suspend fun deleteBooksForSourceExcept(connectionId: String, preservedBookIds: List<String>) = Unit
         override suspend fun deletePartsForBook(bookId: String) = Unit

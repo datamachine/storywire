@@ -21,9 +21,10 @@ import androidx.room.RoomDatabase
         DownloadPartEntity::class,
         SourceIndexBookEntity::class,
         SourceIndexSyncEntity::class,
+        SourceIndexLibraryEntity::class,
         ContextRewindEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class OmnitomeDatabase : RoomDatabase() {
@@ -31,6 +32,7 @@ abstract class OmnitomeDatabase : RoomDatabase() {
     abstract fun recordsDao(): RecordsDao
     abstract fun downloadDao(): DownloadDao
     abstract fun sourceIndexDao(): SourceIndexDao
+    abstract fun sourceIndexLibraryDao(): SourceIndexLibraryDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -308,9 +310,32 @@ abstract class OmnitomeDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS source_index_libraries (
+                        connectionId TEXT NOT NULL,
+                        userId TEXT NOT NULL,
+                        libraryId TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        connectionName TEXT NOT NULL,
+                        enabled INTEGER NOT NULL,
+                        discoveredAtMs INTEGER NOT NULL,
+                        PRIMARY KEY(connectionId, userId, libraryId)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_source_index_libraries_enabled_connectionId_userId_libraryId " +
+                        "ON source_index_libraries(enabled, connectionId, userId, libraryId)",
+                )
+            }
+        }
+
         fun create(context: Context): OmnitomeDatabase =
             Room.databaseBuilder(context, OmnitomeDatabase::class.java, "omnitome.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .build()
     }
 }

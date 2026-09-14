@@ -234,6 +234,34 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    @Throws(IOException::class)
+    fun migration8To9PreservesIndexRowsAndAddsLibraryLabels() {
+        helper.createDatabase(TEST_DB, 8).apply {
+            execSQL(
+                """
+                INSERT INTO source_index_books (
+                    connectionId, userId, libraryId, itemId, title, author, seriesName,
+                    seriesPosition, tags, searchText, indexedAtMs
+                ) VALUES ('conn', 'user', 'library', 'item', 'Indexed title', NULL, NULL,
+                    NULL, '', 'indexed title', 42)
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(TEST_DB, 9, true, OmnitomeDatabase.MIGRATION_8_9).use { db ->
+            db.query("SELECT title FROM source_index_books WHERE connectionId = 'conn'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Indexed title", cursor.getString(0))
+            }
+            db.query("SELECT COUNT(*) FROM source_index_libraries").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
     private fun insertMultipartFixture(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL(
             """

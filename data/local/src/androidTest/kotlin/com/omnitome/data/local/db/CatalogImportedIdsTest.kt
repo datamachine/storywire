@@ -35,6 +35,17 @@ class CatalogImportedIdsTest {
         assertEquals(listOf("a"), dao.observeImportedSourceIds("conn").first())
     }
 
+    @Test
+    fun sourceBookFlowsAreDerivedFromCatalogRowsForAllAndOneConnection() = runBlocking {
+        val dao = db.catalogDao()
+        dao.upsertBook(book("a", "conn"))
+        dao.upsertBook(book("b", "other"))
+        dao.upsertBook(book("c", null))
+
+        assertEquals(setOf("a", "b"), dao.observeSourceBookIds().first().toSet())
+        assertEquals(setOf("a"), dao.observeSourceBookIds("conn").first().toSet())
+    }
+
     private fun book(id: String, connectionId: String?) = BookEntity(
         id = id,
         title = id,
