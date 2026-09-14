@@ -22,3 +22,27 @@ interface RemoteSourceAdapter {
     val playbackResolver: RemotePlaybackResolver
     val downloadBackend: RemoteDownloadBackend
 }
+
+/** Provider construction boundary: credential decoding stays inside data:remote. */
+class RemoteAdapterEntry(
+    val adapter: RemoteSourceAdapter,
+    val clearArtwork: suspend () -> Unit = {},
+)
+
+fun createPlexAdapterEntry(
+    context: android.content.Context,
+    config: RemoteConnectionConfig,
+    credential: ProviderCredential,
+    clientIdentifier: String,
+): RemoteAdapterEntry {
+    require(config.provider == RemoteProvider.PLEX)
+    val token = credential as? PlexAccessTokenCredential ?: error("Plex credentials are unavailable")
+    val account = SourceAccount(config.connectionId, config.userId)
+    val artwork = PlexArtworkCache(context)
+    val source = PlexSource(
+        PlexServerClient(ServerAddress.parse(config.address), token.accessToken, clientIdentifier, config.cleartextAcknowledged),
+        account,
+        artwork,
+    )
+    return RemoteAdapterEntry(source) { artwork.clear(account) }
+}

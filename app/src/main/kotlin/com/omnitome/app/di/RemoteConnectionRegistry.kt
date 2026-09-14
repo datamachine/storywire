@@ -10,10 +10,7 @@ import com.omnitome.data.remote.AudiobookshelfSource
 import com.omnitome.data.remote.AudiobookshelfSourceAdapter
 import com.omnitome.data.remote.ConnectionStore
 import com.omnitome.data.remote.KeystoreTokenStore
-import com.omnitome.data.remote.PlexAccessTokenCredential
-import com.omnitome.data.remote.PlexArtworkCache
-import com.omnitome.data.remote.PlexServerClient
-import com.omnitome.data.remote.PlexSource
+import com.omnitome.data.remote.createPlexAdapterEntry
 import com.omnitome.data.remote.ProviderCredential
 import com.omnitome.data.remote.RemoteConnectionConfig
 import com.omnitome.data.remote.RemoteSourceAdapter
@@ -31,6 +28,7 @@ import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.playback.ResolvedPlaybackSession
 import java.util.UUID
+import java.util.IdentityHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -151,18 +149,30 @@ class RemoteConnectionRegistry(
     override val connections: StateFlow<RemoteConnectionState> = _state.asStateFlow()
     val state: StateFlow<RemoteConnectionState> get() = connections
     private val restored = CompletableDeferred<Unit>()
-    private val sessionOwners = mutableMapOf<String, RemotePlaybackResolver>()
+    private val sessionOwners = IdentityHashMap<ResolvedPlaybackSession, OwnedSession>()
 
     val playbackResolver: RemotePlaybackResolver = object : RemotePlaybackResolver {
         override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession {
-            val resolver = router.resolverFor(ref.account) ?: error("Remote connection is not active")
+            val entry = operations.withLock {
+                entries[ref.account.connectionId]?.takeIf { it.adapter.account == ref.account }
+            } ?: error("Remote connection is not active")
+            val resolver = entry.adapter.playbackResolver
             val session = resolver.openBook(ref)
-            operations.withLock { sessionOwners[session.id] = resolver }
+            val accepted = operations.withLock {
+                if (entries[ref.account.connectionId] === entry) {
+                    sessionOwners[session] = OwnedSession(entry, resolver)
+                    true
+                } else false
+            }
+            if (!accepted) {
+                resolver.closeSession(session)
+                error("Remote connection changed while opening playback")
+            }
             return session
         }
         override suspend fun closeSession(session: ResolvedPlaybackSession) {
-            val owner = operations.withLock { sessionOwners.remove(session.id) }
-            owner?.closeSession(session)
+            val owner = operations.withLock { sessionOwners.remove(session) }
+            owner?.resolver?.closeSession(session)
         }
     }
 
@@ -242,21 +252,27 @@ class RemoteConnectionRegistry(
     }
 
     suspend fun remove(connectionId: String): Result<Unit> = operations.withLock {
-        val entry = entries.remove(connectionId)
+        val entry = entries[connectionId]
         val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
             ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
-        entry?.job?.cancel()
-        router.remove(connectionId)
-        sessionOwners.entries.removeIf { (_, resolver) -> resolver == entry?.adapter?.playbackResolver }
-        val preserved = preserveOfflineBooksForAccount(connectionId)
-        val ids = localLibrary.bookIdsForSource(connectionId).toSet()
-        recordsRepository.detach(ids)
-        localLibrary.deleteBooksForSource(connectionId, preserved)
-        deleteIndexForAccount(connectionId)
-        credentials.delete(status.config.credentialRef)
-        store.remove(connectionId)
-        publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
-        Result.success(Unit)
+        try {
+            val preserved = preserveOfflineBooksForAccount(connectionId)
+            val ids = localLibrary.bookIdsForSource(connectionId).toSet()
+            recordsRepository.detach(ids)
+            localLibrary.deleteBooksForSource(connectionId, preserved)
+            deleteIndexForAccount(connectionId)
+            entry?.cleanup?.invoke()
+            credentials.delete(status.config.credentialRef)
+            store.remove(connectionId)
+            entry?.job?.cancel()
+            router.remove(connectionId)
+            val sessions = sessionOwners.entries.filter { it.value.entry === entry }.map { it.key to it.value.resolver }
+            sessions.forEach { (session, resolver) -> sessionOwners.remove(session); resolver.closeSession(session) }
+            entries.remove(connectionId)
+            publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (error: Exception) { Result.failure(error) }
     }
 
     override suspend fun setLibraryEnabled(key: RemoteLibraryKey, enabled: Boolean): Result<Unit> = operations.withLock {
@@ -283,12 +299,17 @@ class RemoteConnectionRegistry(
     override suspend fun books(account: SourceAccount, libraryId: String, page: Int): Result<SourcePage> = router.books(account, libraryId, page)
     override suspend fun cover(ref: SourceBookRef): Result<String?> = router.cover(ref)
     override suspend fun importBook(ref: SourceBookRef): Result<Book> = try {
+        val entry = operations.withLock { entries[ref.account.connectionId]?.takeIf { it.adapter.account == ref.account } }
+            ?: error("Remote connection is not active")
         val metadata = router.book(ref).getOrThrow()
         // The second routed request repeats the generation check before the local publication.
         // A removed entry therefore cannot recreate a catalog row after its metadata arrived.
-        val cover = router.cover(ref).getOrThrow()
+        val cover = router.cover(ref).getOrNull()
         val book = metadata.copy(cover = cover?.let(android.net.Uri::parse))
-        localLibrary.saveSourceBook(book)
+        operations.withLock {
+            check(entries[ref.account.connectionId] === entry) { "Remote connection changed while importing book" }
+            localLibrary.saveSourceBook(book)
+        }
         Result.success(book)
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -312,15 +333,16 @@ class RemoteConnectionRegistry(
     }
 
     private suspend fun install(config: RemoteConnectionConfig, credential: ProviderCredential? = null) {
-        val adapter = buildAdapter(config, credential)
+        val built = buildAdapter(config, credential)
+        val adapter = built.adapter
         entries.remove(config.connectionId)?.job?.cancel()
         router.install(adapter)
-        entries[config.connectionId] = RegistryEntry(config, adapter, Job(scope.coroutineContext[Job]))
+        entries[config.connectionId] = RegistryEntry(config, adapter, Job(scope.coroutineContext[Job]), built.cleanup)
         val retained = _state.value.connections.filterNot { it.config.connectionId == config.connectionId }
         publish(retained + RemoteConnectionStatus(config, RemoteConnectionAuthState.CONNECTED))
     }
 
-    private suspend fun buildAdapter(config: RemoteConnectionConfig, restoredCredential: ProviderCredential?): RemoteSourceAdapter = when (config.provider) {
+    private suspend fun buildAdapter(config: RemoteConnectionConfig, restoredCredential: ProviderCredential?): BuiltAdapter = when (config.provider) {
         RemoteProvider.AUDIOBOOKSHELF -> {
             val address = ServerAddress.parse(config.address)
             val coordinator = TokenCoordinator(AudiobookshelfClient(address, config.cleartextAcknowledged), credentials.tokenStore(config.credentialRef))
@@ -329,15 +351,14 @@ class RemoteConnectionRegistry(
             val artwork = com.omnitome.data.remote.RemoteArtworkCache(appContext, coordinator, account)
             val resolver = AudiobookshelfServicePlaybackResolver(AudiobookshelfPlaybackResolver(coordinator, address, account))
             val backend = AudiobookshelfDownloadTransport(coordinator, address, account, source::book)
-            AudiobookshelfSourceAdapter(source, artwork::cover, resolver, backend)
+            BuiltAdapter(AudiobookshelfSourceAdapter(source, artwork::cover, resolver, backend), artwork::clear)
         }
         RemoteProvider.PLEX -> {
-            val token = (restoredCredential ?: credentials.read(config.credentialRef)) as? PlexAccessTokenCredential
+            val credential = restoredCredential ?: credentials.read(config.credentialRef)
                 ?: throw IllegalStateException("Plex credentials are unavailable")
-            PlexSource(
-                PlexServerClient(ServerAddress.parse(config.address), token.accessToken, plexClientIdentifier(), config.cleartextAcknowledged),
-                SourceAccount(config.connectionId, config.userId), PlexArtworkCache(appContext),
-            )
+            createPlexAdapterEntry(appContext, config, credential, plexClientIdentifier()).let {
+                BuiltAdapter(it.adapter, it.clearArtwork)
+            }
         }
     }
 
@@ -349,5 +370,7 @@ class RemoteConnectionRegistry(
         publish(_state.value.connections.map { if (it.config.connectionId == connectionId) transform(it) else it })
     }
     private fun publish(statuses: List<RemoteConnectionStatus>) { _state.value = _state.value.copy(connections = statuses, isBusy = false) }
-    private data class RegistryEntry(val config: RemoteConnectionConfig, val adapter: RemoteSourceAdapter, val job: Job)
+    private data class BuiltAdapter(val adapter: RemoteSourceAdapter, val cleanup: suspend () -> Unit)
+    private data class RegistryEntry(val config: RemoteConnectionConfig, val adapter: RemoteSourceAdapter, val job: Job, val cleanup: suspend () -> Unit)
+    private data class OwnedSession(val entry: RegistryEntry, val resolver: RemotePlaybackResolver)
 }

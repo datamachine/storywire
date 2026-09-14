@@ -20,9 +20,12 @@ fun interface PlexArtworkStore {
 
 class PlexArtworkCache(context: Context) : PlexArtworkStore {
     private val context = context.applicationContext
+    private val directories = java.util.concurrent.ConcurrentHashMap<String, File>()
 
     override suspend fun store(ref: SourceBookRef, bytes: ByteArray): Uri = withContext(Dispatchers.IO) {
-        val directory = File(context.filesDir, "covers/remote/plex").apply { mkdirs() }
+        val directory = directories.getOrPut(ref.account.connectionId) {
+            File(context.filesDir, "covers/remote/plex/${ref.account.connectionId}")
+        }.apply { mkdirs() }
         val target = File(directory, SourceIdentity.bookId(ref).substringAfter(':') + ".img")
         val temporary = File.createTempFile("plex-", ".tmp", directory)
         try {
@@ -30,6 +33,11 @@ class PlexArtworkCache(context: Context) : PlexArtworkStore {
             check(temporary.renameTo(target)) { "Could not commit Plex cover cache" }
         } finally { temporary.delete() }
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+    }
+
+    suspend fun clear(account: SourceAccount) = withContext(Dispatchers.IO) {
+        directories.remove(account.connectionId)?.deleteRecursively()
+            ?: File(context.filesDir, "covers/remote/plex/${account.connectionId}").deleteRecursively()
     }
 }
 
