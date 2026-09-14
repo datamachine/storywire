@@ -37,7 +37,7 @@ import com.omnitome.model.OfflineNetworkPolicy
  */
 class AppContainer(context: Context) {
 
-    private val appContext = context.applicationContext
+    val appContext = context.applicationContext
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -127,6 +127,7 @@ class AppContainer(context: Context) {
             downloads = offlineDownloadRepository,
             backendProvider = { account -> remoteConnectionRegistry.downloadBackend(account) },
             bookProvider = { bookId -> libraryRepository.book(bookId) },
+            sourceLabelProvider = remoteConnectionRegistry::downloadSourceLabel,
             onScheduled = { bookId, requiresUnmetered -> downloadScheduler.schedule(bookId, requiresUnmetered) },
             networkAllowed = ::isDownloadNetworkAllowed,
             onCancelled = downloadScheduler::cancel,

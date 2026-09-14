@@ -1,6 +1,7 @@
 package com.omnitome.app.di
 
 import com.omnitome.data.remote.RemoteSourceAdapter
+import com.omnitome.data.remote.RemoteConnectionConfig
 import com.omnitome.model.Book
 import com.omnitome.model.source.RemoteProvider
 import com.omnitome.model.source.SourceAccount
@@ -21,6 +22,19 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RemoteConnectionRegistryTest {
+    @Test
+    fun transferErrorsUseConfiguredConnectionNameOrProviderFallback() {
+        val named = RemoteConnectionConfig(
+            connectionId = "named", provider = RemoteProvider.PLEX, displayName = "Plex at Home",
+            address = "https://plex.example", userId = "reader", credentialRef = "credential:named",
+        )
+        val unnamed = named.copy(provider = RemoteProvider.AUDIOBOOKSHELF, displayName = "")
+
+        assertEquals("Plex at Home", named.downloadSourceLabel())
+        assertEquals("Audiobookshelf", unnamed.downloadSourceLabel())
+        assertEquals("Remote source", null.downloadSourceLabel())
+    }
+
     @Test
     fun identicalProviderSessionIdsCloseThroughTheirExactOwner() {
         val owners = IdentitySessionOwners<String>()

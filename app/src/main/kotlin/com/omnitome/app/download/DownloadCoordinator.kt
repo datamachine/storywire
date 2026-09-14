@@ -31,6 +31,7 @@ class DownloadCoordinator(
     private val downloads: OfflineDownloadRepository,
     private val backendProvider: suspend (SourceAccount) -> RemoteDownloadBackend?,
     private val bookProvider: suspend (String) -> Book?,
+    private val sourceLabelProvider: (SourceAccount) -> String = { DEFAULT_SOURCE_LABEL },
     private val onScheduled: (String, Boolean) -> Unit = { _, _ -> },
     private val networkAllowed: (OfflineNetworkPolicy) -> Boolean = { true },
     private val onCancelled: (String) -> Unit = {},
@@ -40,7 +41,7 @@ class DownloadCoordinator(
 
     suspend fun enqueue(book: Book, networkPolicy: OfflineNetworkPolicy): Result<OfflineDownload> = try {
         val sourceRef = book.sourceRef ?: error("Only source-backed books can be downloaded")
-        val backend = backendProvider(sourceRef.account) ?: error("Remote connection is not active")
+        val backend = backendProvider(sourceRef.account) ?: error("${sourceLabel(sourceRef.account)} is not connected")
         require(sourceRef.account == backend.account) { "Source account does not match the selected connection" }
         val fresh = backend.refreshBook(sourceRef)
         require(fresh.id == book.id) { "The remote source returned a different book identity" }
@@ -82,14 +83,17 @@ class DownloadCoordinator(
                 ?: return@withLock Result.failure(IllegalArgumentException("Book is no longer in the catalog"))
             val account = book.sourceRef?.account
                 ?: return@withLock Result.failure(IllegalArgumentException("Download source is missing"))
+            val sourceLabel = sourceLabel(account)
             val backend = backendProvider(account)
             if (backend == null) {
-                downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN)
-                return@withLock Result.failure(IllegalStateException("Remote authentication is required"))
+                val message = "Reconnect $sourceLabel to continue."
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN, "NEEDS_SIGN_IN", message)
+                return@withLock Result.failure(IllegalStateException(message))
             }
             if (book.sourceRef?.account != backend.account) {
-                downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN)
-                return@withLock Result.failure(IllegalStateException("Remote source account changed"))
+                val message = "Reconnect $sourceLabel to continue."
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN, "NEEDS_SIGN_IN", message)
+                return@withLock Result.failure(IllegalStateException(message))
             }
 
             try {
@@ -124,7 +128,7 @@ class DownloadCoordinator(
                 }
                 throw cancelled
             } catch (error: Exception) {
-                val (category, message, state) = error.downloadFailure()
+                val (category, message, state) = error.downloadFailure(sourceLabel)
                 downloads.updateState(bookId, download.generation, state, category, message)
                 Result.failure(error)
             }
@@ -305,13 +309,15 @@ class DownloadCoordinator(
         return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
     }
 
-    private fun Throwable.downloadFailure(): Triple<String, String, OfflineDownloadState> = when (this) {
-        is AuthenticationDownloadException -> Triple("NEEDS_SIGN_IN", "Reconnect this source to continue.", OfflineDownloadState.NEEDS_SIGN_IN)
-        is DownloadPermissionException -> Triple("DOWNLOAD_NOT_ALLOWED", "This source does not allow this account to download audio.", OfflineDownloadState.FAILED)
-        is NetworkDownloadException -> Triple("NETWORK_RETRY_EXHAUSTED", "The connection failed while downloading audio.", OfflineDownloadState.FAILED)
-        is IOException -> Triple("NETWORK", "The connection failed while downloading audio.", OfflineDownloadState.FAILED)
-        else -> Triple("DOWNLOAD", message?.take(180) ?: "Offline download failed.", OfflineDownloadState.FAILED)
+    private fun Throwable.downloadFailure(sourceLabel: String): Triple<String, String, OfflineDownloadState> = when (this) {
+        is AuthenticationDownloadException -> Triple("NEEDS_SIGN_IN", "Reconnect $sourceLabel to continue.", OfflineDownloadState.NEEDS_SIGN_IN)
+        is DownloadPermissionException -> Triple("DOWNLOAD_NOT_ALLOWED", "$sourceLabel does not allow this account to download audio.", OfflineDownloadState.FAILED)
+        is NetworkDownloadException -> Triple("NETWORK_RETRY_EXHAUSTED", "The connection to $sourceLabel failed while downloading audio.", OfflineDownloadState.FAILED)
+        is IOException -> Triple("NETWORK", "The connection to $sourceLabel failed while downloading audio.", OfflineDownloadState.FAILED)
+        else -> Triple("DOWNLOAD", "$sourceLabel download failed.", OfflineDownloadState.FAILED)
     }
+
+    private fun sourceLabel(account: SourceAccount): String = sourceLabelProvider(account).trim().ifBlank { DEFAULT_SOURCE_LABEL }
 
     private class AuthenticationDownloadException : IOException("Remote source authentication is required")
     private class DownloadPermissionException : IOException("Remote source download permission was denied")
@@ -321,5 +327,6 @@ class DownloadCoordinator(
         const val MIN_FREE_STORAGE_BYTES = 256L * 1024L * 1024L
         const val MAX_TRANSFER_RETRIES = 3
         const val RETRY_DELAY_MS = 250L
+        const val DEFAULT_SOURCE_LABEL = "this source"
     }
 }

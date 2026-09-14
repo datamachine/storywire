@@ -86,12 +86,16 @@ class MultiSourceDownloadRoutingTest {
             downloads = repository,
             backendProvider = { account -> activeAfterRestart.takeIf { it.account == account } },
             bookProvider = mapOf(expired.id to expired, active.id to active)::get,
+            sourceLabelProvider = { account ->
+                if (account == requireNotNull(expired.sourceRef).account) "Plex at Home" else "Audiobookshelf"
+            },
         )
 
         assertTrue(restored.runOnce(expired.id).isFailure)
         restored.runOnce(active.id).getOrThrow()
 
         assertEquals(OfflineDownloadState.NEEDS_SIGN_IN, repository.download(expired.id)?.state)
+        assertEquals("Reconnect Plex at Home to continue.", repository.download(expired.id)?.errorMessage)
         assertEquals(OfflineDownloadState.DOWNLOADED, repository.download(active.id)?.state)
         assertEquals(1, activeAfterRestart.streamRequests)
     }

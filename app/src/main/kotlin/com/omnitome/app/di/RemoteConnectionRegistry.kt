@@ -11,6 +11,10 @@ import com.omnitome.data.remote.AudiobookshelfSourceAdapter
 import com.omnitome.data.remote.ConnectionStore
 import com.omnitome.data.remote.KeystoreTokenStore
 import com.omnitome.data.remote.createPlexAdapterEntry
+import com.omnitome.data.remote.PlexAuthClient
+import com.omnitome.data.remote.PlexAuthorizationResult
+import com.omnitome.data.remote.PlexServerResource
+import com.omnitome.data.remote.savePlexAccessToken
 import com.omnitome.data.remote.ProviderCredential
 import com.omnitome.data.remote.RemoteConnectionConfig
 import com.omnitome.data.remote.RemoteSourceAdapter
@@ -56,6 +60,15 @@ data class RemoteConnectionState(
     val errorMessage: String? = null,
 ) {
     val isConnected: Boolean get() = connections.any { it.authState == RemoteConnectionAuthState.CONNECTED }
+}
+
+/** Safe to show in offline-transfer recovery errors; it is never endpoint or credential data. */
+internal fun RemoteConnectionConfig?.downloadSourceLabel(): String = when (val config = this) {
+    null -> "Remote source"
+    else -> config.displayName.takeIf(String::isNotBlank) ?: when (config.provider) {
+        RemoteProvider.AUDIOBOOKSHELF -> "Audiobookshelf"
+        RemoteProvider.PLEX -> "Plex"
+    }
 }
 
 /**
@@ -164,6 +177,7 @@ class RemoteConnectionRegistry(
     val state: StateFlow<RemoteConnectionState> get() = connections
     private val restored = CompletableDeferred<Unit>()
     private val sessionOwners = IdentitySessionOwners<OwnedSession>()
+    private var pendingPlex: PendingPlexAuthorization? = null
 
     val playbackResolver: RemotePlaybackResolver = object : RemotePlaybackResolver {
         override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession {
@@ -246,10 +260,90 @@ class RemoteConnectionRegistry(
         }
     }
 
-    /** Plex browser authorization is intentionally separate from selecting and saving a server. */
-    suspend fun beginPlexAuthorization(): Result<Unit> = Result.failure(
-        UnsupportedOperationException("Plex server selection is not available yet"),
-    )
+    /** Browser ownership is UI-side; this registry only owns the short-lived PIN and credentials. */
+    suspend fun beginPlexAuthorization(): Result<String> = operations.withLock {
+        try {
+            val client = PlexAuthClient(plexClientIdentifier())
+            val pin = client.beginPin()
+            pendingPlex = PendingPlexAuthorization(client, pin.id)
+            Result.success(pin.linkUrl)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    /** Returns null while the browser authorization is still pending. */
+    suspend fun completePlexAuthorization(): Result<List<PlexServerResource>?> = operations.withLock {
+        val pending = pendingPlex ?: return@withLock Result.failure(IllegalStateException("Start Plex authorization first"))
+        try {
+            when (val result = pending.client.pollPin(pending.pinId)) {
+                PlexAuthorizationResult.Pending -> Result.success(null)
+                PlexAuthorizationResult.Expired -> {
+                    pendingPlex = null
+                    Result.failure(IllegalStateException("Plex authorization expired. Try again."))
+                }
+                is PlexAuthorizationResult.Authorized -> {
+                    val servers = pending.client.discoverServers(result.accountToken)
+                    pendingPlex = pending.copy(servers = servers)
+                    Result.success(servers)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    suspend fun addPlexServer(machineIdentifier: String, endpoint: String): Result<Unit> = operations.withLock {
+        val pending = pendingPlex ?: return@withLock Result.failure(IllegalStateException("Authorize Plex before selecting a server"))
+        val server = pending.servers.firstOrNull { it.machineIdentifier == machineIdentifier }
+            ?: return@withLock Result.failure(IllegalArgumentException("Selected Plex server is no longer available"))
+        if (endpoint !in server.connections.map { it.uri }) return@withLock Result.failure(IllegalArgumentException("Selected Plex endpoint is not trusted"))
+        try {
+            val address = ServerAddress.parse(endpoint)
+            val existing = _state.value.connections.map { it.config }.firstOrNull {
+                it.provider == RemoteProvider.PLEX && it.serverIdentity == server.machineIdentifier
+            }
+            val id = existing?.connectionId ?: UUID.randomUUID().toString()
+            val ref = existing?.credentialRef ?: "credential:$id"
+            savePlexAccessToken(credentials, ref, server.accessToken)
+            val config = RemoteConnectionConfig(
+                connectionId = id,
+                provider = RemoteProvider.PLEX,
+                displayName = existing?.displayName ?: server.name,
+                address = address.baseUrl,
+                userId = "plex:${server.machineIdentifier}",
+                serverIdentity = server.machineIdentifier,
+                credentialRef = ref,
+            )
+            store.upsert(config)
+            install(config)
+            libraries(config.connectionId)
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    suspend fun rename(connectionId: String, displayName: String): Result<Unit> = operations.withLock {
+        val cleaned = displayName.trim()
+        if (cleaned.isBlank()) return@withLock Result.failure(IllegalArgumentException("Source name cannot be blank"))
+        val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
+            ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
+        try {
+            val updated = status.config.copy(displayName = cleaned)
+            store.upsert(updated)
+            updateStatus(connectionId) { it.copy(config = updated) }
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) { Result.failure(error) }
+    }
 
     suspend fun reconnect(connectionId: String): Result<Unit> = operations.withLock {
         val config = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }?.config
@@ -364,6 +458,12 @@ class RemoteConnectionRegistry(
 
     suspend fun downloadBackend(account: SourceAccount) = router.downloadBackendFor(account)
 
+    /** A durable connection label remains available while credentials are expired. */
+    fun downloadSourceLabel(account: SourceAccount): String = state.value.connections
+        .firstOrNull { it.config.connectionId == account.connectionId && it.config.userId == account.userId }
+        ?.config
+        .downloadSourceLabel()
+
     private suspend fun restoreOne(config: RemoteConnectionConfig) {
         operations.withLock {
             // A remove may race startup restoration. Re-read the authoritative collection while
@@ -454,4 +554,5 @@ class RemoteConnectionRegistry(
     private data class RegistryEntry(val config: RemoteConnectionConfig, val adapter: RemoteSourceAdapter, val job: Job, val cleanup: suspend () -> Unit)
     private data class OwnedSession(val entry: RegistryEntry, val resolver: RemotePlaybackResolver)
     private data class Removal(val entry: RegistryEntry?, val status: RemoteConnectionStatus, val stopPlayback: Boolean, val expectedCatalogBookId: String?)
+    private data class PendingPlexAuthorization(val client: PlexAuthClient, val pinId: String, val servers: List<PlexServerResource> = emptyList())
 }
