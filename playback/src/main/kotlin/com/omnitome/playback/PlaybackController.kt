@@ -254,15 +254,17 @@ class PlaybackController private constructor(
 
     fun play() = controller?.play()
 
-    suspend fun stopAndFlush() {
+    suspend fun stopAndFlush(expectedCatalogBookId: String? = null): Boolean {
         if (controller == null) connect()
         val c = requireNotNull(controller) { "Playback is not connected" }
         send(
             c,
             RecordingCommands.STOP_AND_FLUSH,
-            RecordingCommands.operation(UUID.randomUUID().toString()),
+            RecordingCommands.stopAndFlush(UUID.randomUUID().toString(), expectedCatalogBookId),
         ).getOrThrow()
-        clearClientState()
+        val applied = expectedCatalogBookId == null || _currentBook.value?.id == expectedCatalogBookId
+        if (applied) clearClientState()
+        return applied
     }
 
     fun retry() {

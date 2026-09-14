@@ -169,7 +169,7 @@ class RemoteConnectionRegistry(
             val resolver = entry.adapter.playbackResolver
             val session = resolver.openBook(ref)
             val accepted = operations.withLock {
-                if (entries[ref.account.connectionId] === entry) {
+                if (entries[ref.account.connectionId] === entry && ref.account.connectionId !in retiring) {
                     sessionOwners.put(session, OwnedSession(entry, resolver))
                     true
                 } else false
@@ -270,10 +270,10 @@ class RemoteConnectionRegistry(
             val source = playbackController.currentBook.value?.sourceRef
             val stop = source?.takeIf { it.account == SourceAccount(status.config.connectionId, status.config.userId) }
                 ?.let { active -> sessionOwners.entriesMatching { it.entry === entry }.any { (session, _) -> session.book == active } } == true
-            Result.success(Removal(entry, status, stop))
+            Result.success(Removal(entry, status, stop, playbackController.currentBook.value?.id))
         }.getOrElse { return Result.failure(it) }
         try {
-            if (removal.stopPlayback) runCatching { playbackController.stopAndFlush() }
+            if (removal.stopPlayback) runCatching { playbackController.stopAndFlush(removal.expectedCatalogBookId) }
                 .onFailure { if (it is CancellationException) throw it }
             return operations.withLock {
                 if (entries[connectionId] !== removal.entry || connectionId !in retiring) {
@@ -444,5 +444,5 @@ class RemoteConnectionRegistry(
     private data class BuiltAdapter(val adapter: RemoteSourceAdapter, val cleanup: suspend () -> Unit)
     private data class RegistryEntry(val config: RemoteConnectionConfig, val adapter: RemoteSourceAdapter, val job: Job, val cleanup: suspend () -> Unit)
     private data class OwnedSession(val entry: RegistryEntry, val resolver: RemotePlaybackResolver)
-    private data class Removal(val entry: RegistryEntry?, val status: RemoteConnectionStatus, val stopPlayback: Boolean)
+    private data class Removal(val entry: RegistryEntry?, val status: RemoteConnectionStatus, val stopPlayback: Boolean, val expectedCatalogBookId: String?)
 }

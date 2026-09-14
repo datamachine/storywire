@@ -29,6 +29,7 @@ internal object RecordingCommands {
     private const val CATALOG_BOOK_ID = "catalog_book_id"
     private const val RECORD_BOOK_ID = "record_book_id"
     private const val OPERATION_ID = "operation_id"
+    private const val EXPECTED_CATALOG_BOOK_ID = "expected_catalog_book_id"
     private const val PART_ID = "part_id"
     private const val PART_INDEX = "part_index"
     private const val PART_OFFSET_MS = "part_offset_ms"
@@ -85,6 +86,8 @@ internal object RecordingCommands {
     fun operation(operationId: String) = Bundle().apply {
         putString(OPERATION_ID, required(operationId, "operation ID"))
     }
+    fun stopAndFlush(operationId: String, expectedCatalogBookId: String? = null) = operation(operationId).apply { expectedCatalogBookId?.let { putString(EXPECTED_CATALOG_BOOK_ID, required(it, "expected catalog book ID")) } }
+    fun expectedCatalogBookId(bundle: Bundle): String? = bundle.getString(EXPECTED_CATALOG_BOOK_ID)?.takeIf { it.isNotBlank() }
 
     fun restore(operationId: String, position: SavedPosition) = Bundle().apply {
         putString(OPERATION_ID, required(operationId, "operation ID"))
