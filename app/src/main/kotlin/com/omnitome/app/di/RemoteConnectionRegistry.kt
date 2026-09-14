@@ -267,10 +267,11 @@ class RemoteConnectionRegistry(
             val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
                 ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
             if (!retiring.add(connectionId)) return@withLock Result.failure(IllegalStateException("Remote connection is retiring"))
-            val source = playbackController.currentBook.value?.sourceRef
+            val activeBook = playbackController.currentBook.value
+            val source = activeBook?.sourceRef
             val stop = source?.takeIf { it.account == SourceAccount(status.config.connectionId, status.config.userId) }
                 ?.let { active -> sessionOwners.entriesMatching { it.entry === entry }.any { (session, _) -> session.book == active } } == true
-            Result.success(Removal(entry, status, stop, playbackController.currentBook.value?.id))
+            Result.success(Removal(entry, status, stop, activeBook?.id))
         }.getOrElse { return Result.failure(it) }
         try {
             if (removal.stopPlayback) runCatching { playbackController.stopAndFlush(removal.expectedCatalogBookId) }
