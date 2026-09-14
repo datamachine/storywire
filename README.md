@@ -1,13 +1,14 @@
 # Omnitome
 
-A native Android audiobook player. The local playback foundation is complete, and Audiobookshelf
-support is being added as the first remote source.
+A native Android audiobook player. The local playback foundation is complete, with Audiobookshelf
+and Plex supported as remote sources.
 
 ## Purpose
 
 Omnitome is an audiobook-focused player — not a music player or a generic media browser. The
 eventual product may support Audiobookshelf, Plex, Jellyfin, Emby, and local files. It targets
-**Android only** today, with one configured Audiobookshelf account as the first remote source.
+**Android only** today and allows many Audiobookshelf and Plex servers, accounts, and libraries in
+one configuration.
 
 ## Local playback foundation
 
@@ -24,17 +25,31 @@ The current phase validates the highest-risk, most reusable part of the product 
 Local files remain first-class: remote disconnects never delete local imports or call a server
 deletion API.
 
-## Audiobookshelf support
+## Remote sources
 
-The current remote slice supports one Audiobookshelf account, library selection, paginated
-browsing, selected-book metadata import, authenticated cover caching, direct-play session
-negotiation, local resume progress, background playback through the same player service, and
-explicit complete-book offline downloads. Downloads default to unmetered networks, resume from
-durable checkpoints, verify each part before publishing it, and play from app-private storage
-before attempting a remote session. Verified downloads remain playable when the Audiobookshelf
-account is disconnected; incomplete remote transfers are discarded during disconnect cleanup.
+The Remote sources screen stores each server as an independent connection. A connection owns its
+provider credentials, discovered libraries, artwork cache, playback resolver, and download
+backend, so identical library or item IDs on different servers remain distinct. Enable any number
+of libraries and browse/search their combined cached index, or filter to one server or library.
+Authentication and reachability failures retain cached results and imported books for retry.
+
+Audiobookshelf supports library selection, paginated browsing, selected-book metadata import,
+authenticated cover caching, direct-play session negotiation, local resume progress, background
+playback, and complete-book offline downloads. Plex uses browser authorization and server
+selection; its album/track hierarchy is mapped into audiobook books and ordered parts, with
+multi-disc tracks retained in their source order. Both providers use the same source-agnostic
+playback and offline-download pipeline.
+
+Downloads default to unmetered networks, resume from durable checkpoints, verify each part before
+publishing it, and play from app-private storage before attempting a remote session. Removing a
+connection cancels only its jobs and sessions, deletes its credentials/configuration/index,
+artwork, and incomplete transfers, and removes its remote-only catalog entries. Verified offline
+books, their files, cover art, progress, and records remain on the device. No provider deletion or
+global logout is performed. Reconnecting retains the connection identity; adding a removed server
+creates a new identity and does not automatically merge old offline copies.
+
 Listening progress is currently local to Omnitome; server progress synchronization, transcoding,
-automatic discovery, automatic downloads, and multiple simultaneous accounts are not supported.
+automatic discovery, and automatic downloads are not supported.
 
 The connection form accepts any reachable endpoint that follows the configured URL policy:
 
@@ -49,6 +64,8 @@ endpoint must already be reachable from the device. HTTPS uses the platform trus
 does not install a trust-all certificate manager. Credentials are kept in Android Keystore-backed
 storage, never placed in Room rows, media URLs, or MediaSession extras. Redirects and server-returned
 media routes must remain on the configured scheme, origin, and optional path prefix.
+Plex browser authorization may discover several servers; each selected server is saved as its own
+connection.
 
 ## Requirements
 
@@ -143,8 +160,8 @@ plays*:
                PlaybackResource, BookMath) — no playback or storage logic
 :data:local    SAF interaction, Room catalog, metadata + chapter extraction,
                part ordering, book assembly, offline manifests/files → LocalLibraryRepository
-:data:remote   Audiobookshelf URL policy, JWT/Keystore auth, source mapping,
-               authenticated covers, direct-play session and media resolution
+:data:remote   provider URL/auth policy, Keystore credentials, Audiobookshelf + Plex mapping,
+               authenticated covers, direct-play sessions and media resolution
 :playback      Media3 ExoPlayer + MediaSessionService, whole-book progress math
                application, speed/skip/sleep-timer policy, PlaybackController
 :app           Compose UI, navigation, ViewModels, manual DI (AppContainer)
@@ -155,7 +172,7 @@ Data flow:
 ```text
 local files (content:// URIs) ──────┐
                                     ├─→ Book → BookPart
-Audiobookshelf source references ───┘       ↓
+Audiobookshelf/Plex source references ─┘    ↓
                                   PlaybackResource.Local/Source
         ↓
   Offline manifest (optional) → local MediaItems
@@ -168,9 +185,10 @@ Audiobookshelf source references ───┘       ↓
 ```
 
 **Source boundary.** The playback layer consumes the domain `PlaybackResource` (sealed: `Local` /
-`Source`), never filesystem paths or token-bearing URLs. Audiobookshelf source references are
-resolved inside the service-owned resolver into request-scoped authenticated media data sources;
-the domain model, whole-book seeking, progress, MediaSession, and lifecycle stay source-agnostic.
+`Source`), never filesystem paths or token-bearing URLs. Audiobookshelf and Plex source references
+are resolved inside the service-owned resolver into request-scoped authenticated media data
+sources; the domain model, whole-book seeking, progress, MediaSession, and lifecycle stay
+source-agnostic.
 
 **Player ownership.** `PlaybackService` owns the `ExoPlayer` + `MediaSession`. Compose observes
 `PlaybackController` (a `MediaController` wrapper exposing a whole-book `PlaybackState` flow) and
@@ -194,10 +212,14 @@ never touches ExoPlayer directly.
   overrides the Kotlin compiler to 2.4.10 via a root `buildscript` classpath. KSP is pinned to
   2.3.11 (the newest available line — there is no KSP 2.4.x yet).
 - **No automatic scanning or metadata scraping.** Local imports are user-selected, and remote
-  metadata is requested only for a selected Audiobookshelf item.
+  metadata is requested only for a selected item.
 - **Offline downloads are intentionally conservative.** V1 downloads every source-backed part of
   a book, keeps files in no-backup app-private storage, requires a 256 MB free-space reserve, and
   does not evict, transcode, export, or synchronize download progress with Audiobookshelf.
+- **Live multi-source protocol/device verification remains open.** The local acceptance suite and
+  parser tests are recorded in [multi-source verification notes](docs/superpowers/plans/plex-multi-source-verification.md);
+  live Plex/Audiobookshelf servers and a selected disposable device were unavailable in this
+  environment.
 - **Audiobookshelf 2.36.0 LAN protocol verified.** The opt-in Kotlin live test covers login,
   refresh, browsing, metadata, direct-play negotiation, authenticated byte ranges, session close,
   and logout. See [verification notes](docs/superpowers/plans/audiobookshelf-verification.md)

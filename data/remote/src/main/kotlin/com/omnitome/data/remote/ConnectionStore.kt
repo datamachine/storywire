@@ -158,9 +158,14 @@ class ConnectionStore(
         val existing = RemoteConfigurationCodec.decodeOrNull(snapshot[RemoteConnectionPreferenceKeys.CONFIGURATION])
         val legacy = snapshot.toLegacyConnectionValues()
         val migrated = migrateLegacy(existing ?: RemoteConfiguration(), legacy)
-        val credentialCopied = legacy?.let {
-            credentialStore.migrateLegacyCredential(credentialRef(it.connectionId))
-        } ?: false
+        // A pre-existing collection is authoritative. Never borrow or retire the
+        // singleton token for an unrelated connection if migration is resumed after
+        // a newer configuration document was already written.
+        val credentialCopied = if (existing?.connections.isNullOrEmpty()) {
+            legacy?.let { credentialStore.migrateLegacyCredential(credentialRef(it.connectionId)) } ?: false
+        } else {
+            false
+        }
         var published = false
         context.remoteConnectionDataStore.edit { values ->
             if (values[RemoteConnectionPreferenceKeys.MIGRATION_COMPLETE] == true) return@edit

@@ -47,6 +47,10 @@ import kotlinx.coroutines.sync.withLock
 
 enum class RemoteConnectionAuthState { CONNECTED, NEEDS_SIGN_IN, ERROR }
 
+/** Missing credentials make one source ineligible without hiding its cached state. */
+internal fun restoreAuthState(hasCredential: Boolean): RemoteConnectionAuthState =
+    if (hasCredential) RemoteConnectionAuthState.CONNECTED else RemoteConnectionAuthState.NEEDS_SIGN_IN
+
 data class RemoteConnectionStatus(
     val config: RemoteConnectionConfig,
     val authState: RemoteConnectionAuthState,
@@ -149,6 +153,42 @@ internal class IdentitySessionOwners<T> {
     fun remove(session: ResolvedPlaybackSession): T? = owners.remove(session)
     fun entriesMatching(predicate: (T) -> Boolean): List<Pair<ResolvedPlaybackSession, T>> = owners.entries
         .filter { predicate(it.value) }.map { it.key to it.value }
+}
+
+/**
+ * Runs the destructive half of connection removal in one explicit, testable order.
+ *
+ * The callbacks are deliberately account/entry scoped.  In particular, preserving
+ * completed transfers must happen after the entry has stopped producing work and its
+ * playback sessions have been drained, but before remote catalog rows are deleted.
+ */
+internal class RemoteRemovalLifecycle(
+    private val cancelEntryWork: suspend () -> Unit,
+    private val closeSessions: suspend () -> Unit,
+    private val preserveCompletedForAccount: suspend () -> Set<String>,
+    private val detachRecords: suspend () -> Unit,
+    private val deleteCatalog: suspend (preservedBookIds: Set<String>) -> Unit,
+    private val invalidateRefreshes: suspend () -> Unit,
+    private val deleteIndex: suspend () -> Unit,
+    private val clearArtwork: suspend () -> Unit,
+    private val deleteCredentials: suspend () -> Unit,
+    private val deleteConfiguration: suspend () -> Unit,
+    private val removeRouting: suspend () -> Unit,
+) {
+    suspend fun run(): Set<String> {
+        cancelEntryWork()
+        closeSessions()
+        val preserved = preserveCompletedForAccount()
+        detachRecords()
+        deleteCatalog(preserved)
+        invalidateRefreshes()
+        deleteIndex()
+        clearArtwork()
+        deleteCredentials()
+        deleteConfiguration()
+        removeRouting()
+        return preserved
+    }
 }
 
 /** Owns all configured remote accounts; no catalog operation selects an implicit connection. */
@@ -387,27 +427,34 @@ class RemoteConnectionRegistry(
                 if (entries[connectionId] !== removal.entry || connectionId !in retiring) {
                     return@withLock Result.failure(IllegalStateException("Remote connection changed while retiring"))
                 }
-                val preserved = preserveOfflineBooksForAccount(connectionId)
-            // Stop the active stream while its owner is still valid, then drain session
-            // ownership before deleting routing. Cleanup still completes if a close reports.
-            try {
-                removal.entry?.let { closeSessionsFor(it) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // The session owner has already been removed; complete local retirement.
-            }
-            val ids = localLibrary.bookIdsForSource(connectionId).toSet()
-            recordsRepository.detach(ids)
-            localLibrary.deleteBooksForSource(connectionId, preserved)
-            invalidateRefreshesForAccount(connectionId)
-            deleteIndexForAccount(connectionId)
-            removal.entry?.cleanup?.invoke()
-            credentials.delete(removal.status.config.credentialRef)
-            store.remove(connectionId)
-            removal.entry?.job?.cancel()
-            router.remove(connectionId)
-            entries.remove(connectionId)
+                val ids = localLibrary.bookIdsForSource(connectionId).toSet()
+                // Stop the entry first, then drain only its sessions. Cleanup still
+                // completes if a resolver reports a close failure.
+                val lifecycle = RemoteRemovalLifecycle(
+                    cancelEntryWork = { removal.entry?.job?.cancel() },
+                    closeSessions = {
+                        try {
+                            removal.entry?.let { closeSessionsFor(it) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // Ownership has already been removed; local retirement can finish.
+                        }
+                    },
+                    preserveCompletedForAccount = { preserveOfflineBooksForAccount(connectionId) },
+                    detachRecords = { recordsRepository.detach(ids) },
+                    deleteCatalog = { preserved -> localLibrary.deleteBooksForSource(connectionId, preserved) },
+                    invalidateRefreshes = { invalidateRefreshesForAccount(connectionId) },
+                    deleteIndex = { deleteIndexForAccount(connectionId) },
+                    clearArtwork = { removal.entry?.cleanup?.invoke() },
+                    deleteCredentials = { credentials.delete(removal.status.config.credentialRef) },
+                    deleteConfiguration = { store.remove(connectionId) },
+                    removeRouting = {
+                        router.remove(connectionId)
+                        entries.remove(connectionId)
+                    },
+                )
+                lifecycle.run()
             publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
             retiring.remove(connectionId)
             Result.success(Unit)
@@ -482,7 +529,7 @@ class RemoteConnectionRegistry(
             if (!stillConfigured) return@withLock
             val credential = runCatching { credentials.read(config.credentialRef) }.getOrNull()
             if (credential == null) {
-                publish(_state.value.connections + RemoteConnectionStatus(config, RemoteConnectionAuthState.NEEDS_SIGN_IN))
+                publish(_state.value.connections + RemoteConnectionStatus(config, restoreAuthState(false)))
                 return@withLock
             }
             try {

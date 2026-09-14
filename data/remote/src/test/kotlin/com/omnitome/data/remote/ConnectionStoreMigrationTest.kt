@@ -128,6 +128,19 @@ class ConnectionStoreMigrationTest {
     }
 
     @Test
+    fun `an existing multi-source document is authoritative during legacy retry`() {
+        val existing = RemoteConfiguration(connections = listOf(config("new-connection")))
+        val legacy = LegacyConnectionValues(
+            baseUrl = "https://old.example",
+            connectionId = "legacy-connection",
+            username = "reader",
+            userId = "old-user",
+        )
+
+        assertEquals(existing, ConnectionStore.migrateLegacy(existing, legacy))
+    }
+
+    @Test
     fun `missing credentials retain configuration and report needs sign in`() {
         val migrated = ConnectionStore.migrateLegacy(
             RemoteConfiguration(),

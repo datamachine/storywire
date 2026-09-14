@@ -92,6 +92,8 @@ class RemoteLibraryIndexRepositoryTest {
     }
 
     private class RecordingLibraryDao : SourceIndexLibraryDao {
+        override fun observeAll(): Flow<List<SourceIndexLibraryEntity>> = flowOf(emptyList())
+        override fun observeHasLibraries(): Flow<Boolean> = flowOf(false)
         override suspend fun upsert(entity: SourceIndexLibraryEntity) = Unit
         override suspend fun setEnabled(connectionId: String, userId: String, libraryId: String, enabled: Boolean) = Unit
         override suspend fun deleteForAccount(connectionId: String) = Unit
