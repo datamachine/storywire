@@ -129,6 +129,15 @@ internal class ConnectionEntryRouter {
     private data class RoutedEntry(val adapter: RemoteSourceAdapter, val generation: Long)
 }
 
+/** Session ids are provider data and may collide; ownership is object-identity based. */
+internal class IdentitySessionOwners<T> {
+    private val owners = IdentityHashMap<ResolvedPlaybackSession, T>()
+    fun put(session: ResolvedPlaybackSession, owner: T) { owners[session] = owner }
+    fun remove(session: ResolvedPlaybackSession): T? = owners.remove(session)
+    fun entriesMatching(predicate: (T) -> Boolean): List<Pair<ResolvedPlaybackSession, T>> = owners.entries
+        .filter { predicate(it.value) }.map { it.key to it.value }
+}
+
 /** Owns all configured remote accounts; no catalog operation selects an implicit connection. */
 class RemoteConnectionRegistry(
     context: Context,
@@ -149,7 +158,7 @@ class RemoteConnectionRegistry(
     override val connections: StateFlow<RemoteConnectionState> = _state.asStateFlow()
     val state: StateFlow<RemoteConnectionState> get() = connections
     private val restored = CompletableDeferred<Unit>()
-    private val sessionOwners = IdentityHashMap<ResolvedPlaybackSession, OwnedSession>()
+    private val sessionOwners = IdentitySessionOwners<OwnedSession>()
 
     val playbackResolver: RemotePlaybackResolver = object : RemotePlaybackResolver {
         override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession {
@@ -160,7 +169,7 @@ class RemoteConnectionRegistry(
             val session = resolver.openBook(ref)
             val accepted = operations.withLock {
                 if (entries[ref.account.connectionId] === entry) {
-                    sessionOwners[session] = OwnedSession(entry, resolver)
+                    sessionOwners.put(session, OwnedSession(entry, resolver))
                     true
                 } else false
             }
@@ -257,6 +266,13 @@ class RemoteConnectionRegistry(
             ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
         try {
             val preserved = preserveOfflineBooksForAccount(connectionId)
+            playbackController.currentBook.value?.sourceRef?.takeIf {
+                it.account == SourceAccount(status.config.connectionId, status.config.userId)
+            }?.let { source ->
+                // Completed offline manifests are valid local playback and survive removal.
+                val currentBook = playbackController.currentBook.value
+                if (currentBook?.id !in preserved) playbackController.stopAndFlush()
+            }
             val ids = localLibrary.bookIdsForSource(connectionId).toSet()
             recordsRepository.detach(ids)
             localLibrary.deleteBooksForSource(connectionId, preserved)
@@ -266,8 +282,8 @@ class RemoteConnectionRegistry(
             store.remove(connectionId)
             entry?.job?.cancel()
             router.remove(connectionId)
-            val sessions = sessionOwners.entries.filter { it.value.entry === entry }.map { it.key to it.value.resolver }
-            sessions.forEach { (session, resolver) -> sessionOwners.remove(session); resolver.closeSession(session) }
+            val sessions = sessionOwners.entriesMatching { it.entry === entry }
+            sessions.forEach { (session, owned) -> sessionOwners.remove(session); owned.resolver.closeSession(session) }
             entries.remove(connectionId)
             publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
             Result.success(Unit)

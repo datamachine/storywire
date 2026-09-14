@@ -15,4 +15,6 @@ Both commands completed successfully.
 
 Review follow-up: playback sessions are now keyed by object identity and bound to the exact registry entry; entry retirement rejects late session publication, closes owned sessions, generation-checks import publication, performs provider artwork cleanup, and defers registry/router retirement until cleanup and configuration deletion succeed. Plex credential decoding is again private to `data:remote` behind a provider adapter factory.
 
+The registry suite now also constructs two `ResolvedPlaybackSession` instances with the same provider session ID and verifies that each closes through its exact object-identity owner. Removal stops only the currently active remote account when it is not a preserved verified-offline book.
+
 Known scope boundary: the browser-driven Plex authorization/server-selection UI remains for the later remote-sources UI task; `beginPlexAuthorization()` is present as the registry seam but currently returns an explicit unsupported result rather than accepting credentials manually.

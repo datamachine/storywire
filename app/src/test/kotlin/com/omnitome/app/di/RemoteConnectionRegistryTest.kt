@@ -8,6 +8,8 @@ import com.omnitome.model.source.SourceBookRef
 import com.omnitome.model.source.SourceLibrary
 import com.omnitome.model.source.SourcePage
 import com.omnitome.playback.RemotePlaybackResolver
+import com.omnitome.playback.ResolvedPlaybackSession
+import androidx.media3.datasource.DataSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -19,6 +21,17 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RemoteConnectionRegistryTest {
+    @Test
+    fun identicalProviderSessionIdsCloseThroughTheirExactOwner() {
+        val owners = IdentitySessionOwners<String>()
+        val first = session(SourceAccount("first", "reader"))
+        val second = session(SourceAccount("second", "reader"))
+        owners.put(first, "first-owner")
+        owners.put(second, "second-owner")
+
+        assertEquals("second-owner", owners.remove(second))
+        assertEquals("first-owner", owners.remove(first))
+    }
     @Test
     fun entriesKeepIdenticalItemIdsDistinctAndRouteBySourceAccount() = runTest {
         val router = ConnectionEntryRouter()
@@ -95,4 +108,11 @@ class RemoteConnectionRegistryTest {
         }
         fun releaseBookRequest() { released = true }
     }
+
+    private fun session(account: SourceAccount) = ResolvedPlaybackSession(
+        id = "provider-session-id",
+        book = SourceBookRef(account, "library", "book"),
+        parts = emptyList(),
+        dataSourceFactory = DataSource.Factory { error("unused") },
+    )
 }
