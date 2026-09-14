@@ -269,9 +269,12 @@ class RemoteConnectionRegistry(
             playbackController.currentBook.value?.sourceRef?.takeIf {
                 it.account == SourceAccount(status.config.connectionId, status.config.userId)
             }?.let { source ->
-                // Completed offline manifests are valid local playback and survive removal.
-                val currentBook = playbackController.currentBook.value
-                if (currentBook?.id !in preserved) playbackController.stopAndFlush()
+                // A retained offline manifest has no registry-owned remote session. Do not infer
+                // local playback from download state: a completed book may still be streaming.
+                val ownsActiveRemoteSession = sessionOwners.entriesMatching {
+                    it.entry === entry
+                }.any { (session, _) -> session.book == source }
+                if (ownsActiveRemoteSession) playbackController.stopAndFlush()
             }
             // Stop the active stream while its owner is still valid, then drain session
             // ownership before deleting routing. Cleanup still completes if a close reports.
