@@ -47,3 +47,8 @@ suspend fun createPlexAdapterEntry(
     )
     return RemoteAdapterEntry(source) { artwork.clear(account) }
 }
+
+/** Keeps Plex's credential representation inside data:remote while setup is owned by the app. */
+suspend fun savePlexAccessToken(credentialStore: RemoteCredentialStore, credentialRef: String, accessToken: String) {
+    credentialStore.write(credentialRef, PlexAccessTokenCredential(accessToken))
+}

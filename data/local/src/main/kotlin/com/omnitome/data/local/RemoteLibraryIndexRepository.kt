@@ -17,6 +17,8 @@ class RemoteLibraryIndexRepository(
     private val dao: SourceIndexDao,
     private val libraryDao: SourceIndexLibraryDao,
 ) : RemoteLibraryIndex {
+    override fun observeHasCachedLibraries(): Flow<Boolean> = libraryDao.observeHasLibraries()
+
     override fun observeLibrary(account: SourceAccount, libraryId: String): Flow<List<SourceBookSummary>> =
         dao.observeLibrary(account.connectionId, account.userId, libraryId)
             .map { rows -> rows.map(SourceIndexMapper::toDomain) }

@@ -11,11 +11,11 @@ internal fun remoteConnectionErrorMessage(error: Throwable?): String = when (err
     is NotAuthenticatedException -> "We couldn't sign you in. Check your username and password."
     is RemoteHttpException -> when (error.statusCode) {
         401, 403 -> "We couldn't sign you in. Check your username and password."
-        404 -> "The server was found, but Audiobookshelf could not find its API. Check the address."
-        else -> "Audiobookshelf returned an error. Check the server and try again."
+        404 -> "The server was found, but its remote API could not be reached. Check the address."
+        else -> "The remote server returned an error. Check the server and try again."
     }
     is RemoteSecurityException -> "We couldn't establish a trusted secure connection to this server."
-    is RemoteUnsupportedPlaybackException -> "This server does not support the required audiobook connection."
+    is RemoteUnsupportedPlaybackException -> "This server does not support the required media connection."
     is IllegalArgumentException -> "Check the server address and try again."
     is IOException -> "We couldn't reach the server. Check the address and your network connection."
     null -> "We couldn't connect to the server. Try again."

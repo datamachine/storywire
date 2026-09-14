@@ -43,8 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
-import com.omnitome.app.ui.connection.ConnectionScreen
-import com.omnitome.app.ui.connection.ConnectionViewModel
 import com.omnitome.app.ui.formatSpeed
 import com.omnitome.data.local.ThemeMode
 import com.omnitome.app.ui.downloads.formatOfflineBytes
@@ -75,6 +73,7 @@ fun SettingsScreen(
     onExportRecords: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenRemoteLibrary: () -> Unit = {},
+    onOpenRemoteSources: () -> Unit = {},
 ) {
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory)
     val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
@@ -82,12 +81,6 @@ fun SettingsScreen(
     val theme by vm.theme.collectAsStateWithLifecycle()
     val resetSleepTimerOnMovement by vm.resetSleepTimerOnMovement.collectAsStateWithLifecycle()
     val contextRewindEnabled by vm.contextRewindEnabled.collectAsStateWithLifecycle()
-    val connectionVm: ConnectionViewModel = viewModel(factory = ConnectionViewModel.factory)
-    val connectionState by connectionVm.connection.collectAsStateWithLifecycle()
-    val server by connectionVm.server.collectAsStateWithLifecycle()
-    val username by connectionVm.username.collectAsStateWithLifecycle()
-    val password by connectionVm.password.collectAsStateWithLifecycle()
-    val cleartextAcknowledged by connectionVm.cleartextAcknowledged.collectAsStateWithLifecycle()
     val downloads by container.offlineDownloadRepository.observeDownloads().collectAsStateWithLifecycle(emptyList())
 
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -172,20 +165,16 @@ fun SettingsScreen(
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
-            SectionHeader("Audiobookshelf")
-            ConnectionScreen(
-                state = connectionState,
-                server = server,
-                username = username,
-                password = password,
-                cleartextAcknowledged = cleartextAcknowledged,
-                onServerChanged = connectionVm::setServer,
-                onUsernameChanged = connectionVm::setUsername,
-                onPasswordChanged = connectionVm::setPassword,
-                onCleartextAcknowledgedChanged = connectionVm::setCleartextAcknowledged,
-                onConnect = connectionVm::connect,
-                onDisconnect = connectionVm::disconnect,
-                onBrowseLibrary = onOpenRemoteLibrary,
+            SectionHeader("Remote sources")
+            SettingsNavigationRow(
+                label = "Manage remote sources",
+                description = "Connect Audiobookshelf and Plex servers, then choose their libraries",
+                onClick = onOpenRemoteSources,
+            )
+            SettingsNavigationRow(
+                label = "Browse remote library",
+                description = "Search books from enabled sources and saved indexes",
+                onClick = onOpenRemoteLibrary,
             )
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))

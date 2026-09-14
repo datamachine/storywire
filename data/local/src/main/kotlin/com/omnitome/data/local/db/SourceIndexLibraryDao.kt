@@ -3,9 +3,13 @@ package com.omnitome.data.local.db
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SourceIndexLibraryDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM source_index_libraries)")
+    fun observeHasLibraries(): Flow<Boolean>
+
     @Upsert
     suspend fun upsert(entity: SourceIndexLibraryEntity)
 

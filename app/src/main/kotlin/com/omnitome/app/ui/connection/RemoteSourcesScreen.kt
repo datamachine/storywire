@@ -1,0 +1,162 @@
+package com.omnitome.app.ui.connection
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omnitome.app.di.AppContainer
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLibrary: () -> Unit) {
+    val vm: RemoteSourcesViewModel = viewModel(factory = RemoteSourcesViewModel.factory)
+    val state by vm.state.collectAsStateWithLifecycle()
+    var removeId by remember { mutableStateOf<String?>(null) }
+    var renameRow by remember { mutableStateOf<RemoteSourceRow?>(null) }
+
+    Scaffold(topBar = { TopAppBar(title = { Text("Remote sources") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) }) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Connect Audiobookshelf or Plex servers. Each source keeps its own libraries and sign-in.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            state.rows.forEach { row ->
+                SourceRow(
+                    row = row,
+                    onBrowse = onBrowseLibrary,
+                    onRename = { renameRow = row },
+                    onReconnect = { vm.reconnect(row.connectionId) },
+                    onRemove = { removeId = row.connectionId },
+                    onSetLibraryEnabled = { libraryId, enabled -> vm.setLibraryEnabled(row.connectionId, libraryId, enabled) },
+                )
+                HorizontalDivider()
+            }
+            if (state.rows.isEmpty()) Text("No remote sources yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = vm::showAudiobookshelfForm, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Audiobookshelf") }
+            Button(onClick = vm::startPlex, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Plex") }
+            state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (state.isBusy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(end = 8.dp)); Text("Updating sources…") }
+        }
+    }
+
+    when (state.addMode) {
+        AddSourceMode.AUDIOBOOKSHELF -> AudiobookshelfAddDialog(onDismiss = vm::dismissAdd, onAdd = vm::addAudiobookshelf)
+        AddSourceMode.PLEX -> PlexServerDialog(state.plexServers, onDismiss = vm::dismissAdd, onSelect = vm::selectPlexServer)
+        null -> Unit
+    }
+    removeId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { removeId = null },
+            title = { Text("Remove source?") },
+            text = { Text(remoteSourceRemovalDescription()) },
+            confirmButton = { TextButton(onClick = { vm.remove(id); removeId = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removeId = null }) { Text("Cancel") } },
+        )
+    }
+    renameRow?.let { row -> RenameDialog(row.label, onDismiss = { renameRow = null }, onSave = { label -> vm.rename(row.connectionId, label); renameRow = null }) }
+}
+
+@Composable
+private fun SourceRow(
+    row: RemoteSourceRow,
+    onBrowse: () -> Unit,
+    onRename: () -> Unit,
+    onReconnect: () -> Unit,
+    onRemove: () -> Unit,
+    onSetLibraryEnabled: (String, Boolean) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(row.label, style = MaterialTheme.typography.titleMedium)
+        Text("${row.providerLabel} · ${row.enabledLibraryDescription} · ${row.statusLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        row.status.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        row.status.discoveredLibraries.forEach { library ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = library.id in row.status.config.enabledLibraryIds, onCheckedChange = { onSetLibraryEnabled(library.id, it) })
+                Text(library.name)
+            }
+        }
+        Row {
+            TextButton(onClick = onBrowse, enabled = row.status.config.enabledLibraryIds.isNotEmpty()) { Text("Browse") }
+            TextButton(onClick = onRename) { Text("Rename") }
+            TextButton(onClick = onReconnect) { Text(if (row.statusLabel == "Needs sign-in") "Sign in" else "Reconnect") }
+            TextButton(onClick = onRemove) { Text("Remove") }
+        }
+    }
+}
+
+@Composable
+private fun AudiobookshelfAddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, String, Boolean) -> Unit) {
+    var server by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var displayName by rememberSaveable { mutableStateOf("") }
+    var cleartext by rememberSaveable { mutableStateOf(false) }
+    val isHttp = server.trimStart().lowercase().startsWith("http://")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Audiobookshelf") },
+        text = {
+            Column {
+                OutlinedTextField(server, { server = it }, label = { Text("Server URL") }, singleLine = true)
+                OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, singleLine = true)
+                if (isHttp) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(cleartext, { cleartext = it }); Text("I understand this sends credentials over HTTP.") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onAdd(server, username, password, displayName, cleartext) }, enabled = server.isNotBlank() && username.isNotBlank() && password.isNotBlank() && (!isHttp || cleartext)) { Text("Connect") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun PlexServerDialog(servers: List<PlexSourceServer>, onDismiss: () -> Unit, onSelect: (PlexSourceServer) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose a Plex server") },
+        text = {
+            if (servers.isEmpty()) Text("Finish signing in to Plex in your browser. This can take a moment.")
+            else Column {
+                Text("Select every server you want to add, then choose Done.", style = MaterialTheme.typography.bodySmall)
+                servers.forEach { server -> Text(server.name, Modifier.fillMaxWidth().clickable { onSelect(server) }.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun RenameDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var value by rememberSaveable { mutableStateOf(initial) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Rename source") }, text = { OutlinedTextField(value, { value = it }, label = { Text("Display name") }) }, confirmButton = { TextButton(onClick = { onSave(value) }, enabled = value.isNotBlank()) { Text("Save") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}

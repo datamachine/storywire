@@ -24,6 +24,7 @@ import com.omnitome.app.ui.records.HistoryScreen
 import com.omnitome.app.ui.records.RecordLinkScreen
 import com.omnitome.app.ui.records.RetainedRecordsScreen
 import com.omnitome.app.ui.settings.SettingsScreen
+import com.omnitome.app.ui.connection.RemoteSourcesScreen
 
 object Routes {
     const val LIBRARY = "library"
@@ -39,6 +40,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val REMOTE_LIBRARY = "remote-library"
     const val DOWNLOADS = "downloads"
+    const val REMOTE_SOURCES = "remote-sources"
 
     fun bookDetails(id: String) = "book/$id"
     fun bookmarks(catalogBookId: String) = "book/$catalogBookId/bookmarks"
@@ -158,6 +160,14 @@ fun OmnitomeApp(container: AppContainer) {
                     onExportRecords = { navController.navigate(Routes.archive()) },
                     onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
                     onOpenRemoteLibrary = { navController.navigate(Routes.REMOTE_LIBRARY) },
+                    onOpenRemoteSources = { navController.navigate(Routes.REMOTE_SOURCES) },
+                )
+            }
+            composable(Routes.REMOTE_SOURCES) {
+                RemoteSourcesScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onBrowseLibrary = { navController.navigate(Routes.REMOTE_LIBRARY) },
                 )
             }
             composable(Routes.RETAINED_RECORDS) {

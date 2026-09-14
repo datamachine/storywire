@@ -95,7 +95,7 @@ fun RemoteLibraryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Audiobookshelf") },
+                title = { Text("Remote library") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -109,14 +109,16 @@ fun RemoteLibraryScreen(
             )
         },
     ) { padding ->
-        if (!connection.isConnected) {
+        val hasSavedOrEnabledLibrary = catalog.hasCachedLibraries ||
+            connection.connections.any { it.config.enabledLibraryIds.isNotEmpty() }
+        if (!connection.isConnected && !hasSavedOrEnabledLibrary) {
             Column(
                 Modifier.fillMaxSize().padding(padding).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    connection.errorMessage ?: "Connect an Audiobookshelf account in Settings first.",
+                    connection.errorMessage ?: "Connect a remote source in Settings first.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(onClick = onOpenSettings, modifier = Modifier.padding(top = 16.dp)) {

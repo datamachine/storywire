@@ -1,0 +1,28 @@
+package com.omnitome.app.ui.connection
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import kotlinx.coroutines.delay
+
+/** Keeps browser ownership out of the Plex setup state machine. */
+interface PlexAuthorizationLauncher {
+    fun open(url: String)
+    suspend fun awaitReturnOrCancellation(): Boolean
+}
+
+/** Opens the system browser and gives the authorization poller a cancellable cadence. */
+class AndroidPlexAuthorizationLauncher(context: Context) : PlexAuthorizationLauncher {
+    private val appContext = context.applicationContext
+
+    override fun open(url: String) {
+        appContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    override suspend fun awaitReturnOrCancellation(): Boolean {
+        delay(POLL_INTERVAL_MS)
+        return true
+    }
+
+    private companion object { const val POLL_INTERVAL_MS = 1_000L }
+}

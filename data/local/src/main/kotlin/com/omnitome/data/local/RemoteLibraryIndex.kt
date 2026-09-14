@@ -23,6 +23,8 @@ interface RemoteLibraryIndex {
         offset: Int,
         limit: Int,
     ): Flow<List<IndexedSourceBook>> = flowOf(emptyList())
+    /** Emits whether any discovered library metadata remains cached, including disabled sources. */
+    fun observeHasCachedLibraries(): Flow<Boolean> = flowOf(false)
     suspend fun lastSuccessAtMs(account: SourceAccount, libraryId: String): Long?
     suspend fun replaceLibrary(
         account: SourceAccount,

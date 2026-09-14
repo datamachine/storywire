@@ -59,6 +59,7 @@ data class RemoteLibraryUiState(
     val lastSyncedAtMs: Long? = null,
     val isStale: Boolean = false,
     val neverSynced: Boolean = false,
+    val hasCachedLibraries: Boolean = false,
     val syncStatuses: Map<RemoteLibraryKey, RemoteLibrarySyncStatus> = emptyMap(),
     val importingIds: Set<String> = emptySet(),
     val importedIds: Set<String> = emptySet(),
@@ -92,6 +93,11 @@ class RemoteLibraryViewModel(
     val connection: StateFlow<RemoteConnectionState> = gateway.connections
 
     init {
+        viewModelScope.launch {
+            index.observeHasCachedLibraries().collect { hasCached ->
+                _catalog.update { it.copy(hasCachedLibraries = hasCached) }
+            }
+        }
         viewModelScope.launch {
             gateway.connections.collectLatest { state ->
                 state.connections
@@ -285,7 +291,7 @@ class RemoteLibraryViewModel(
             else -> "The remote server returned an HTTP $statusCode error."
         }
         is RemoteSecurityException -> "The server returned an unsafe media address."
-        is RemoteUnsupportedPlaybackException -> "This audiobook cannot be played directly by the server."
+        is RemoteUnsupportedPlaybackException -> "This title cannot be played directly by the server."
         is IOException -> "Could not reach the remote server. Check the address and network path."
         else -> "Remote request failed. Try again."
     }.take(180)

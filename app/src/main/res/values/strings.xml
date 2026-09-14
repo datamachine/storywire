@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Omnitome</string>
+    <string name="remote_sources_title">Remote sources</string>
+    <string name="plex_authorization_browser_description">Continue Plex sign-in in your browser, then return to Omnitome.</string>
 </resources>

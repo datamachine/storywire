@@ -249,6 +249,9 @@ class RemoteConnectionRegistry(
             )
             store.upsert(config)
             install(config)
+            // Discover selectable libraries immediately after login. A transient discovery
+            // failure leaves the durable, connected source intact so the user can retry.
+            libraries(config.connectionId)
             Result.success(config)
         } catch (cancelled: CancellationException) {
             credentials.delete(temporaryRef)
@@ -350,6 +353,7 @@ class RemoteConnectionRegistry(
             ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
         try {
             install(config)
+            libraries(connectionId)
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -357,6 +361,11 @@ class RemoteConnectionRegistry(
             updateStatus(connectionId) { it.copy(authState = RemoteConnectionAuthState.ERROR, lastError = error.safeMessage()) }
             Result.failure(error)
         }
+    }
+
+    suspend fun cancelPlexAuthorization(): Result<Unit> = operations.withLock {
+        pendingPlex = null
+        Result.success(Unit)
     }
 
     suspend fun remove(connectionId: String): Result<Unit> {
