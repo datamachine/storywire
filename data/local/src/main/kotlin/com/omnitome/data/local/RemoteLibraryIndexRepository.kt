@@ -19,6 +19,17 @@ class RemoteLibraryIndexRepository(
 ) : RemoteLibraryIndex {
     override fun observeHasCachedLibraries(): Flow<Boolean> = libraryDao.observeHasLibraries()
 
+    override fun observeCachedLibraries(): Flow<List<IndexedRemoteLibrary>> = libraryDao.observeAll().map { rows ->
+        rows.map { row ->
+            IndexedRemoteLibrary(
+                key = RemoteLibraryKey(SourceAccount(row.connectionId, row.userId), row.libraryId),
+                name = row.name,
+                connectionName = row.connectionName,
+                enabled = row.enabled,
+            )
+        }
+    }
+
     override fun observeLibrary(account: SourceAccount, libraryId: String): Flow<List<SourceBookSummary>> =
         dao.observeLibrary(account.connectionId, account.userId, libraryId)
             .map { rows -> rows.map(SourceIndexMapper::toDomain) }

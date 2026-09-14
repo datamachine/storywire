@@ -6,6 +6,7 @@ import com.omnitome.app.di.RemoteConnectionState
 import com.omnitome.app.di.RemoteConnectionAuthState
 import com.omnitome.app.di.RemoteConnectionStatus
 import com.omnitome.app.di.appViewModelFactory
+import com.omnitome.data.local.IndexedRemoteLibrary
 import com.omnitome.data.local.IndexedSourceBook
 import com.omnitome.data.local.RemoteLibraryIndex
 import com.omnitome.data.remote.NotAuthenticatedException
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -87,12 +89,25 @@ class RemoteLibraryViewModel(
     private val offset = MutableStateFlow(0)
     private val discoveryInFlight = mutableSetOf<String>()
     private val discoveredConnections = mutableSetOf<String>()
+    private val cachedLibraries = MutableStateFlow<List<IndexedRemoteLibrary>>(emptyList())
     private var enabledKeys = emptySet<RemoteLibraryKey>()
 
     val catalog: StateFlow<RemoteLibraryUiState> = _catalog.asStateFlow()
     val connection: StateFlow<RemoteConnectionState> = gateway.connections
 
     init {
+        viewModelScope.launch {
+            index.observeCachedLibraries().collect { cached ->
+                cachedLibraries.value = cached
+                val state = gateway.connections.value
+                val libraries = mergeLibraries(state, cached)
+                val validFilter = selectedFilter.value.takeIf { it.isValidAgainst(state.connections, libraries) }
+                    ?: RemoteBrowseFilter.All
+                if (validFilter != selectedFilter.value) selectedFilter.value = validFilter
+                _catalog.update { it.copy(connections = state.connections, libraries = libraries, filter = validFilter) }
+                updateSyncSummary(validFilter, libraries)
+            }
+        }
         viewModelScope.launch {
             index.observeHasCachedLibraries().collect { hasCached ->
                 _catalog.update { it.copy(hasCachedLibraries = hasCached) }
@@ -107,17 +122,7 @@ class RemoteLibraryViewModel(
                     .forEach { status ->
                         discover(status.config.connectionId)
                     }
-                val libraries = state.connections.flatMap { status ->
-                    val account = SourceAccount(status.config.connectionId, status.config.userId)
-                    status.discoveredLibraries.map { library ->
-                        RemoteLibraryUiLibrary(
-                            key = RemoteLibraryKey(account, library.id),
-                            name = library.name,
-                            connectionName = status.config.displayName,
-                            enabled = library.id in status.config.enabledLibraryIds,
-                        )
-                    }
-                }
+                val libraries = mergeLibraries(state, cachedLibraries.value)
                 val validFilter = selectedFilter.value.takeIf { filter -> filter.isValidAgainst(state.connections, libraries) }
                     ?: RemoteBrowseFilter.All
                 if (validFilter != selectedFilter.value) selectedFilter.value = validFilter
@@ -132,14 +137,17 @@ class RemoteLibraryViewModel(
                         errorMessage = state.errorMessage ?: it.errorMessage,
                     )
                 }
+                updateSyncSummary(validFilter, libraries)
                 // Room is a projection of discovery; configuration remains the enabled authority.
-                libraries.forEach { library ->
-                    index.replaceLibraryMetadata(
-                        library.key.account,
-                        com.omnitome.model.source.SourceLibrary(library.id, library.name),
-                        library.connectionName,
-                        library.enabled,
-                    )
+                state.connections.forEach { status ->
+                    status.discoveredLibraries.forEach { library ->
+                        index.replaceLibraryMetadata(
+                            SourceAccount(status.config.connectionId, status.config.userId),
+                            library,
+                            status.config.displayName,
+                            library.id in status.config.enabledLibraryIds,
+                        )
+                    }
                 }
                 refreshLibraries(keysFor(validFilter, libraries), force = false)
             }
@@ -194,6 +202,7 @@ class RemoteLibraryViewModel(
         offset.value = 0
         selectedFilter.value = filter
         _catalog.update { it.copy(filter = filter, errorMessage = null) }
+        viewModelScope.launch { updateSyncSummary(filter, _catalog.value.libraries) }
     }
 
     fun selectLibrary(key: RemoteLibraryKey) = selectFilter(RemoteBrowseFilter.Library(key))
@@ -254,6 +263,31 @@ class RemoteLibraryViewModel(
             syncCoordinator.refresh(keys, force).onFailure { error ->
                 if (error !is CancellationException) _catalog.update { it.copy(syncErrorMessage = error.toUserMessage()) }
             }
+            updateSyncSummary(selectedFilter.value, _catalog.value.libraries)
+        }
+    }
+
+    private suspend fun updateSyncSummary(
+        filter: RemoteBrowseFilter,
+        libraries: List<RemoteLibraryUiLibrary>,
+    ) {
+        val keys = keysFor(filter, libraries)
+        val timestamps = keys.mapNotNull { key ->
+            try {
+                index.lastSuccessAtMs(key.account, key.libraryId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        val staleCutoff = System.currentTimeMillis() - STALE_AFTER_MS
+        _catalog.update {
+            it.copy(
+                lastSyncedAtMs = timestamps.minOrNull(),
+                isStale = timestamps.any { timestamp -> timestamp < staleCutoff },
+                neverSynced = keys.isNotEmpty() && timestamps.size < keys.size,
+            )
         }
     }
 
@@ -272,6 +306,36 @@ class RemoteLibraryViewModel(
         is RemoteBrowseFilter.Connection -> libraries.filter { it.enabled && it.key.account.connectionId == filter.connectionId }
             .map(RemoteLibraryUiLibrary::key).toSet()
         is RemoteBrowseFilter.Library -> libraries.filter { it.enabled && it.key == filter.key }.map(RemoteLibraryUiLibrary::key).toSet()
+    }
+
+    private fun mergeLibraries(
+        state: RemoteConnectionState,
+        cached: List<IndexedRemoteLibrary>,
+    ): List<RemoteLibraryUiLibrary> {
+        val statuses = state.connections.associateBy { it.config.connectionId to it.config.userId }
+        val merged = linkedMapOf<RemoteLibraryKey, RemoteLibraryUiLibrary>()
+        cached.forEach { library ->
+            val status = statuses[library.key.account.connectionId to library.key.account.userId]
+            merged[library.key] = RemoteLibraryUiLibrary(
+                key = library.key,
+                name = library.name,
+                connectionName = status?.config?.displayName ?: library.connectionName,
+                enabled = status?.let { library.key.libraryId in it.config.enabledLibraryIds } ?: library.enabled,
+            )
+        }
+        state.connections.forEach { status ->
+            val account = SourceAccount(status.config.connectionId, status.config.userId)
+            status.discoveredLibraries.forEach { library ->
+                val key = RemoteLibraryKey(account, library.id)
+                merged[key] = RemoteLibraryUiLibrary(
+                    key = key,
+                    name = library.name,
+                    connectionName = status.config.displayName,
+                    enabled = library.id in status.config.enabledLibraryIds,
+                )
+            }
+        }
+        return merged.values.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.connectionName + "\u0000" + it.name })
     }
 
     private fun RemoteBrowseFilter.isValidAgainst(
@@ -298,6 +362,7 @@ class RemoteLibraryViewModel(
 
     companion object {
         private const val SEARCH_DEBOUNCE_MS = 250L
+        private const val STALE_AFTER_MS = 24L * 60L * 60L * 1_000L
         const val PAGE_SIZE = 60
 
         val factory = appViewModelFactory { container ->

@@ -82,14 +82,17 @@ internal fun remoteLibraryStatusMessage(state: RemoteLibraryUiState): String? {
             is RemoteBrowseFilter.Library -> library.key == filter.key
         }
     }.map { it.key }
-    val failed = selectedKeys.firstNotNullOfOrNull { key ->
+    val failed = selectedKeys.mapNotNull { key ->
         (state.syncStatuses[key] as? RemoteLibrarySyncStatus.Failed)?.let { key to it }
     }
     return when {
-        failed != null -> {
-            val library = state.libraries.firstOrNull { it.key == failed.first }
-            val name = library?.name ?: failed.first.libraryId
-            "$name: ${remoteLibraryFailureMessage(failed.second.error)}"
+        failed.isNotEmpty() -> {
+            val names = failed.map { (key, _) -> state.libraries.firstOrNull { it.key == key }?.name ?: key.libraryId }
+            if (failed.size == 1) {
+                "${names.single()}: ${remoteLibraryFailureMessage(failed.single().second.error)}"
+            } else {
+                "${failed.size} of ${selectedKeys.size} libraries need attention: ${names.joinToString(", ")}"
+            }
         }
         state.syncErrorMessage != null -> state.syncErrorMessage
         state.isSyncing -> "Updating library index…"

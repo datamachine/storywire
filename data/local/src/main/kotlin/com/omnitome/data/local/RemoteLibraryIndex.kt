@@ -14,6 +14,13 @@ data class IndexedSourceBook(
     val libraryName: String,
 )
 
+data class IndexedRemoteLibrary(
+    val key: RemoteLibraryKey,
+    val name: String,
+    val connectionName: String,
+    val enabled: Boolean,
+)
+
 interface RemoteLibraryIndex {
     fun observeLibrary(account: SourceAccount, libraryId: String): Flow<List<SourceBookSummary>>
     fun search(account: SourceAccount, libraryId: String, query: String): Flow<List<SourceBookSummary>>
@@ -25,6 +32,8 @@ interface RemoteLibraryIndex {
     ): Flow<List<IndexedSourceBook>> = flowOf(emptyList())
     /** Emits whether any discovered library metadata remains cached, including disabled sources. */
     fun observeHasCachedLibraries(): Flow<Boolean> = flowOf(false)
+    /** Emits cached library labels so unavailable sources remain filterable offline. */
+    fun observeCachedLibraries(): Flow<List<IndexedRemoteLibrary>> = flowOf(emptyList())
     suspend fun lastSuccessAtMs(account: SourceAccount, libraryId: String): Long?
     suspend fun replaceLibrary(
         account: SourceAccount,
