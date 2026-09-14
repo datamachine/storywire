@@ -63,5 +63,12 @@ enum class CredentialAvailability {
     NEEDS_SIGN_IN,
 }
 
-fun RemoteConnectionConfig.credentialAvailability(credential: ProviderCredential?): CredentialAvailability =
-    if (credential == null) CredentialAvailability.NEEDS_SIGN_IN else CredentialAvailability.READY
+fun RemoteConnectionConfig.credentialAvailability(credential: ProviderCredential?): CredentialAvailability = when {
+    credential == null -> CredentialAvailability.NEEDS_SIGN_IN
+    provider == RemoteProvider.AUDIOBOOKSHELF && credential !is AudiobookshelfCredential -> CredentialAvailability.NEEDS_SIGN_IN
+    provider == RemoteProvider.PLEX && credential !is PlexAccessTokenCredential -> CredentialAvailability.NEEDS_SIGN_IN
+    // An expired Audiobookshelf access token is still restorable: TokenCoordinator
+    // uses its refresh token before the first request. Only a missing/invalid
+    // credential can be classified without making a provider request here.
+    else -> CredentialAvailability.READY
+}

@@ -152,6 +152,35 @@ class ConnectionStoreMigrationTest {
         assertTrue(migrated.connections.single().credentialAvailability(AudiobookshelfCredential(TokenPair("access", "refresh"))) == CredentialAvailability.READY)
     }
 
+    @Test
+    fun `provider-mismatched credentials need sign in while refreshable access tokens remain usable`() {
+        val audiobookshelf = config("abs")
+        val plex = config("plex").copy(
+            provider = RemoteProvider.PLEX,
+            username = null,
+            serverIdentity = "machine-plex",
+        )
+
+        assertEquals(
+            CredentialAvailability.READY,
+            audiobookshelf.credentialAvailability(
+                AudiobookshelfCredential(TokenPair("access", "refresh", System.currentTimeMillis() - 1L)),
+            ),
+        )
+        assertEquals(
+            CredentialAvailability.NEEDS_SIGN_IN,
+            audiobookshelf.credentialAvailability(PlexAccessTokenCredential("plex-token")),
+        )
+        assertEquals(
+            CredentialAvailability.NEEDS_SIGN_IN,
+            plex.credentialAvailability(AudiobookshelfCredential(TokenPair("access", "refresh"))),
+        )
+        assertEquals(
+            CredentialAvailability.READY,
+            plex.credentialAvailability(PlexAccessTokenCredential("plex-token")),
+        )
+    }
+
     private fun config(
         connectionId: String = "connection-a",
         userId: String = "reader-a",

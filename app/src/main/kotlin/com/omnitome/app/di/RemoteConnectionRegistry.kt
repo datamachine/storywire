@@ -15,11 +15,13 @@ import com.omnitome.data.remote.PlexAuthClient
 import com.omnitome.data.remote.PlexAuthorizationResult
 import com.omnitome.data.remote.PlexServerResource
 import com.omnitome.data.remote.savePlexAccessToken
+import com.omnitome.data.remote.CredentialAvailability
 import com.omnitome.data.remote.ProviderCredential
 import com.omnitome.data.remote.RemoteConnectionConfig
 import com.omnitome.data.remote.RemoteSourceAdapter
 import com.omnitome.data.remote.ServerAddress
 import com.omnitome.data.remote.TokenCoordinator
+import com.omnitome.data.remote.credentialAvailability
 import com.omnitome.model.Book
 import com.omnitome.model.records.RecordsRepository
 import com.omnitome.model.source.RemoteLibraryKey
@@ -528,7 +530,7 @@ class RemoteConnectionRegistry(
                 .getOrDefault(emptyList()).any { it.connectionId == config.connectionId }
             if (!stillConfigured) return@withLock
             val credential = runCatching { credentials.read(config.credentialRef) }.getOrNull()
-            if (credential == null) {
+            if (config.credentialAvailability(credential) == CredentialAvailability.NEEDS_SIGN_IN) {
                 publish(_state.value.connections + RemoteConnectionStatus(config, restoreAuthState(false)))
                 return@withLock
             }
