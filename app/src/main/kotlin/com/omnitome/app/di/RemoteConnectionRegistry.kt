@@ -317,8 +317,12 @@ class RemoteConnectionRegistry(
             val entry = operations.withLock {
                 entries[ref.account.connectionId]?.takeIf { it.adapter.account == ref.account && it.config.connectionId !in retiring }
             } ?: error("Remote connection is not active")
-            val resolver = entry.adapter.playbackResolver
-            val session = router.withAdapter(ref.account) { it.playbackResolver.openBook(ref) }
+            val opened = router.withAdapter(ref.account) { adapter ->
+                val owner = adapter.playbackResolver
+                owner.openBook(ref) to owner
+            }
+            val session = opened.first
+            val resolver = opened.second
             val accepted = operations.withLock {
                 if (entries[ref.account.connectionId] === entry && ref.account.connectionId !in retiring) {
                     sessionOwners.put(session, OwnedSession(entry, resolver))
