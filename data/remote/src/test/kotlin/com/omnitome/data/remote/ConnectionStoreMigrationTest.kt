@@ -1,0 +1,168 @@
+package com.omnitome.data.remote
+
+import com.omnitome.model.source.RemoteBrowseFilter
+import com.omnitome.model.source.RemoteLibraryKey
+import com.omnitome.model.source.RemoteProvider
+import com.omnitome.model.source.SourceAccount
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ConnectionStoreMigrationTest {
+    @Test
+    fun `configuration round trips multiple connections with identical library ids`() {
+        val first = config(connectionId = "connection-a", userId = "reader-a", libraryIds = setOf("library-1"))
+        val second = config(connectionId = "connection-b", userId = "reader-b", libraryIds = setOf("library-1", "library-2"))
+        val original = RemoteConfiguration(
+            connections = listOf(first, second),
+            filter = RemoteBrowseFilter.Library(RemoteLibraryKey(SourceAccount("connection-b", "reader-b"), "library-1")),
+        )
+
+        assertEquals(original, RemoteConfigurationCodec.decode(RemoteConfigurationCodec.encode(original)))
+    }
+
+    @Test
+    fun `all browse filter variants round trip`() {
+        val connection = config()
+        val filters = listOf(
+            RemoteBrowseFilter.All,
+            RemoteBrowseFilter.Connection(connection.connectionId),
+            RemoteBrowseFilter.Library(RemoteLibraryKey(SourceAccount(connection.connectionId, connection.userId), "library-1")),
+        )
+
+        filters.forEach { filter ->
+            val configuration = RemoteConfiguration(connections = listOf(connection), filter = filter)
+            assertEquals(filter, RemoteConfigurationCodec.decode(RemoteConfigurationCodec.encode(configuration)).filter)
+        }
+    }
+
+    @Test
+    fun `store validation preserves enabled library sets and rejects invalid endpoints`() {
+        val configuration = RemoteConfiguration(connections = listOf(config(libraryIds = setOf("fiction", "history"))))
+
+        ConnectionStore.validate(configuration)
+        assertEquals(setOf("fiction", "history"), configuration.connections.single().enabledLibraryIds)
+        assertThrows(IllegalArgumentException::class.java) {
+            ConnectionStore.validate(RemoteConfiguration(connections = listOf(config(address = "https://books.example/?token=secret"))))
+        }
+    }
+
+    @Test
+    fun `store validation rejects duplicate remote library keys`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ConnectionStore.validate(
+                RemoteConfiguration(
+                    connections = listOf(
+                        config(connectionId = "connection-a", userId = "reader", libraryIds = setOf("library-1")),
+                        config(connectionId = "connection-a", userId = "reader", libraryIds = setOf("library-1")),
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `store validation requires unique credential references`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ConnectionStore.validate(
+                RemoteConfiguration(
+                    connections = listOf(
+                        config(connectionId = "connection-a"),
+                        config(connectionId = "connection-b").copy(credentialRef = "credential:connection-a"),
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `plex requires a machine identity while allowing no display username`() {
+        val plex = config(connectionId = "plex").copy(
+            provider = RemoteProvider.PLEX,
+            username = null,
+            serverIdentity = "machine-1",
+        )
+
+        ConnectionStore.validate(RemoteConfiguration(connections = listOf(plex)))
+        assertThrows(IllegalArgumentException::class.java) {
+            ConnectionStore.validate(RemoteConfiguration(connections = listOf(plex.copy(serverIdentity = null))))
+        }
+    }
+
+    @Test
+    fun `editing a connection retains its stable id`() {
+        val original = config(connectionId = "connection-stable", libraryIds = setOf("fiction"))
+        val edited = original.copy(displayName = "Home server", enabledLibraryIds = setOf("fiction", "history"))
+
+        ConnectionStore.validate(RemoteConfiguration(connections = listOf(edited)))
+        assertEquals(original.connectionId, edited.connectionId)
+    }
+
+    @Test
+    fun `legacy values migrate once into an audiobookshelf connection`() {
+        val legacy = LegacyConnectionValues(
+            baseUrl = "https://books.example/abs",
+            connectionId = "legacy-connection",
+            username = "reader",
+            userId = "user-1",
+            libraryId = "library-1",
+            cleartextAcknowledged = false,
+        )
+
+        val migrated = ConnectionStore.migrateLegacy(RemoteConfiguration(), legacy)
+        val connection = migrated.connections.single()
+
+        assertEquals(RemoteProvider.AUDIOBOOKSHELF, connection.provider)
+        assertEquals("legacy-connection", connection.connectionId)
+        assertEquals("https://books.example/abs/", connection.address)
+        assertEquals("reader", connection.username)
+        assertEquals("user-1", connection.userId)
+        assertEquals(setOf("library-1"), connection.enabledLibraryIds)
+        assertEquals("credential:legacy-connection", connection.credentialRef)
+    }
+
+    @Test
+    fun `migration retry keeps its previously migrated configuration`() {
+        val legacy = LegacyConnectionValues(
+            baseUrl = "https://books.example",
+            connectionId = "legacy-connection",
+            username = "reader",
+            userId = "user-1",
+        )
+        val migrated = ConnectionStore.migrateLegacy(RemoteConfiguration(), legacy)
+
+        assertEquals(migrated, ConnectionStore.migrateLegacy(migrated, legacy))
+    }
+
+    @Test
+    fun `missing credentials retain configuration and report needs sign in`() {
+        val migrated = ConnectionStore.migrateLegacy(
+            RemoteConfiguration(),
+            LegacyConnectionValues("https://books.example", "legacy", "reader", "user-1"),
+        )
+
+        assertFalse(migrated.connections.isEmpty())
+        assertEquals(CredentialAvailability.NEEDS_SIGN_IN, migrated.connections.single().credentialAvailability(null))
+        assertTrue(migrated.connections.single().credentialAvailability(AudiobookshelfCredential(TokenPair("access", "refresh"))) == CredentialAvailability.READY)
+    }
+
+    private fun config(
+        connectionId: String = "connection-a",
+        userId: String = "reader-a",
+        address: String = "https://books.example/abs/",
+        libraryIds: Set<String> = emptySet(),
+    ) = RemoteConnectionConfig(
+        connectionId = connectionId,
+        provider = RemoteProvider.AUDIOBOOKSHELF,
+        displayName = "Books",
+        address = address,
+        username = "reader",
+        userId = userId,
+        serverIdentity = null,
+        credentialRef = "credential:$connectionId",
+        enabledLibraryIds = libraryIds,
+        cleartextAcknowledged = false,
+    )
+}

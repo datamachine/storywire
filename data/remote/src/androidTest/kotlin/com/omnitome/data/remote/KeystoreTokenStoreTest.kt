@@ -75,6 +75,24 @@ class KeystoreTokenStoreTest {
         assertNull(store.read())
     }
 
+    @Test
+    fun legacyCredentialCopyIsVerifiedAndCanBeRetiredAfterConfigurationPublication() = runBlocking {
+        val legacy = TokenPair("access-value", "refresh-value", 1234L)
+        store.write(legacy)
+
+        assertTrue(store.migrateLegacyCredential("credential:legacy-connection"))
+        val copied = store.read("credential:legacy-connection") as AudiobookshelfCredential
+        assertTrue(copied.tokens.accessToken == legacy.accessToken)
+        assertTrue(copied.tokens.refreshToken == legacy.refreshToken)
+
+        // This is the restart-safe post-publication step: it retires only a
+        // legacy file whose keyed record is present and byte-for-byte equivalent.
+        assertTrue(store.retireLegacyCredentialIfCopied("credential:legacy-connection"))
+        assertNull(store.read())
+        assertTrue(store.read("credential:legacy-connection") is AudiobookshelfCredential)
+        store.delete("credential:legacy-connection")
+    }
+
     private fun deleteKey() {
         JavaKeyStore.getInstance("AndroidKeyStore").apply {
             load(null)

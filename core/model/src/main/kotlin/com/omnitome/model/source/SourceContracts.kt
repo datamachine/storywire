@@ -3,8 +3,10 @@ package com.omnitome.model.source
 import com.omnitome.model.Book
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import kotlinx.serialization.Serializable
 
 /** Stable identity for one configured server account; contains no endpoint or token. */
+@Serializable
 data class SourceAccount(
     val connectionId: String,
     val userId: String,
@@ -23,6 +25,17 @@ data class SourceBookRef(
     init {
         require(libraryId.isNotBlank()) { "Source library id must not be blank" }
         require(itemId.isNotBlank()) { "Source item id must not be blank" }
+    }
+}
+
+/** Stable identity for one remotely discovered library. */
+@Serializable
+data class RemoteLibraryKey(
+    val account: SourceAccount,
+    val libraryId: String,
+) {
+    init {
+        require(libraryId.isNotBlank()) { "Source library id must not be blank" }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.omnitome.data.remote
 
+import com.omnitome.model.source.RemoteProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -91,5 +92,21 @@ class ServerAddressTest {
             address.requireCleartextAcknowledgement(false)
         }
         address.requireCleartextAcknowledgement(true)
+    }
+
+    @Test
+    fun `connection configuration persists a normalized endpoint string for runtime parsing`() {
+        val configuration = RemoteConnectionConfig(
+            connectionId = "connection-1",
+            provider = RemoteProvider.PLEX,
+            displayName = "Plex",
+            address = ServerAddress.parse("https://plex.example/library").baseUrl,
+            username = "reader",
+            userId = "user-1",
+            serverIdentity = "machine-id",
+            credentialRef = "credential:connection-1",
+        )
+
+        assertEquals("https://plex.example/library/", ServerAddress.parse(configuration.address).baseUrl)
     }
 }

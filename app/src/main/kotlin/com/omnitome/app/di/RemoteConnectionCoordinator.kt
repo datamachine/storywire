@@ -75,8 +75,8 @@ class RemoteConnectionCoordinator(
     private val deleteIndexForAccount: suspend (String) -> Unit = {},
 ) : com.omnitome.app.ui.remote.RemoteCatalogGateway {
     private val appContext = context.applicationContext
-    private val connectionStore = ConnectionStore(appContext)
-    private val tokenStore = KeystoreTokenStore(appContext)
+    private val credentialStore = KeystoreTokenStore(appContext)
+    private val connectionStore = ConnectionStore(appContext, credentialStore)
     private val operations = Mutex()
     private val _state = MutableStateFlow(RemoteConnectionState())
     val state: StateFlow<RemoteConnectionState> = _state.asStateFlow()
@@ -92,7 +92,7 @@ class RemoteConnectionCoordinator(
                     val config = try { connectionStore.read() } catch (_: Exception) { null }
                         ?: return@withLock
                     val hasTokens = try {
-                        tokenStore.read() != null
+                        credentialStore.tokenStore("credential:${config.connectionId}").read() != null
                     } catch (_: Exception) {
                         false
                     }
@@ -187,18 +187,21 @@ class RemoteConnectionCoordinator(
     ): Result<ConnectionConfig> = operations.withLock {
         _state.value = RemoteConnectionState(isBusy = true)
         var newCredentialsStored = false
+        var credentialRef: String? = null
         try {
             val address = ServerAddress.parse(serverInput)
             address.requireCleartextAcknowledgement(cleartextAcknowledged)
             // The token store is single-account by design; fully retire the old account before
             // replacing its credentials so an old bearer token cannot remain active.
             deactivate()
+            val connectionId = UUID.randomUUID().toString()
+            credentialRef = "credential:$connectionId"
             val client = AudiobookshelfClient(address, cleartextAcknowledged)
-            val coordinator = TokenCoordinator(client, tokenStore)
+            val coordinator = TokenCoordinator(client, credentialStore.tokenStore(checkNotNull(credentialRef)))
             val session = coordinator.login(username, password)
             newCredentialsStored = true
             val config = ConnectionConfig(
-                connectionId = UUID.randomUUID().toString(),
+                connectionId = connectionId,
                 address = address,
                 username = session.username ?: username,
                 userId = session.userId,
@@ -210,13 +213,13 @@ class RemoteConnectionCoordinator(
             Result.success(config)
         } catch (cancelled: CancellationException) {
             if (newCredentialsStored) {
-                try { tokenStore.clear() } catch (_: Exception) { }
+                credentialRef?.let { ref -> try { credentialStore.delete(ref) } catch (_: Exception) { } }
                 try { connectionStore.clear() } catch (_: Exception) { }
             }
             throw cancelled
         } catch (error: Exception) {
             if (newCredentialsStored) {
-                try { tokenStore.clear() } catch (_: Exception) { }
+                credentialRef?.let { ref -> try { credentialStore.delete(ref) } catch (_: Exception) { } }
                 try { connectionStore.clear() } catch (_: Exception) { }
             }
             _state.value = RemoteConnectionState(errorMessage = error.safeMessage())
@@ -259,7 +262,7 @@ class RemoteConnectionCoordinator(
     private suspend fun activate(config: ConnectionConfig, existing: TokenCoordinator? = null) {
         val coordinator = existing ?: TokenCoordinator(
             AudiobookshelfClient(config.address, config.cleartextAcknowledged),
-            tokenStore,
+            credentialStore.tokenStore("credential:${config.connectionId}"),
         )
         val account = SourceAccount(config.connectionId, config.userId)
         val source = AudiobookshelfSource(coordinator, account)
