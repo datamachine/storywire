@@ -18,7 +18,7 @@ class OmnitomeApplication : Application(), PlaybackServiceDependencies {
         container = AppContainer(this)
     }
 
-    override fun remotePlaybackResolver(): RemotePlaybackResolver? = container.remotePlaybackResolver
+    override fun remotePlaybackResolver(): RemotePlaybackResolver = container.remoteConnectionRegistry.playbackResolver
 
     override fun offlinePlaybackResolver(): OfflinePlaybackResolver = container.offlinePlaybackResolver
 

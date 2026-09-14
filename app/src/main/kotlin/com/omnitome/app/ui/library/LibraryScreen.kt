@@ -75,7 +75,7 @@ fun LibraryScreen(
     val downloadedIds by vm.downloadedIds.collectAsStateWithLifecycle()
     val importError by vm.importError.collectAsStateWithLifecycle()
     val isImporting by vm.isImporting.collectAsStateWithLifecycle()
-    val connection by container.remoteConnectionCoordinator.state.collectAsStateWithLifecycle()
+    val connection by container.remoteConnectionRegistry.state.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(importError) {

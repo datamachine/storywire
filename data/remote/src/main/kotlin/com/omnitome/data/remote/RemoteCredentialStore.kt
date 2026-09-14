@@ -16,7 +16,7 @@ internal class AudiobookshelfCredential(val tokens: TokenPair) : ProviderCredent
 }
 
 /** Plex's long-lived access token. */
-internal class PlexAccessTokenCredential(val accessToken: String) : ProviderCredential {
+class PlexAccessTokenCredential(val accessToken: String) : ProviderCredential {
     init {
         require(accessToken.isNotBlank()) { "Plex access token must not be blank" }
     }

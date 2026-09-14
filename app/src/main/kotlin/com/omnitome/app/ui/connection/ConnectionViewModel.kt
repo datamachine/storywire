@@ -11,9 +11,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class ConnectionViewModel(private val container: AppContainer) : ViewModel() {
-    private val coordinator = container.remoteConnectionCoordinator
+    private val registry = container.remoteConnectionRegistry
 
-    val connection: StateFlow<RemoteConnectionState> = coordinator.state
+    val connection: StateFlow<RemoteConnectionState> = registry.state
     private val _server = MutableStateFlow("")
     private val _username = MutableStateFlow("")
     private val _password = MutableStateFlow("")
@@ -27,9 +27,9 @@ class ConnectionViewModel(private val container: AppContainer) : ViewModel() {
     init {
         viewModelScope.launch {
             connection.collect { state ->
-                state.config?.let { config ->
-                    if (_server.value.isBlank()) _server.value = config.address.baseUrl
-                    if (_username.value.isBlank()) _username.value = config.username
+                state.connections.firstOrNull()?.config?.let { config ->
+                    if (_server.value.isBlank()) _server.value = config.address
+                    if (_username.value.isBlank()) _username.value = config.username.orEmpty()
                     if (config.cleartextAcknowledged) _cleartextAcknowledged.value = true
                 }
             }
@@ -43,7 +43,7 @@ class ConnectionViewModel(private val container: AppContainer) : ViewModel() {
 
     fun connect() {
         viewModelScope.launch {
-            coordinator.connect(
+            registry.addAudiobookshelf(
                 serverInput = _server.value,
                 username = _username.value,
                 password = _password.value,
@@ -55,7 +55,7 @@ class ConnectionViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun disconnect() {
-        viewModelScope.launch { coordinator.disconnect() }
+        viewModelScope.launch { registry.state.value.connections.firstOrNull()?.let { registry.remove(it.config.connectionId) } }
     }
 
     companion object {

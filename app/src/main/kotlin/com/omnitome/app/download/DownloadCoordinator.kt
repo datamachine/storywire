@@ -10,6 +10,7 @@ import com.omnitome.model.OfflineDownload
 import com.omnitome.model.OfflineDownloadState
 import com.omnitome.model.OfflineNetworkPolicy
 import com.omnitome.model.PlaybackResource
+import com.omnitome.model.source.SourceAccount
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -28,8 +29,9 @@ import java.util.concurrent.ConcurrentHashMap
 /** Serializes complete-book transfers and owns the publication boundary. */
 class DownloadCoordinator(
     private val downloads: OfflineDownloadRepository,
-    private val backendProvider: () -> RemoteDownloadBackend?,
+    private val backendProvider: () -> RemoteDownloadBackend? = { null },
     private val bookProvider: suspend (String) -> Book?,
+    private val backendForAccount: suspend (SourceAccount) -> RemoteDownloadBackend? = { backendProvider() },
     private val onScheduled: (String, Boolean) -> Unit = { _, _ -> },
     private val networkAllowed: (OfflineNetworkPolicy) -> Boolean = { true },
     private val onCancelled: (String) -> Unit = {},
@@ -38,9 +40,9 @@ class DownloadCoordinator(
     private val runningJobs = ConcurrentHashMap<String, Job>()
 
     suspend fun enqueue(book: Book, networkPolicy: OfflineNetworkPolicy): Result<OfflineDownload> = try {
-        val backend = backendProvider() ?: error("Audiobookshelf connection is not active")
         val sourceRef = book.sourceRef ?: error("Only Audiobookshelf books can be downloaded")
-        require(sourceRef.account == backend.account) { "Source account does not match the active connection" }
+        val backend = backendForAccount(sourceRef.account) ?: error("Remote connection is not active")
+        require(sourceRef.account == backend.account) { "Source account does not match the selected connection" }
         val fresh = backend.refreshBook(sourceRef)
         require(fresh.id == book.id) { "Audiobookshelf returned a different book identity" }
         val manifest = downloads.createManifest(fresh, networkPolicy = networkPolicy)
@@ -76,13 +78,15 @@ class DownloadCoordinator(
                 )
                 return@withLock Result.failure(IllegalStateException("Not enough free storage for an offline download"))
             }
-            val backend = backendProvider()
-            if (backend == null) {
-                downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN)
-                return@withLock Result.failure(IllegalStateException("Audiobookshelf authentication is required"))
-            }
             val book = bookProvider(bookId)
                 ?: return@withLock Result.failure(IllegalArgumentException("Book is no longer in the catalog"))
+            val account = book.sourceRef?.account
+                ?: return@withLock Result.failure(IllegalArgumentException("Download source is missing"))
+            val backend = backendForAccount(account)
+            if (backend == null) {
+                downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN)
+                return@withLock Result.failure(IllegalStateException("Remote authentication is required"))
+            }
             if (book.sourceRef?.account != backend.account) {
                 downloads.updateState(bookId, download.generation, OfflineDownloadState.NEEDS_SIGN_IN)
                 return@withLock Result.failure(IllegalStateException("Audiobookshelf account changed"))

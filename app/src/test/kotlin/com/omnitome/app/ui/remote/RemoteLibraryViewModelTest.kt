@@ -1,11 +1,14 @@
 package com.omnitome.app.ui.remote
 
+import com.omnitome.app.di.RemoteConnectionAuthState
 import com.omnitome.app.di.RemoteConnectionState
+import com.omnitome.app.di.RemoteConnectionStatus
 import com.omnitome.data.local.RemoteLibraryIndex
-import com.omnitome.data.remote.ConnectionConfig
-import com.omnitome.data.remote.ServerAddress
+import com.omnitome.data.remote.RemoteConnectionConfig
 import com.omnitome.model.Book
 import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.RemoteLibraryKey
+import com.omnitome.model.source.RemoteProvider
 import com.omnitome.model.source.SourceBookRef
 import com.omnitome.model.source.SourceBookSummary
 import com.omnitome.model.source.SourceIdentity
@@ -43,7 +46,7 @@ class RemoteLibraryViewModelTest {
         val index = FakeIndex().apply { lastSuccess = null }
         val vm = viewModel(gateway, index)
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
 
         advanceUntilIdle()
         assertEquals(1, index.replaceCalls)
@@ -57,7 +60,7 @@ class RemoteLibraryViewModelTest {
         val index = FakeIndex().apply { lastSuccess = 1_000L }
         val vm = viewModel(gateway, index, now = 1_000L)
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
 
         advanceUntilIdle()
         assertEquals(0, index.replaceCalls)
@@ -70,7 +73,7 @@ class RemoteLibraryViewModelTest {
         val index = FakeIndex().apply { lastSuccess = 0L }
         val vm = viewModel(gateway, index, now = RemoteLibraryIndexSyncer.DEFAULT_STALE_AFTER_MS + 1)
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
 
         advanceUntilIdle()
         assertEquals(1, index.replaceCalls)
@@ -82,7 +85,7 @@ class RemoteLibraryViewModelTest {
         val index = FakeIndex().apply { lastSuccess = 1_000L }
         val vm = viewModel(gateway, index, now = 1_000L)
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
         advanceUntilIdle()
         vm.refresh()
         advanceUntilIdle()
@@ -99,7 +102,7 @@ class RemoteLibraryViewModelTest {
         }
         val vm = viewModel(gateway, index, now = 1_000L)
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
         advanceUntilIdle()
         vm.setSearchQuery("dune")
         advanceUntilIdle()
@@ -114,7 +117,7 @@ class RemoteLibraryViewModelTest {
         val index = FakeIndex().apply { lastSuccess = 1_000L }
         val vm = viewModel(gateway, index, now = 1_000L)
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
         advanceUntilIdle()
         vm.setSearchQuery("dune")
         vm.selectLibrary("lib")
@@ -129,9 +132,9 @@ class RemoteLibraryViewModelTest {
         val index = FakeIndex().apply { lastSuccess = 1_000L }
         val vm = viewModel(gateway, index, now = 1_000L)
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
         advanceUntilIdle()
-        gateway.connection.value = RemoteConnectionState(errorMessage = "Remote session expired; reconnect required")
+        gateway.connections.value = RemoteConnectionState(errorMessage = "Remote session expired; reconnect required")
         advanceUntilIdle()
 
         assertEquals(null, vm.catalog.value.selectedLibraryId)
@@ -149,7 +152,7 @@ class RemoteLibraryViewModelTest {
             observeImportedIds = { MutableStateFlow(setOf("source:x")) },
         )
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
         advanceUntilIdle()
 
         assertEquals(setOf("source:x"), vm.catalog.value.importedIds)
@@ -162,7 +165,7 @@ class RemoteLibraryViewModelTest {
         val vm = viewModel(gateway, index, now = 1_000L)
         val book = summary("dune")
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
         advanceUntilIdle()
         vm.importBook(book)
         advanceUntilIdle()
@@ -181,7 +184,7 @@ class RemoteLibraryViewModelTest {
         val vm = viewModel(gateway, index, now = 1_000L)
         val book = summary("dune")
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
         advanceUntilIdle()
         vm.loadCover(book)
         advanceUntilIdle()
@@ -195,7 +198,7 @@ class RemoteLibraryViewModelTest {
         val index = FakeIndex().apply { lastSuccess = 1_000L }
         val vm = viewModel(gateway, index, now = 1_000L)
 
-        gateway.connection.value = connected()
+        gateway.connections.value = connected()
         advanceUntilIdle()
         val callsBefore = gateway.librariesCalls
         vm.refresh()
@@ -225,27 +228,30 @@ class RemoteLibraryViewModelTest {
     )
 
     private fun connected(): RemoteConnectionState = RemoteConnectionState(
-        config = ConnectionConfig(
+        connections = listOf(RemoteConnectionStatus(RemoteConnectionConfig(
             connectionId = "conn",
-            address = ServerAddress.parse("https://audiobooks.example.test"),
+            provider = RemoteProvider.AUDIOBOOKSHELF,
+            displayName = "user",
+            address = "https://audiobooks.example.test",
             username = "user",
             userId = "user",
-            libraryId = "lib",
-        ),
+            credentialRef = "credential:conn",
+            enabledLibraryIds = setOf("lib"),
+        ), RemoteConnectionAuthState.CONNECTED)),
     )
 
     private class FakeGateway(private val failLibraries: Boolean = false) : RemoteCatalogGateway {
-        override val connection = MutableStateFlow(RemoteConnectionState())
+        override val connections = MutableStateFlow(RemoteConnectionState())
         var librariesCalls = 0
         var coverResult: Result<String?> = Result.success(null)
-        override suspend fun libraries(): Result<List<SourceLibrary>> {
+        override suspend fun libraries(connectionId: String): Result<List<SourceLibrary>> {
             librariesCalls++
             return if (failLibraries) Result.failure(IllegalStateException("boom"))
             else Result.success(listOf(SourceLibrary("lib", "Library")))
         }
-        override suspend fun books(libraryId: String, page: Int): Result<SourcePage> =
+        override suspend fun books(account: SourceAccount, libraryId: String, page: Int): Result<SourcePage> =
             Result.success(SourcePage(emptyList(), null))
-        override suspend fun selectLibrary(libraryId: String?): Result<Unit> = Result.success(Unit)
+        override suspend fun setLibraryEnabled(key: RemoteLibraryKey, enabled: Boolean): Result<Unit> = Result.success(Unit)
         override suspend fun importBook(ref: SourceBookRef): Result<Book> =
             Result.failure(IllegalStateException("unused"))
         override suspend fun cover(ref: SourceBookRef): Result<String?> = coverResult

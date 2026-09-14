@@ -5,13 +5,11 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.omnitome.data.local.PreferencesStore
 import com.omnitome.data.local.createLocalData
-import com.omnitome.data.remote.RemoteDownloadBackend
 import com.omnitome.app.download.DownloadCoordinator
 import com.omnitome.app.download.DownloadScheduler
 import com.omnitome.app.download.CatalogOfflinePlaybackResolver
 import com.omnitome.playback.AccelerometerMotionResetMonitor
 import com.omnitome.playback.PlaybackController
-import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.playback.SleepTimer
 import com.omnitome.app.ui.records.RecordsArchiveGateway
 import com.omnitome.app.ui.remote.RemoteCatalogGateway
@@ -54,20 +52,7 @@ class AppContainer(context: Context) {
 
     private val downloadScheduler = DownloadScheduler(appContext)
 
-    @Volatile
-    var remoteDownloadBackend: RemoteDownloadBackend? = null
-        private set
-
-    val downloadCoordinator = DownloadCoordinator(
-        downloads = offlineDownloadRepository,
-        backendProvider = { remoteDownloadBackend },
-        bookProvider = { bookId -> libraryRepository.book(bookId) },
-        onScheduled = { bookId, requiresUnmetered ->
-            downloadScheduler.schedule(bookId, requiresUnmetered)
-        },
-        networkAllowed = ::isDownloadNetworkAllowed,
-        onCancelled = downloadScheduler::cancel,
-    )
+    val downloadCoordinator: DownloadCoordinator
 
     val recordsRepository = localData.records
 
@@ -76,10 +61,6 @@ class AppContainer(context: Context) {
     val archiveGateway = RecordsArchiveGateway(localData.recordsArchive)
 
     val playbackController = PlaybackController(appContext, applicationScope)
-
-    /** Set by the connection coordinator once a remote account is authenticated. */
-    @Volatile
-    var remotePlaybackResolver: RemotePlaybackResolver? = null
 
     val sleepTimer = SleepTimer(applicationScope, AccelerometerMotionResetMonitor(appContext))
 
@@ -96,31 +77,13 @@ class AppContainer(context: Context) {
 
     val sleepTimerStartPending: StateFlow<Boolean> = sleepTimerStarts.isPending
 
-    val remoteConnectionCoordinator = RemoteConnectionCoordinator(
-        context = appContext,
-        scope = applicationScope,
-        localLibrary = libraryRepository,
-        recordsRepository = recordsRepository,
-        playbackController = playbackController,
-        onResolverChanged = { remotePlaybackResolver = it },
-        onDownloadBackendChanged = { backend ->
-            remoteDownloadBackend = backend
-            backend?.let { active ->
-                applicationScope.launch {
-                    downloadCoordinator.scheduleQueued(active.account.connectionId)
-                }
-            }
-        },
-        preserveOfflineBooksForAccount = { connectionId -> downloadCoordinator.preserveCompletedForAccount(connectionId) },
-        onPlaybackStopped = ::cancelSleepTimer,
-        deleteIndexForAccount = { connectionId -> localData.remoteIndex.deleteForAccount(connectionId) },
-    )
+    val remoteConnectionRegistry: RemoteConnectionRegistry
 
-    val remoteCatalogGateway: RemoteCatalogGateway get() = remoteConnectionCoordinator
+    val remoteCatalogGateway: RemoteCatalogGateway get() = remoteConnectionRegistry
 
     val remoteLibraryIndexSyncer = RemoteLibraryIndexSyncer(
         index = remoteLibraryIndex,
-        fetchPage = { libraryId, page -> remoteConnectionCoordinator.books(libraryId, page) },
+        fetchPage = { account, libraryId, page -> remoteConnectionRegistry.books(account, libraryId, page) },
     )
 
     val skipIntervalMs = preferencesStore.skipIntervalMs.stateIn(applicationScope, SharingStarted.Eagerly, 30_000L)
@@ -131,6 +94,23 @@ class AppContainer(context: Context) {
     private var restored = false
 
     init {
+        remoteConnectionRegistry = RemoteConnectionRegistry(
+            context = appContext,
+            scope = applicationScope,
+            localLibrary = libraryRepository,
+            recordsRepository = recordsRepository,
+            playbackController = playbackController,
+            preserveOfflineBooksForAccount = { connectionId -> downloadCoordinator.preserveCompletedForAccount(connectionId) },
+            deleteIndexForAccount = { connectionId -> localData.remoteIndex.deleteForAccount(connectionId) },
+        )
+        downloadCoordinator = DownloadCoordinator(
+            downloads = offlineDownloadRepository,
+            backendForAccount = { account -> remoteConnectionRegistry.downloadBackend(account) },
+            bookProvider = { bookId -> libraryRepository.book(bookId) },
+            onScheduled = { bookId, requiresUnmetered -> downloadScheduler.schedule(bookId, requiresUnmetered) },
+            networkAllowed = ::isDownloadNetworkAllowed,
+            onCancelled = downloadScheduler::cancel,
+        )
         applicationScope.launch {
             preferencesStore.contextRewindEnabled.collect { contextRewindEnabled = it }
         }
@@ -151,7 +131,7 @@ class AppContainer(context: Context) {
         }
         applicationScope.launch {
             downloadCoordinator.reconcile()
-            remoteConnectionCoordinator.restore()
+            remoteConnectionRegistry.restore()
         }
     }
 
@@ -180,13 +160,20 @@ class AppContainer(context: Context) {
 
     /** Restores the most recently played, unfinished book (paused) on app start. */
     suspend fun restoreLastBook() = operations.withLock {
-        remoteConnectionCoordinator.awaitRestored()
+        remoteConnectionRegistry.awaitRestored()
         playbackController.connect()
         if (restored || playbackController.state.value.isActive) return@withLock
         val books = libraryRepository.observeBooks().first()
         val last = books
             .filter { it.progress?.let { progress -> progress.hasStarted && !progress.isComplete } == true }
-            .filter { it.sourceRef == null || remoteConnectionCoordinator.state.value.isConnected }
+            .filter { book ->
+                val source = book.sourceRef
+                source == null || remoteConnectionRegistry.state.value.connections.any { status ->
+                    status.authState == RemoteConnectionAuthState.CONNECTED &&
+                        status.config.connectionId == source.account.connectionId &&
+                        status.config.userId == source.account.userId
+                }
+            }
             .maxByOrNull { it.lastPlayedAtMs ?: 0L }
             ?: run { restored = true; return@withLock }
         val saved = last.progress

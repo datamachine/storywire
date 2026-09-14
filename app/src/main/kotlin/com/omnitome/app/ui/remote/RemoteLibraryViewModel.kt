@@ -10,6 +10,7 @@ import com.omnitome.data.remote.RemoteHttpException
 import com.omnitome.data.remote.RemoteSecurityException
 import com.omnitome.data.remote.RemoteUnsupportedPlaybackException
 import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.RemoteLibraryKey
 import com.omnitome.model.source.SourceBookSummary
 import com.omnitome.model.source.SourceIdentity
 import com.omnitome.model.source.SourceLibrary
@@ -59,7 +60,7 @@ class RemoteLibraryViewModel(
     private val _catalog = MutableStateFlow(RemoteLibraryUiState())
 
     val catalog: StateFlow<RemoteLibraryUiState> = _catalog.asStateFlow()
-    val connection: StateFlow<RemoteConnectionState> = gateway.connection
+    val connection: StateFlow<RemoteConnectionState> = gateway.connections
 
     private var loadedConnectionId: String? = null
     private var indexJob: Job? = null
@@ -68,14 +69,15 @@ class RemoteLibraryViewModel(
 
     init {
         viewModelScope.launch {
-            gateway.connection.collectLatest { state ->
-                val config = state.config
-                if (!state.isConnected || config == null) {
+            gateway.connections.collectLatest { state ->
+                val status = state.connections.firstOrNull { it.authState == com.omnitome.app.di.RemoteConnectionAuthState.CONNECTED }
+                val config = status?.config
+                if (status == null || config == null) {
                     reset()
                 } else if (loadedConnectionId != config.connectionId) {
                     loadedConnectionId = config.connectionId
                     _catalog.value = RemoteLibraryUiState()
-                    loadLibraries(SourceAccount(config.connectionId, config.userId), config.libraryId)
+                    loadLibraries(SourceAccount(config.connectionId, config.userId), config.enabledLibraryIds.firstOrNull())
                 }
             }
         }
@@ -86,10 +88,10 @@ class RemoteLibraryViewModel(
     }
 
     fun refresh() {
-        val config = connection.value.config ?: return
+        val config = connection.value.connections.firstOrNull { it.authState == com.omnitome.app.di.RemoteConnectionAuthState.CONNECTED }?.config ?: return
         val libraryId = _catalog.value.selectedLibraryId
         if (libraryId == null) {
-            viewModelScope.launch { loadLibraries(SourceAccount(config.connectionId, config.userId), config.libraryId) }
+            viewModelScope.launch { loadLibraries(SourceAccount(config.connectionId, config.userId), config.enabledLibraryIds.firstOrNull()) }
             return
         }
         if (_catalog.value.isSyncing) return
@@ -98,9 +100,10 @@ class RemoteLibraryViewModel(
 
     fun selectLibrary(libraryId: String) {
         if (_catalog.value.isLoading) return
-        val config = connection.value.config ?: return
+        val config = connection.value.connections.firstOrNull { it.authState == com.omnitome.app.di.RemoteConnectionAuthState.CONNECTED }?.config ?: return
         viewModelScope.launch {
-            val result = gateway.selectLibrary(libraryId)
+            val account = SourceAccount(config.connectionId, config.userId)
+            val result = gateway.setLibraryEnabled(RemoteLibraryKey(account, libraryId), true)
             if (result.isFailure) {
                 showError(result.exceptionOrNull())
                 return@launch
@@ -120,7 +123,7 @@ class RemoteLibraryViewModel(
                     coverLoadingIds = emptySet(),
                 )
             }
-            startIndex(SourceAccount(config.connectionId, config.userId), libraryId)
+            startIndex(account, libraryId)
         }
     }
 
@@ -188,7 +191,7 @@ class RemoteLibraryViewModel(
 
     private suspend fun loadLibraries(account: SourceAccount, preferredLibraryId: String?) {
         _catalog.update { it.copy(isLoading = true, errorMessage = null) }
-        val result = gateway.libraries()
+        val result = gateway.libraries(account.connectionId)
         result.onSuccess { libraries ->
             val selected = preferredLibraryId?.takeIf { id -> libraries.any { it.id == id } }
                 ?: libraries.firstOrNull()?.id

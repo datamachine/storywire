@@ -69,10 +69,11 @@ fun ConnectionScreen(
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).imePadding()) {
-        if (state.isConnected && state.config != null) {
+        val connected = state.connections.firstOrNull { it.authState == com.omnitome.app.di.RemoteConnectionAuthState.CONNECTED }
+        if (connected != null) {
             Text("Connected", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(state.config.address.baseUrl, style = MaterialTheme.typography.bodyMedium)
-            Text("Signed in as ${state.config.username}", style = MaterialTheme.typography.bodySmall)
+            Text(connected.config.address, style = MaterialTheme.typography.bodyMedium)
+            Text("Signed in as ${connected.config.username.orEmpty()}", style = MaterialTheme.typography.bodySmall)
             Row {
                 Button(onClick = onBrowseLibrary) { Text("Browse library") }
                 TextButton(onClick = onDisconnect) { Text("Disconnect") }
