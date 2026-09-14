@@ -350,10 +350,12 @@ class PlaybackService : MediaSessionService() {
             RecordingCommands.STOP_AND_FLUSH -> {
                 val operationId = RecordingCommands.operationId(args)
                 val expected = RecordingCommands.expectedCatalogBookId(args)
-                withContext(Dispatchers.IO) {
-                    transitionGuard.withTransition { if (expected == null || remotePlayback?.catalogBookId == expected) stopPlaybackAndFlush(recording) }
+                val applied = withContext(Dispatchers.IO) {
+                    transitionGuard.withTransition {
+                        (expected == null || remotePlayback?.catalogBookId == expected).also { if (it) stopPlaybackAndFlush(recording) }
+                    }
                 }
-                SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.success(operationId))
+                SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.stopResult(operationId, applied))
             }
             RecordingCommands.CLEAR_HISTORY -> {
                 recording.clearHistory(RecordingCommands.recordBookId(args))
