@@ -22,6 +22,7 @@ class PlexPlaybackResolver(private val source: PlexSource) : RemotePlaybackResol
         id = "plex:${SourceIdentity.bookId(ref)}",
         book = ref,
         parts = directParts(ref).map { ResolvedPlaybackPart(it.ref, it.uri.toUri(), it.title, it.durationMs) },
+        dataSourceFactory = dataSourceFactory(),
     )
 
     internal suspend fun directParts(ref: SourceBookRef): List<PlexDirectPart> {
@@ -33,9 +34,9 @@ class PlexPlaybackResolver(private val source: PlexSource) : RemotePlaybackResol
     }
 
     /** Direct originals allocate no server playback session. */
-    override suspend fun closeSession(sessionId: String) = Unit
+    override suspend fun closeSession(session: ResolvedPlaybackSession) = Unit
 
-    override fun dataSourceFactory(): DataSource.Factory = ResolvingDataSource.Factory(
+    private fun dataSourceFactory(): DataSource.Factory = ResolvingDataSource.Factory(
         OkHttpDataSource.Factory(source.client.http.client),
         object : ResolvingDataSource.Resolver {
             override fun resolveDataSpec(dataSpec: DataSpec): DataSpec = dataSpec.withAdditionalHeaders(

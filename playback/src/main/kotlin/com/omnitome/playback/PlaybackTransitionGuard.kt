@@ -52,15 +52,15 @@ internal class PlaybackTransitionGuard {
 
 /** Identity captured by an asynchronous remote-session close request. */
 internal data class RemoteSessionIdentity(
-    val resolver: Any?,
-    val sessionId: String,
+    val resolver: RemotePlaybackResolver,
+    val session: ResolvedPlaybackSession,
     val catalogBookId: String?,
 ) {
-    /** Uses resolver instance identity as well as protocol/session identity. */
+    /** Uses resolver and exact session object identity, not a provider-local session id alone. */
     fun matchesCurrent(current: RemoteSessionIdentity?): Boolean =
         current != null &&
             resolver === current.resolver &&
-            sessionId == current.sessionId &&
+            session === current.session &&
             catalogBookId == current.catalogBookId
 }
 
@@ -68,11 +68,11 @@ internal data class RemoteSessionIdentity(
 internal suspend fun closeRemoteSessionIfCurrent(
     expected: RemoteSessionIdentity,
     current: () -> RemoteSessionIdentity?,
-    closeSession: suspend (String) -> Unit,
+    closeSession: suspend (RemoteSessionIdentity) -> Unit,
     clearCurrent: () -> Unit,
 ): Boolean {
     if (!expected.matchesCurrent(current())) return false
-    closeSession(expected.sessionId)
+    closeSession(expected)
     if (!expected.matchesCurrent(current())) return false
     clearCurrent()
     return true

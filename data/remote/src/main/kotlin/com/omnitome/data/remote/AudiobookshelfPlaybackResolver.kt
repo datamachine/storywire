@@ -169,12 +169,11 @@ class AudiobookshelfServicePlaybackResolver(
                     durationMs = part.durationMs,
                 )
             },
+            dataSourceFactory = delegate.dataSourceFactory(),
         )
     }
 
-    override suspend fun closeSession(sessionId: String) = delegate.closeSession(sessionId)
-
-    override fun dataSourceFactory(): DataSource.Factory = delegate.dataSourceFactory()
+    override suspend fun closeSession(session: ResolvedPlaybackSession) = delegate.closeSession(session.id)
 }
 
 @Serializable

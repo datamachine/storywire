@@ -9,8 +9,7 @@ import com.omnitome.model.Book
 /** Service-owned boundary for authenticated source playback. */
 interface RemotePlaybackResolver {
     suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession
-    suspend fun closeSession(sessionId: String)
-    fun dataSourceFactory(): DataSource.Factory
+    suspend fun closeSession(session: ResolvedPlaybackSession)
 }
 
 /** Optional app-owned resolver for verified complete offline manifests. */
@@ -22,6 +21,8 @@ data class ResolvedPlaybackSession(
     val id: String,
     val book: SourceBookRef,
     val parts: List<ResolvedPlaybackPart>,
+    /** Credentials and endpoint validation captured when this particular session was opened. */
+    val dataSourceFactory: DataSource.Factory,
 )
 
 data class ResolvedPlaybackPart(

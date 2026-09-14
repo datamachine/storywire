@@ -43,22 +43,32 @@ class DynamicRemoteDataSourceFactoryTest {
     }
 
     @Test
-    fun configuredResolverDataSourceFactoryIsSelected() {
+    fun currentSessionDataSourceFactoryIsSelected() {
         val delegate = RecordingDataSource()
-        val resolver = TestResolver(DataSource.Factory { delegate })
 
-        val dataSource = DynamicRemoteDataSourceFactory { resolver }.createDataSource()
+        val dataSource = DynamicRemoteDataSourceFactory { DataSource.Factory { delegate } }.createDataSource()
 
         assertSame(delegate, dataSource)
     }
 
     @Test
-    fun configuredResolverFactoryFailureIsPreserved() {
+    fun eachPreparedPlaylistUsesItsOwnSessionFactory() {
+        val firstDataSource = RecordingDataSource()
+        val secondDataSource = RecordingDataSource()
+        var currentFactory: DataSource.Factory? = DataSource.Factory { firstDataSource }
+        val factory = DynamicRemoteDataSourceFactory { currentFactory }
+
+        assertSame(firstDataSource, factory.createDataSource())
+        currentFactory = DataSource.Factory { secondDataSource }
+        assertSame(secondDataSource, factory.createDataSource())
+    }
+
+    @Test
+    fun currentSessionFactoryFailureIsPreserved() {
         val expected = IOException("resolver factory failed")
-        val resolver = TestResolver(DataSource.Factory { throw expected })
 
         val failure = runCatching {
-            DynamicRemoteDataSourceFactory { resolver }.createDataSource()
+            DynamicRemoteDataSourceFactory { DataSource.Factory { throw expected } }.createDataSource()
         }.exceptionOrNull()
 
         assertSame(expected, failure)
@@ -101,7 +111,7 @@ class DynamicRemoteDataSourceFactoryTest {
         val remoteDataSource = RecordingDataSource()
         val dataSource = DefaultDataSource.Factory(
             ApplicationProvider.getApplicationContext(),
-            DynamicRemoteDataSourceFactory { TestResolver(DataSource.Factory { remoteDataSource }) },
+            DynamicRemoteDataSourceFactory { DataSource.Factory { remoteDataSource } },
         ).createDataSource()
 
         try {
@@ -130,14 +140,4 @@ class DynamicRemoteDataSourceFactoryTest {
         override fun close() = Unit
     }
 
-    private class TestResolver(
-        private val factory: DataSource.Factory,
-    ) : RemotePlaybackResolver {
-        override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession =
-            error("not used")
-
-        override suspend fun closeSession(sessionId: String) = Unit
-
-        override fun dataSourceFactory(): DataSource.Factory = factory
-    }
 }

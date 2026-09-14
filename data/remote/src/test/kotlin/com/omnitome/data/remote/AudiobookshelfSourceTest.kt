@@ -57,8 +57,7 @@ class AudiobookshelfSourceTest {
         var coverLookups = 0
         val resolver = object : RemotePlaybackResolver {
             override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession = error("unused")
-            override suspend fun closeSession(sessionId: String) = error("unused")
-            override fun dataSourceFactory() = error("unused")
+            override suspend fun closeSession(session: ResolvedPlaybackSession) = error("unused")
         }
         val backend = object : RemoteDownloadBackend {
             override val account = this@AudiobookshelfSourceTest.account
@@ -131,8 +130,7 @@ class AudiobookshelfSourceTest {
         override val provider = RemoteProvider.AUDIOBOOKSHELF
         override val playbackResolver: RemotePlaybackResolver = object : RemotePlaybackResolver {
             override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession = error("unused")
-            override suspend fun closeSession(sessionId: String) = error("unused")
-            override fun dataSourceFactory() = error("unused")
+            override suspend fun closeSession(session: ResolvedPlaybackSession) = error("unused")
         }
         override val downloadBackend: RemoteDownloadBackend = object : RemoteDownloadBackend {
             override val account = this@FakeRemoteSourceAdapter.account

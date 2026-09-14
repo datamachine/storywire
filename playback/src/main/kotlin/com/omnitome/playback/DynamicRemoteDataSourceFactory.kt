@@ -16,10 +16,10 @@ import java.io.IOException
  * an unsupported/remote URI still gets the same actionable error when it is opened.
  */
 internal class DynamicRemoteDataSourceFactory(
-    private val resolver: () -> RemotePlaybackResolver?,
+    private val currentSessionFactory: () -> DataSource.Factory?,
 ) : DataSource.Factory {
     override fun createDataSource(): DataSource =
-        resolver()?.dataSourceFactory()?.createDataSource() ?: UnconfiguredRemoteDataSource()
+        currentSessionFactory()?.createDataSource() ?: UnconfiguredRemoteDataSource()
 }
 
 private class UnconfiguredRemoteDataSource : DataSource {

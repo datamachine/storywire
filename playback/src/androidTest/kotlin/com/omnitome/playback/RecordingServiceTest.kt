@@ -1,6 +1,7 @@
 package com.omnitome.playback
 
 import android.net.Uri
+import androidx.media3.datasource.DataSource
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.omnitome.model.Book
 import com.omnitome.model.BookPart
@@ -69,6 +70,7 @@ class RecordingServiceTest {
                     durationMs = 60_000L,
                 ),
             ),
+            dataSourceFactory = DataSource.Factory { error("not opened") },
         )
 
         val item = MediaItems.forResolvedSession(book, session).single()
