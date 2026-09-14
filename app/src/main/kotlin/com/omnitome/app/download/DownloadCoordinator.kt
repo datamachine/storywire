@@ -3,7 +3,7 @@ package com.omnitome.app.download
 import com.omnitome.data.local.OfflineDownloadRepository
 import com.omnitome.data.remote.AudioDownloadRequest
 import com.omnitome.data.remote.AudioDownloadResponse
-import com.omnitome.data.remote.AudiobookshelfDownloadBackend
+import com.omnitome.data.remote.RemoteDownloadBackend
 import com.omnitome.data.remote.RemoteHttpException
 import com.omnitome.model.Book
 import com.omnitome.model.OfflineDownload
@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** Serializes complete-book transfers and owns the publication boundary. */
 class DownloadCoordinator(
     private val downloads: OfflineDownloadRepository,
-    private val backendProvider: () -> AudiobookshelfDownloadBackend?,
+    private val backendProvider: () -> RemoteDownloadBackend?,
     private val bookProvider: suspend (String) -> Book?,
     private val onScheduled: (String, Boolean) -> Unit = { _, _ -> },
     private val networkAllowed: (OfflineNetworkPolicy) -> Boolean = { true },
@@ -41,7 +41,7 @@ class DownloadCoordinator(
         val backend = backendProvider() ?: error("Audiobookshelf connection is not active")
         val sourceRef = book.sourceRef ?: error("Only Audiobookshelf books can be downloaded")
         require(sourceRef.account == backend.account) { "Source account does not match the active connection" }
-        val fresh = backend.source.book(sourceRef)
+        val fresh = backend.refreshBook(sourceRef)
         require(fresh.id == book.id) { "Audiobookshelf returned a different book identity" }
         val manifest = downloads.createManifest(fresh, networkPolicy = networkPolicy)
         downloads.updateState(book.id, manifest.generation, OfflineDownloadState.QUEUED)
@@ -191,7 +191,7 @@ class DownloadCoordinator(
         etag: String?,
         lastModified: String?,
         ref: com.omnitome.model.source.SourcePartRef,
-        backend: AudiobookshelfDownloadBackend,
+        backend: RemoteDownloadBackend,
     ) {
         val partial = downloads.fileStore().partialFile(bookId, generation, partIndex)
         var currentOffset = partial.length().coerceAtLeast(0L)
@@ -205,7 +205,7 @@ class DownloadCoordinator(
                 val requestedOffset = writeOffset
                 var restartFromBeginning = false
                 var responseBeforeBytes: AudioDownloadResponse? = null
-                val response = backend.transport.stream(
+                val response = backend.stream(
                     request = AudioDownloadRequest(ref, writeOffset, etag ?: lastModified),
                     onResponse = { responseInfo ->
                         responseBeforeBytes = responseInfo

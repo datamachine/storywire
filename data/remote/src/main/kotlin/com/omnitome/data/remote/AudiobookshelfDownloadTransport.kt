@@ -1,47 +1,20 @@
 package com.omnitome.data.remote
 
+import com.omnitome.model.Book
 import com.omnitome.model.source.SourceAccount
-import com.omnitome.model.source.SourcePartRef
-import com.omnitome.model.source.BookSource
-
-data class AudiobookshelfDownloadBackend(
-    val account: SourceAccount,
-    val source: BookSource,
-    val transport: AudioDownloadTransport,
-)
-
-data class AudioDownloadRequest(
-    val ref: SourcePartRef,
-    val offsetBytes: Long,
-    val ifRange: String?,
-) {
-    init {
-        require(offsetBytes >= 0L) { "Download offset must not be negative" }
-    }
-}
-
-data class AudioDownloadResponse(
-    val statusCode: Int,
-    val contentLength: Long?,
-    val totalLength: Long?,
-    val etag: String?,
-    val lastModified: String?,
-    val contentRange: String?,
-)
-
-interface AudioDownloadTransport {
-    suspend fun stream(
-        request: AudioDownloadRequest,
-        onResponse: suspend (AudioDownloadResponse) -> Unit = {},
-        sink: suspend (ByteArray) -> Unit,
-    ): AudioDownloadResponse
-}
+import com.omnitome.model.source.SourceBookRef
 
 class AudiobookshelfDownloadTransport(
     private val coordinator: TokenCoordinator,
     private val address: ServerAddress,
-    private val account: SourceAccount,
-) : AudioDownloadTransport {
+    override val account: SourceAccount,
+    private val refresh: suspend (SourceBookRef) -> Book,
+) : RemoteDownloadBackend {
+    override suspend fun refreshBook(ref: SourceBookRef): Book {
+        require(ref.account == account) { "Source account does not match the active connection" }
+        return refresh(ref)
+    }
+
     override suspend fun stream(
         request: AudioDownloadRequest,
         onResponse: suspend (AudioDownloadResponse) -> Unit,

@@ -3,7 +3,6 @@ package com.omnitome.app.di
 import android.content.Context
 import com.omnitome.data.local.LocalLibraryRepository
 import com.omnitome.data.remote.AudiobookshelfClient
-import com.omnitome.data.remote.AudiobookshelfDownloadBackend
 import com.omnitome.data.remote.AudiobookshelfDownloadTransport
 import com.omnitome.data.remote.AudiobookshelfPlaybackResolver
 import com.omnitome.data.remote.AudiobookshelfServicePlaybackResolver
@@ -13,6 +12,7 @@ import com.omnitome.data.remote.ConnectionStore
 import com.omnitome.data.remote.KeystoreTokenStore
 import com.omnitome.data.remote.NotAuthenticatedException
 import com.omnitome.data.remote.RemoteArtworkCache
+import com.omnitome.data.remote.RemoteDownloadBackend
 import com.omnitome.data.remote.RemoteHttpException
 import com.omnitome.data.remote.RemoteSecurityException
 import com.omnitome.data.remote.RemoteUnsupportedPlaybackException
@@ -69,7 +69,7 @@ class RemoteConnectionCoordinator(
     private val recordsRepository: RecordsRepository,
     private val playbackController: PlaybackController,
     private val onResolverChanged: (RemotePlaybackResolver?) -> Unit,
-    private val onDownloadBackendChanged: (AudiobookshelfDownloadBackend?) -> Unit = {},
+    private val onDownloadBackendChanged: (RemoteDownloadBackend?) -> Unit = {},
     private val preserveOfflineBooksForAccount: suspend (String) -> Set<String> = { emptySet() },
     private val onPlaybackStopped: () -> Unit = {},
     private val deleteIndexForAccount: suspend (String) -> Unit = {},
@@ -270,11 +270,7 @@ class RemoteConnectionCoordinator(
         val resolver = AudiobookshelfServicePlaybackResolver(
             AudiobookshelfPlaybackResolver(coordinator, config.address, account),
         )
-        val downloadBackend = AudiobookshelfDownloadBackend(
-            account = account,
-            source = source,
-            transport = AudiobookshelfDownloadTransport(coordinator, config.address, account),
-        )
+        val downloadBackend = AudiobookshelfDownloadTransport(coordinator, config.address, account, source::book)
         active = ActiveConnection(config, coordinator, source, artwork, resolver)
         onResolverChanged(resolver)
         onDownloadBackendChanged(downloadBackend)

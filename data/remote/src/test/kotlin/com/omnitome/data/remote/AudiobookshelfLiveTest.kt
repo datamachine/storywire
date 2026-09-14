@@ -53,7 +53,7 @@ class AudiobookshelfLiveTest {
                 var streamedStatus: Int? = null
                 var streamedBytes = 0
                 try {
-                    AudiobookshelfDownloadTransport(coordinator, address, account).stream(
+                    AudiobookshelfDownloadTransport(coordinator, address, account, source::book).stream(
                         AudioDownloadRequest(track.ref, offsetBytes = 1L, ifRange = null),
                         onResponse = { streamedStatus = it.statusCode },
                         sink = {

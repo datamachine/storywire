@@ -4,8 +4,7 @@ import com.omnitome.data.local.OfflineDownloadFileStore
 import com.omnitome.data.local.OfflineDownloadRepository
 import com.omnitome.data.remote.AudioDownloadRequest
 import com.omnitome.data.remote.AudioDownloadResponse
-import com.omnitome.data.remote.AudiobookshelfDownloadBackend
-import com.omnitome.data.remote.AudioDownloadTransport
+import com.omnitome.data.remote.RemoteDownloadBackend
 import com.omnitome.model.Book
 import com.omnitome.model.BookPart
 import com.omnitome.model.OfflineDownload
@@ -14,11 +13,8 @@ import com.omnitome.model.OfflineDownloadPart
 import com.omnitome.model.OfflineDownloadState
 import com.omnitome.model.OfflineNetworkPolicy
 import com.omnitome.model.PlaybackResource
-import com.omnitome.model.source.BookSource
 import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookRef
-import com.omnitome.model.source.SourceLibrary
-import com.omnitome.model.source.SourcePage
 import java.nio.file.Files
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,25 +100,21 @@ class DownloadCoordinatorTest {
 
     private fun fakeBackend(
         response: AudioDownloadResponse = AudioDownloadResponse(200, 5L, 5L, "\"etag\"", null, null),
-    ) = AudiobookshelfDownloadBackend(
-        account = account,
-        source = object : BookSource {
-            override suspend fun libraries(): List<SourceLibrary> = emptyList()
-            override suspend fun books(libraryId: String, page: Int): SourcePage = SourcePage(emptyList(), null)
-            override suspend fun book(ref: SourceBookRef): Book = book
-        },
-        transport = object : AudioDownloadTransport {
-            override suspend fun stream(
-                request: AudioDownloadRequest,
-                onResponse: suspend (AudioDownloadResponse) -> Unit,
-                sink: suspend (ByteArray) -> Unit,
-            ): AudioDownloadResponse {
-                onResponse(response)
-                if (response.statusCode in 200..299) sink("audio".encodeToByteArray())
-                return response
-            }
-        },
-    )
+    ) = object : RemoteDownloadBackend {
+        override val account = DownloadCoordinatorTest.account
+
+        override suspend fun refreshBook(ref: SourceBookRef): Book = book
+
+        override suspend fun stream(
+            request: AudioDownloadRequest,
+            onResponse: suspend (AudioDownloadResponse) -> Unit,
+            sink: suspend (ByteArray) -> Unit,
+        ): AudioDownloadResponse {
+            onResponse(response)
+            if (response.statusCode in 200..299) sink("audio".encodeToByteArray())
+            return response
+        }
+    }
 
     private class FakeDownloadRepository(
         private val files: OfflineDownloadFileStore,

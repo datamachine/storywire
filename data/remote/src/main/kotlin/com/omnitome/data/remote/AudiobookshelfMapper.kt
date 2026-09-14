@@ -1,5 +1,6 @@
 package com.omnitome.data.remote
 
+import android.net.Uri
 import com.omnitome.model.Book
 import com.omnitome.model.BookMath
 import com.omnitome.model.BookPart
@@ -11,7 +12,9 @@ import com.omnitome.model.source.SourceBookSummary
 import com.omnitome.model.source.SourceIdentity
 import com.omnitome.model.source.SourceLibrary
 import com.omnitome.model.source.SourcePage
+import com.omnitome.model.source.RemoteProvider
 import com.omnitome.model.source.SourcePartRef
+import com.omnitome.playback.RemotePlaybackResolver
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToLong
@@ -167,7 +170,7 @@ class AudiobookshelfMapper(
 
 class AudiobookshelfSource(
     private val coordinator: TokenCoordinator,
-    private val account: SourceAccount,
+    val account: SourceAccount,
     private val mapper: AudiobookshelfMapper = AudiobookshelfMapper(),
 ) : com.omnitome.model.source.BookSource {
     override suspend fun libraries(): List<SourceLibrary> {
@@ -199,6 +202,39 @@ class AudiobookshelfSource(
 
     private companion object {
         const val PAGE_SIZE = 100
+    }
+}
+
+/** Binds Audiobookshelf's source, artwork, playback, and download capabilities to one account. */
+class AudiobookshelfSourceAdapter(
+    private val source: AudiobookshelfSource,
+    private val cover: suspend (SourceBookRef) -> Uri?,
+    override val playbackResolver: RemotePlaybackResolver,
+    override val downloadBackend: RemoteDownloadBackend,
+) : RemoteSourceAdapter {
+    override val provider: RemoteProvider = RemoteProvider.AUDIOBOOKSHELF
+    override val account: SourceAccount = source.account
+
+    init {
+        require(downloadBackend.account == account) { "Download backend account does not match the source account" }
+    }
+
+    override suspend fun libraries(): List<SourceLibrary> = source.libraries()
+
+    override suspend fun books(libraryId: String, page: Int): SourcePage = source.books(libraryId, page)
+
+    override suspend fun book(ref: SourceBookRef): Book {
+        requireAccount(ref)
+        return source.book(ref)
+    }
+
+    override suspend fun cover(ref: SourceBookRef): Uri? {
+        requireAccount(ref)
+        return cover.invoke(ref)
+    }
+
+    private fun requireAccount(ref: SourceBookRef) {
+        require(ref.account == account) { "Source account does not match the active connection" }
     }
 }
 

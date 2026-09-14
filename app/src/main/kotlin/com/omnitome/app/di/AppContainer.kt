@@ -5,7 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.omnitome.data.local.PreferencesStore
 import com.omnitome.data.local.createLocalData
-import com.omnitome.data.remote.AudiobookshelfDownloadBackend
+import com.omnitome.data.remote.RemoteDownloadBackend
 import com.omnitome.app.download.DownloadCoordinator
 import com.omnitome.app.download.DownloadScheduler
 import com.omnitome.app.download.CatalogOfflinePlaybackResolver
@@ -55,7 +55,7 @@ class AppContainer(context: Context) {
     private val downloadScheduler = DownloadScheduler(appContext)
 
     @Volatile
-    var remoteDownloadBackend: AudiobookshelfDownloadBackend? = null
+    var remoteDownloadBackend: RemoteDownloadBackend? = null
         private set
 
     val downloadCoordinator = DownloadCoordinator(

@@ -82,7 +82,7 @@ class AudiobookshelfDownloadTransportTest {
                 .build(),
         )
         val coordinator = TokenCoordinator(client, TestTokenStore(TokenPair("access", "refresh")))
-        return AudiobookshelfDownloadTransport(coordinator, address, account)
+        return AudiobookshelfDownloadTransport(coordinator, address, account) { error("unused") }
     }
 
     private class TestTokenStore(private var pair: TokenPair?) : TokenStore {
