@@ -6,6 +6,7 @@ import java.io.File
 import java.security.KeyStore as JavaKeyStore
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -25,12 +26,14 @@ class KeystoreTokenStoreTest {
     fun setUp() = runBlocking {
         store = KeystoreTokenStore(context)
         store.clear()
+        clearCredentialRecords()
         deleteKey()
     }
 
     @After
     fun tearDown() = runBlocking {
         store.clear()
+        clearCredentialRecords()
         deleteKey()
     }
 
@@ -91,6 +94,37 @@ class KeystoreTokenStoreTest {
         assertNull(store.read())
         assertTrue(store.read("credential:legacy-connection") is AudiobookshelfCredential)
         store.delete("credential:legacy-connection")
+    }
+
+    @Test
+    fun credentialReferencesAreEncryptedAndDeletingOneLeavesTheOtherReadable() = runBlocking {
+        val absRef = "credential:abs"
+        val plexRef = "credential:plex"
+        store.write(absRef, AudiobookshelfCredential(TokenPair("abs-access-secret", "abs-refresh-secret", 1234L)))
+        store.write(plexRef, PlexAccessTokenCredential("plex-access-secret"))
+
+        val ciphertext = context.noBackupFilesDir.listFiles()
+            ?.filter { it.name.startsWith("remote-credential-") }
+            ?.joinToString(separator = "") { it.readBytes().toString(Charsets.UTF_8) }
+            .orEmpty()
+        assertFalse(ciphertext.contains("abs-access-secret"))
+        assertFalse(ciphertext.contains("abs-refresh-secret"))
+        assertFalse(ciphertext.contains("plex-access-secret"))
+
+        val abs = store.read(absRef) as AudiobookshelfCredential
+        val plex = store.read(plexRef) as PlexAccessTokenCredential
+        assertEquals("abs-access-secret", abs.tokens.accessToken)
+        assertEquals("plex-access-secret", plex.accessToken)
+
+        store.delete(absRef)
+        assertNull(store.read(absRef))
+        assertEquals("plex-access-secret", (store.read(plexRef) as PlexAccessTokenCredential).accessToken)
+    }
+
+    private fun clearCredentialRecords() {
+        context.noBackupFilesDir.listFiles()
+            ?.filter { it.name.startsWith("remote-credential-") }
+            ?.forEach { it.delete() }
     }
 
     private fun deleteKey() {

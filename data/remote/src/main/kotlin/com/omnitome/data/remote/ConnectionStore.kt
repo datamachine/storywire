@@ -35,7 +35,21 @@ internal data class LegacyConnectionValues(
     val cleartextAcknowledged: Boolean = false,
 )
 
-private val Context.remoteConnectionDataStore by preferencesDataStore("remote_connection")
+/** Internal seams used by durable migration instrumentation. */
+internal val Context.remoteConnectionDataStore by preferencesDataStore("remote_connection")
+
+internal object RemoteConnectionPreferenceKeys {
+    val CONFIGURATION = stringPreferencesKey("remote_configuration")
+    val MIGRATION_COMPLETE = booleanPreferencesKey("remote_configuration_migrated_v1")
+
+    // Legacy keys. Do not remove until migrations for existing installs are retired.
+    val BASE_URL = stringPreferencesKey("base_url")
+    val CONNECTION_ID = stringPreferencesKey("connection_id")
+    val USERNAME = stringPreferencesKey("username")
+    val USER_ID = stringPreferencesKey("user_id")
+    val LIBRARY_ID = stringPreferencesKey("library_id")
+    val CLEARTEXT_ACKNOWLEDGED = booleanPreferencesKey("cleartext_acknowledged")
+}
 
 /**
  * Persists all non-secret remote connection metadata as one versioned JSON
@@ -46,22 +60,10 @@ class ConnectionStore(
     private val context: Context,
     private val credentialStore: KeystoreTokenStore = KeystoreTokenStore(context),
 ) {
-    private object Keys {
-        val CONFIGURATION = stringPreferencesKey("remote_configuration")
-        val MIGRATION_COMPLETE = booleanPreferencesKey("remote_configuration_migrated_v1")
-
-        // Legacy keys. Do not remove until migrations for existing installs are retired.
-        val BASE_URL = stringPreferencesKey("base_url")
-        val CONNECTION_ID = stringPreferencesKey("connection_id")
-        val USERNAME = stringPreferencesKey("username")
-        val USER_ID = stringPreferencesKey("user_id")
-        val LIBRARY_ID = stringPreferencesKey("library_id")
-        val CLEARTEXT_ACKNOWLEDGED = booleanPreferencesKey("cleartext_acknowledged")
-    }
 
     /** Emits the currently stored document. Call [readConfiguration] to trigger legacy migration. */
     val configuration: Flow<RemoteConfiguration> = context.remoteConnectionDataStore.data.map { values ->
-        RemoteConfigurationCodec.decodeOrNull(values[Keys.CONFIGURATION]) ?: RemoteConfiguration()
+        RemoteConfigurationCodec.decodeOrNull(values[RemoteConnectionPreferenceKeys.CONFIGURATION]) ?: RemoteConfiguration()
     }
 
     /** Compatibility view for the old one-account coordinator. */
@@ -77,8 +79,8 @@ class ConnectionStore(
     suspend fun saveConfiguration(configuration: RemoteConfiguration) {
         val normalized = normalizeForStorage(configuration)
         context.remoteConnectionDataStore.edit { values ->
-            values[Keys.CONFIGURATION] = RemoteConfigurationCodec.encode(normalized)
-            values[Keys.MIGRATION_COMPLETE] = true
+            values[RemoteConnectionPreferenceKeys.CONFIGURATION] = RemoteConfigurationCodec.encode(normalized)
+            values[RemoteConnectionPreferenceKeys.MIGRATION_COMPLETE] = true
         }
     }
 
@@ -86,10 +88,10 @@ class ConnectionStore(
         migrateLegacyIfNeeded()
         var updated: RemoteConfiguration? = null
         context.remoteConnectionDataStore.edit { values ->
-            val current = RemoteConfigurationCodec.decodeOrNull(values[Keys.CONFIGURATION]) ?: RemoteConfiguration()
+            val current = RemoteConfigurationCodec.decodeOrNull(values[RemoteConnectionPreferenceKeys.CONFIGURATION]) ?: RemoteConfiguration()
             updated = normalizeForStorage(transform(current))
-            values[Keys.CONFIGURATION] = RemoteConfigurationCodec.encode(checkNotNull(updated))
-            values[Keys.MIGRATION_COMPLETE] = true
+            values[RemoteConnectionPreferenceKeys.CONFIGURATION] = RemoteConfigurationCodec.encode(checkNotNull(updated))
+            values[RemoteConnectionPreferenceKeys.MIGRATION_COMPLETE] = true
         }
         return checkNotNull(updated)
     }
@@ -149,11 +151,11 @@ class ConnectionStore(
 
     private suspend fun migrateLegacyIfNeeded() {
         val snapshot = context.remoteConnectionDataStore.data.first()
-        if (snapshot[Keys.MIGRATION_COMPLETE] == true) {
+        if (snapshot[RemoteConnectionPreferenceKeys.MIGRATION_COMPLETE] == true) {
             resumeLegacyCredentialRetirement(snapshot)
             return
         }
-        val existing = RemoteConfigurationCodec.decodeOrNull(snapshot[Keys.CONFIGURATION])
+        val existing = RemoteConfigurationCodec.decodeOrNull(snapshot[RemoteConnectionPreferenceKeys.CONFIGURATION])
         val legacy = snapshot.toLegacyConnectionValues()
         val migrated = migrateLegacy(existing ?: RemoteConfiguration(), legacy)
         val credentialCopied = legacy?.let {
@@ -161,9 +163,9 @@ class ConnectionStore(
         } ?: false
         var published = false
         context.remoteConnectionDataStore.edit { values ->
-            if (values[Keys.MIGRATION_COMPLETE] == true) return@edit
-            values[Keys.CONFIGURATION] = RemoteConfigurationCodec.encode(normalizeForStorage(migrated))
-            values[Keys.MIGRATION_COMPLETE] = true
+            if (values[RemoteConnectionPreferenceKeys.MIGRATION_COMPLETE] == true) return@edit
+            values[RemoteConnectionPreferenceKeys.CONFIGURATION] = RemoteConfigurationCodec.encode(normalizeForStorage(migrated))
+            values[RemoteConnectionPreferenceKeys.MIGRATION_COMPLETE] = true
             published = true
         }
         if (published && credentialCopied) credentialStore.retireLegacyCredential()
@@ -171,28 +173,29 @@ class ConnectionStore(
 
     /** Completes the only crash-recoverable post-publication migration step. */
     private suspend fun resumeLegacyCredentialRetirement(snapshot: Preferences) {
-        val configuration = RemoteConfigurationCodec.decodeOrNull(snapshot[Keys.CONFIGURATION]) ?: return
-        configuration.connections.forEach { connection ->
-            if (connection.provider == RemoteProvider.AUDIOBOOKSHELF &&
-                credentialStore.retireLegacyCredentialIfCopied(connection.credentialRef)
-            ) {
-                return
-            }
-        }
+        val configuration = RemoteConfigurationCodec.decodeOrNull(snapshot[RemoteConnectionPreferenceKeys.CONFIGURATION]) ?: return
+        val legacy = snapshot.toLegacyConnectionValues() ?: return
+        val expectedRef = credentialRef(legacy.connectionId)
+        val migratedConnection = configuration.connections.singleOrNull { connection ->
+            connection.connectionId == legacy.connectionId &&
+                connection.provider == RemoteProvider.AUDIOBOOKSHELF &&
+                connection.credentialRef == expectedRef
+        } ?: return
+        credentialStore.retireLegacyCredentialIfCopied(migratedConnection.credentialRef)
     }
 
     private fun Preferences.toLegacyConnectionValues(): LegacyConnectionValues? {
-        val baseUrl = this[Keys.BASE_URL] ?: return null
-        val connectionId = this[Keys.CONNECTION_ID] ?: return null
-        val username = this[Keys.USERNAME] ?: return null
-        val userId = this[Keys.USER_ID] ?: return null
+        val baseUrl = this[RemoteConnectionPreferenceKeys.BASE_URL] ?: return null
+        val connectionId = this[RemoteConnectionPreferenceKeys.CONNECTION_ID] ?: return null
+        val username = this[RemoteConnectionPreferenceKeys.USERNAME] ?: return null
+        val userId = this[RemoteConnectionPreferenceKeys.USER_ID] ?: return null
         return LegacyConnectionValues(
             baseUrl = baseUrl,
             connectionId = connectionId,
             username = username,
             userId = userId,
-            libraryId = this[Keys.LIBRARY_ID],
-            cleartextAcknowledged = this[Keys.CLEARTEXT_ACKNOWLEDGED] ?: false,
+            libraryId = this[RemoteConnectionPreferenceKeys.LIBRARY_ID],
+            cleartextAcknowledged = this[RemoteConnectionPreferenceKeys.CLEARTEXT_ACKNOWLEDGED] ?: false,
         )
     }
 

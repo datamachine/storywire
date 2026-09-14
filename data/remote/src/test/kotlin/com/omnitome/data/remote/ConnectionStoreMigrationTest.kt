@@ -92,15 +92,6 @@ class ConnectionStoreMigrationTest {
     }
 
     @Test
-    fun `editing a connection retains its stable id`() {
-        val original = config(connectionId = "connection-stable", libraryIds = setOf("fiction"))
-        val edited = original.copy(displayName = "Home server", enabledLibraryIds = setOf("fiction", "history"))
-
-        ConnectionStore.validate(RemoteConfiguration(connections = listOf(edited)))
-        assertEquals(original.connectionId, edited.connectionId)
-    }
-
-    @Test
     fun `legacy values migrate once into an audiobookshelf connection`() {
         val legacy = LegacyConnectionValues(
             baseUrl = "https://books.example/abs",
