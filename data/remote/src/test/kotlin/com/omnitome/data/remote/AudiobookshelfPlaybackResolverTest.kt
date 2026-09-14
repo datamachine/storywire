@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
@@ -67,6 +68,26 @@ class AudiobookshelfPlaybackResolverTest {
 
         assertThrows(RemoteSecurityException::class.java) { runBlocking { resolver().openBook(book) } }
         Unit
+    }
+
+    @Test
+    fun `query bearing media route is rejected before it becomes a playback session URI`() = runBlocking {
+        server.enqueue(json("""{"id":"session-1","playMethod":0,"audioTracks":[{"index":0,"duration":1,"contentUrl":"/api/items/item-1/file/audio?token=private-token","mimeType":"audio/mpeg","metadata":{"ino":"audio-1"}}]}"""))
+
+        assertThrows(RemoteSecurityException::class.java) { runBlocking { resolver().openBook(book) } }
+        assertEquals("Bearer access", server.takeRequest().getHeader("Authorization"))
+        Unit
+    }
+
+    @Test
+    fun `token free route retains authenticated media factory`() = runBlocking {
+        server.enqueue(json("""{"id":"session-1","playMethod":0,"audioTracks":[{"index":0,"duration":1,"contentUrl":"/api/items/item-1/file/audio","mimeType":"audio/mpeg","metadata":{"ino":"audio-1"}}]}"""))
+        val resolver = resolver()
+        val session = resolver.openBook(book)
+
+        assertFalse(session.parts.single().uri.contains("?"))
+        assertNotNull(resolver.dataSourceFactory().createDataSource())
+        assertEquals("Bearer access", server.takeRequest().getHeader("Authorization"))
     }
 
     @Test

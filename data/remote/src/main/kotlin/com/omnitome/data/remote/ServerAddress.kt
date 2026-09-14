@@ -60,6 +60,10 @@ class ServerAddress private constructor(
             require(path.startsWith('/')) { "Server media path must be absolute" }
             baseUrl + path.removePrefix("/")
         }
+        val parsed = parseUri(candidate)
+        require(parsed.rawQuery == null && parsed.rawFragment == null) {
+            "Server media path must not contain a query or fragment"
+        }
         require(allows(candidate)) { "Server media path left the configured endpoint" }
         return candidate
     }

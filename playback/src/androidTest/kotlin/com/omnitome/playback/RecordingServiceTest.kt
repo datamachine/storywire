@@ -11,6 +11,7 @@ import com.omnitome.model.source.SourceBookRef
 import com.omnitome.model.source.SourcePartRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,7 +51,7 @@ class RecordingServiceTest {
     }
 
     @Test
-    fun resolvedRemoteItemsKeepCredentialsOutOfMetadataExtras() {
+    fun resolvedRemoteItemsRejectQueryBearingUrisBeforeMediaItemCreation() {
         val sourceBook = SourceBookRef(SourceAccount("connection", "user"), "library", "item")
         val sourcePart = SourcePartRef(sourceBook, "audio")
         val book = localBook().copy(
@@ -73,11 +74,9 @@ class RecordingServiceTest {
             dataSourceFactory = DataSource.Factory { error("not opened") },
         )
 
-        val item = MediaItems.forResolvedSession(book, session).single()
-        val extras = requireNotNull(item.mediaMetadata.extras)
-
-        assertEquals(setOf("catalog-id", "part-id"), extras.keySet().mapTo(mutableSetOf()) { extras.getString(it) })
-        assertFalse(extras.toString().contains("private-token"))
+        assertThrows(IllegalArgumentException::class.java) {
+            MediaItems.forResolvedSession(book, session)
+        }
     }
 
     private fun localBook(): Book = Book(

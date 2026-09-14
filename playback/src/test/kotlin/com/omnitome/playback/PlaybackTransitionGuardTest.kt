@@ -8,10 +8,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import android.net.Uri
 import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -72,69 +75,67 @@ class PlaybackTransitionGuardTest {
     }
 
     @Test
-    fun staleQueuedCloseCannotCloseNewerRemoteSession() = runTest {
-        val expected = remoteSession(FakeResolver(), "session-old", "book-old")
-        val current = remoteSession(FakeResolver(), "session-new", "book-new")
-        var closedSession: RemoteSessionIdentity? = null
-
-        val closed = closeRemoteSessionIfCurrent(
-            expected = expected,
-            current = { current },
-            closeSession = { closedSession = it },
-            clearCurrent = {},
-        )
-
-        assertFalse(closed)
-        assertEquals(null, closedSession)
-    }
-
-    @Test
-    fun matchingCloseUsesResolverThatOpenedSessionWhenIdsCollide() = runTest {
-        val firstResolver = FakeResolver()
-        val secondResolver = FakeResolver()
-        val first = remoteSession(firstResolver, "colliding-session", "book-one")
-        val second = remoteSession(secondResolver, "colliding-session", "book-two")
+    fun collidingSessionsKeepTheirOpenedOwnerFactoryAndCloseIdentity() = runTest {
+        val sourceBook = SourceBookRef(SourceAccount("connection", "user"), "library", "book")
+        val firstDataSource = MarkerDataSource()
+        val secondDataSource = MarkerDataSource()
+        val firstResolver = FakeResolver("colliding-session", DataSource.Factory { firstDataSource })
+        val secondResolver = FakeResolver("colliding-session", DataSource.Factory { secondDataSource })
+        val first = RemoteSessionIdentity(firstResolver, firstResolver.openBook(sourceBook), "book")
         var current: RemoteSessionIdentity? = first
+        val factory = DynamicRemoteDataSourceFactory { current?.session?.dataSourceFactory }
 
-        assertTrue(
+        assertSame(firstDataSource, factory.createDataSource())
+        val second = RemoteSessionIdentity(secondResolver, secondResolver.openBook(sourceBook), "book")
+        current = second
+        assertSame(secondDataSource, factory.createDataSource())
+
+        assertFalse(
             closeRemoteSessionIfCurrent(
                 expected = first,
                 current = { current },
-                closeSession = { identity ->
-                    identity.resolver.closeSession(identity.session)
-                },
+                closeSession = { identity -> identity.resolver.closeSession(identity.session) },
                 clearCurrent = { current = null },
             ),
         )
-
-        assertEquals(listOf(first.session), firstResolver.closed)
+        assertTrue(firstResolver.closed.isEmpty())
         assertTrue(secondResolver.closed.isEmpty())
+
+        assertTrue(
+            closeRemoteSessionIfCurrent(
+                expected = second,
+                current = { current },
+                closeSession = { identity -> identity.resolver.closeSession(identity.session) },
+                clearCurrent = { current = null },
+            ),
+        )
+        assertEquals(listOf(sourceBook), firstResolver.opened)
+        assertEquals(listOf(sourceBook), secondResolver.opened)
+        assertTrue(firstResolver.closed.isEmpty())
+        assertEquals(listOf(second.session), secondResolver.closed)
         assertEquals(null, current)
-        assertFalse(second.matchesCurrent(first))
     }
 
-    private fun remoteSession(
-        resolver: RemotePlaybackResolver,
-        id: String,
-        catalogBookId: String,
-    ) = RemoteSessionIdentity(
-        resolver = resolver,
-        session = ResolvedPlaybackSession(
-            id = id,
-            book = SourceBookRef(SourceAccount("connection", "user"), "library", catalogBookId),
-            parts = emptyList(),
-            dataSourceFactory = DataSource.Factory { error("not opened") },
-        ),
-        catalogBookId = catalogBookId,
-    )
-
-    private class FakeResolver : RemotePlaybackResolver {
+    private class FakeResolver(
+        private val sessionId: String,
+        private val factory: DataSource.Factory,
+    ) : RemotePlaybackResolver {
+        val opened = mutableListOf<SourceBookRef>()
         val closed = mutableListOf<ResolvedPlaybackSession>()
 
-        override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession = error("not opened")
+        override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession =
+            ResolvedPlaybackSession(sessionId, ref, emptyList(), factory).also { opened += ref }
 
         override suspend fun closeSession(session: ResolvedPlaybackSession) {
             closed += session
         }
+    }
+
+    private class MarkerDataSource : DataSource {
+        override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) = Unit
+        override fun open(dataSpec: DataSpec): Long = 0L
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = -1
+        override fun getUri(): Uri? = null
+        override fun close() = Unit
     }
 }

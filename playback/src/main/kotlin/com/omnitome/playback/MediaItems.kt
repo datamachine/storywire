@@ -23,6 +23,9 @@ object MediaItems {
         session: ResolvedPlaybackSession,
     ): List<MediaItem> {
         require(book.parts.size == session.parts.size) { "Resolved playback changed the part count" }
+        require(session.parts.all { it.uri.encodedQuery == null && it.uri.encodedFragment == null }) {
+            "Resolved playback URI must not contain a query or fragment"
+        }
         return session.parts.mapIndexed { index, part ->
             val stablePart = book.parts[index]
             val metadata = metadata(
