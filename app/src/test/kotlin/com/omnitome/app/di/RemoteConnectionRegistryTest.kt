@@ -2,10 +2,14 @@ package com.omnitome.app.di
 
 import com.omnitome.data.remote.RemoteSourceAdapter
 import com.omnitome.data.remote.RemoteConnectionConfig
+import com.omnitome.data.remote.AudioDownloadRequest
+import com.omnitome.data.remote.AudioDownloadResponse
+import com.omnitome.data.remote.RemoteDownloadBackend
 import com.omnitome.model.Book
 import com.omnitome.model.source.RemoteProvider
 import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourcePartRef
 import com.omnitome.model.source.SourceLibrary
 import com.omnitome.model.source.SourcePage
 import com.omnitome.playback.RemotePlaybackResolver
@@ -14,11 +18,13 @@ import androidx.media3.datasource.DataSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteConnectionRegistryTest {
@@ -90,9 +96,33 @@ class RemoteConnectionRegistryTest {
         adapter.awaitBookRequest()
 
         router.remove("late")
-        adapter.releaseBookRequest()
 
-        assertEquals("Remote connection changed while loading books", request.await().exceptionOrNull()?.message)
+        val failure = runCatching { request.await() }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+    }
+
+    @Test
+    fun inFlightDownloadIsCancelledWithItsConnection() = runTest {
+        val router = ConnectionEntryRouter()
+        val adapter = FakeAdapter(SourceAccount("download", "reader"), "download")
+        router.install(adapter)
+        val backend = checkNotNull(router.downloadBackendFor(adapter.account))
+        val request = async {
+            backend.stream(
+                AudioDownloadRequest(
+                    SourcePartRef(SourceBookRef(adapter.account, "library", "book"), "part"),
+                    0L,
+                    null,
+                ),
+                sink = {},
+            )
+        }
+        adapter.awaitDownloadRequest()
+
+        router.remove("download")
+
+        val failure = runCatching { request.await() }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
     }
 
     private class FakeAdapter(
@@ -102,6 +132,7 @@ class RemoteConnectionRegistryTest {
     ) : RemoteSourceAdapter {
         override val provider = RemoteProvider.AUDIOBOOKSHELF
         private var requested = false
+        private var downloadRequested = false
         private var released = false
 
         override suspend fun libraries(): List<SourceLibrary> = listOf(SourceLibrary("library", name))
@@ -115,10 +146,24 @@ class RemoteConnectionRegistryTest {
         override suspend fun book(ref: SourceBookRef): Book = error("unused")
         override suspend fun cover(ref: SourceBookRef) = null
         override val playbackResolver: RemotePlaybackResolver get() = error("unused")
-        override val downloadBackend get() = error("unused")
+        override val downloadBackend: RemoteDownloadBackend = object : RemoteDownloadBackend {
+            override val account = this@FakeAdapter.account
+            override suspend fun refreshBook(ref: SourceBookRef): Book = error("unused")
+            override suspend fun stream(
+                request: AudioDownloadRequest,
+                onResponse: suspend (AudioDownloadResponse) -> Unit,
+                sink: suspend (ByteArray) -> Unit,
+            ): AudioDownloadResponse {
+                downloadRequested = true
+                awaitCancellation()
+            }
+        }
 
         suspend fun awaitBookRequest() {
             while (!requested) delay(1)
+        }
+        suspend fun awaitDownloadRequest() {
+            while (!downloadRequested) delay(1)
         }
         fun releaseBookRequest() { released = true }
     }

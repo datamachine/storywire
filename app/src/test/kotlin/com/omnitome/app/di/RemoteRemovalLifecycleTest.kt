@@ -1,5 +1,8 @@
 package com.omnitome.app.di
 
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookRef
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,9 +46,16 @@ class RemoteRemovalLifecycleTest {
                 events += "delete-index:c"
                 index.remove("c-library")
             },
-            clearArtwork = {
+            preservedArtworkRefs = { preservedIds ->
+                if ("c-offline" in preservedIds) {
+                    setOf(SourceBookRef(SourceAccount("c", "user-c"), "library-c", "offline"))
+                } else {
+                    emptySet()
+                }
+            },
+            clearArtwork = { preservedRefs ->
                 events += "clear-artwork:c"
-                artwork.remove("c-art")
+                if (preservedRefs.isEmpty()) artwork.remove("c-art")
             },
             deleteCredentials = { events += "delete-credentials:c" },
             deleteConfiguration = {
@@ -58,7 +68,7 @@ class RemoteRemovalLifecycleTest {
         assertEquals(setOf("c-offline"), preserved)
         assertEquals(setOf("a-remote", "b-remote", "c-offline"), catalog)
         assertEquals(setOf("a-library", "b-library"), index)
-        assertEquals(setOf("a-art", "b-art"), artwork)
+        assertEquals(setOf("a-art", "b-art", "c-art"), artwork)
         assertEquals(setOf("a", "b"), configuration)
         assertTrue(incompleteTransfers.isEmpty())
         assertEquals(setOf("a", "b"), scheduler)
@@ -77,6 +87,72 @@ class RemoteRemovalLifecycleTest {
                 "delete-config:c",
                 "remove-routing:c",
             ),
+            events,
+        )
+    }
+
+    @Test
+    fun removalRunsEveryCleanupStepAndRemovesRoutingAfterAProblem() = runTest {
+        val events = mutableListOf<String>()
+        var failure: Throwable? = null
+        try {
+            RemoteRemovalLifecycle(
+                cancelEntryWork = { events += "cancel" },
+                closeSessions = { events += "close" },
+                preserveCompletedForAccount = {
+                    events += "preserve"
+                    throw CancellationException("cancelled cleanup")
+                },
+                detachRecords = { events += "detach" },
+                deleteCatalog = { events += "catalog" },
+                invalidateRefreshes = { events += "invalidate" },
+                deleteIndex = { events += "index" },
+                clearArtwork = { events += "artwork" },
+                deleteCredentials = { events += "credentials" },
+                deleteConfiguration = { events += "config" },
+                removeRouting = { events += "routing" },
+            ).run()
+        } catch (error: Throwable) {
+            failure = error
+        }
+
+        assertTrue(failure is RemoteRemovalPreparationException)
+        assertEquals("cancelled cleanup", failure?.cause?.message)
+        assertEquals(
+            listOf("cancel", "close", "preserve"),
+            events,
+        )
+    }
+
+    @Test
+    fun removalContinuesAfterNonCancellationFailure() = runTest {
+        val events = mutableListOf<String>()
+        var failure: Throwable? = null
+        try {
+            RemoteRemovalLifecycle(
+                cancelEntryWork = { events += "cancel" },
+                closeSessions = { events += "close" },
+                preserveCompletedForAccount = {
+                    events += "preserve"
+                    throw IllegalStateException("preservation failed")
+                },
+                detachRecords = { events += "detach" },
+                deleteCatalog = { events += "catalog" },
+                invalidateRefreshes = { events += "invalidate" },
+                deleteIndex = { events += "index" },
+                clearArtwork = { events += "artwork" },
+                deleteCredentials = { events += "credentials" },
+                deleteConfiguration = { events += "config" },
+                removeRouting = { events += "routing" },
+            ).run()
+        } catch (error: Throwable) {
+            failure = error
+        }
+
+        assertTrue(failure is RemoteRemovalPreparationException)
+        assertEquals("preservation failed", failure?.cause?.message)
+        assertEquals(
+            listOf("cancel", "close", "preserve"),
             events,
         )
     }

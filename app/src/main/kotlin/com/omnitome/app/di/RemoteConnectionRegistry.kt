@@ -8,6 +8,8 @@ import com.omnitome.data.remote.AudiobookshelfPlaybackResolver
 import com.omnitome.data.remote.AudiobookshelfServicePlaybackResolver
 import com.omnitome.data.remote.AudiobookshelfSource
 import com.omnitome.data.remote.AudiobookshelfSourceAdapter
+import com.omnitome.data.remote.AudioDownloadRequest
+import com.omnitome.data.remote.AudioDownloadResponse
 import com.omnitome.data.remote.ConnectionStore
 import com.omnitome.data.remote.KeystoreTokenStore
 import com.omnitome.data.remote.createPlexAdapterEntry
@@ -18,6 +20,7 @@ import com.omnitome.data.remote.savePlexAccessToken
 import com.omnitome.data.remote.CredentialAvailability
 import com.omnitome.data.remote.ProviderCredential
 import com.omnitome.data.remote.RemoteConnectionConfig
+import com.omnitome.data.remote.RemoteDownloadBackend
 import com.omnitome.data.remote.RemoteSourceAdapter
 import com.omnitome.data.remote.ServerAddress
 import com.omnitome.data.remote.TokenCoordinator
@@ -39,13 +42,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 enum class RemoteConnectionAuthState { CONNECTED, NEEDS_SIGN_IN, ERROR }
 
@@ -85,14 +90,18 @@ internal class ConnectionEntryRouter {
     private val lock = Mutex()
     private val entries = mutableMapOf<String, RoutedEntry>()
 
-    suspend fun install(adapter: RemoteSourceAdapter) {
+    suspend fun install(adapter: RemoteSourceAdapter, lifecycleJob: Job = Job()) {
         lock.withLock {
-            entries[adapter.account.connectionId] = RoutedEntry(adapter, (entries[adapter.account.connectionId]?.generation ?: 0L) + 1)
+            entries[adapter.account.connectionId] = RoutedEntry(
+                adapter,
+                (entries[adapter.account.connectionId]?.generation ?: 0L) + 1,
+                lifecycleJob,
+            )
         }
     }
 
     suspend fun remove(connectionId: String) {
-        lock.withLock { entries.remove(connectionId) }
+        lock.withLock { entries.remove(connectionId)?.lifecycleJob?.cancel() }
     }
 
     suspend fun adapterFor(account: SourceAccount): RemoteSourceAdapter? = lock.withLock {
@@ -102,7 +111,36 @@ internal class ConnectionEntryRouter {
     suspend fun resolverFor(account: SourceAccount): RemotePlaybackResolver? =
         adapterFor(account)?.playbackResolver
 
-    suspend fun downloadBackendFor(account: SourceAccount) = adapterFor(account)?.downloadBackend
+    suspend fun downloadBackendFor(account: SourceAccount): RemoteDownloadBackend? {
+        val snapshot = lock.withLock {
+            entries[account.connectionId]?.takeIf { it.adapter.account == account }
+        } ?: return null
+        val backend = snapshot.adapter.downloadBackend
+        return object : RemoteDownloadBackend {
+            override val account: SourceAccount = backend.account
+
+            override suspend fun refreshBook(ref: SourceBookRef): Book =
+                runOwned(snapshot) { backend.refreshBook(ref) }
+
+            override suspend fun stream(
+                request: AudioDownloadRequest,
+                onResponse: suspend (AudioDownloadResponse) -> Unit,
+                sink: suspend (ByteArray) -> Unit,
+            ): AudioDownloadResponse = runWithLifecycle(snapshot.lifecycleJob) {
+                backend.stream(request, onResponse, sink)
+            }
+        }
+    }
+
+    suspend fun <T> withAdapter(
+        account: SourceAccount,
+        block: suspend (RemoteSourceAdapter) -> T,
+    ): T {
+        val snapshot = lock.withLock {
+            entries[account.connectionId]?.takeIf { it.adapter.account == account }
+        } ?: error("Remote connection is not active")
+        return runOwned(snapshot, block)
+    }
 
     suspend fun books(account: SourceAccount, libraryId: String, page: Int): Result<SourcePage> =
         request(account, "books") { it.books(libraryId, page) }
@@ -110,7 +148,7 @@ internal class ConnectionEntryRouter {
     suspend fun libraries(connectionId: String): Result<List<SourceLibrary>> {
         val snapshot = lock.withLock { entries[connectionId] } ?: return inactive()
         return try {
-            val result = snapshot.adapter.libraries()
+            val result = runOwned(snapshot) { it.libraries() }
             if (isCurrent(snapshot)) Result.success(result) else changed("libraries")
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -131,7 +169,7 @@ internal class ConnectionEntryRouter {
             entries[account.connectionId]?.takeIf { it.adapter.account == account }
         } ?: return inactive()
         return try {
-            val value = block(snapshot.adapter)
+            val value = runOwned(snapshot, block)
             if (isCurrent(snapshot)) Result.success(value) else changed(operation)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -143,18 +181,41 @@ internal class ConnectionEntryRouter {
     private suspend fun isCurrent(snapshot: RoutedEntry): Boolean = lock.withLock {
         entries[snapshot.adapter.account.connectionId] == snapshot
     }
+    private suspend fun <T> runOwned(
+        snapshot: RoutedEntry,
+        block: suspend (RemoteSourceAdapter) -> T,
+    ): T = runWithLifecycle(snapshot.lifecycleJob) { block(snapshot.adapter) }
+
+    private suspend fun <T> runWithLifecycle(lifecycleJob: Job, block: suspend () -> T): T {
+        val parentContext = currentCoroutineContext()
+        val requestJob = Job(parentContext[Job])
+        val cancellation = lifecycleJob.invokeOnCompletion { cause ->
+            requestJob.cancel(
+                cause as? CancellationException
+                    ?: CancellationException("Remote connection was removed", cause),
+            )
+        }
+        return try {
+            withContext(parentContext + requestJob) { block() }
+        } finally {
+            cancellation.dispose()
+            requestJob.cancel()
+        }
+    }
     private fun <T> inactive(): Result<T> = Result.failure(IllegalStateException("Remote connection is not active"))
     private fun <T> changed(operation: String): Result<T> = Result.failure(IllegalStateException("Remote connection changed while loading $operation"))
-    private data class RoutedEntry(val adapter: RemoteSourceAdapter, val generation: Long)
+    private data class RoutedEntry(val adapter: RemoteSourceAdapter, val generation: Long, val lifecycleJob: Job)
 }
 
 /** Session ids are provider data and may collide; ownership is object-identity based. */
 internal class IdentitySessionOwners<T> {
+    private val lock = Any()
     private val owners = IdentityHashMap<ResolvedPlaybackSession, T>()
-    fun put(session: ResolvedPlaybackSession, owner: T) { owners[session] = owner }
-    fun remove(session: ResolvedPlaybackSession): T? = owners.remove(session)
-    fun entriesMatching(predicate: (T) -> Boolean): List<Pair<ResolvedPlaybackSession, T>> = owners.entries
-        .filter { predicate(it.value) }.map { it.key to it.value }
+    fun put(session: ResolvedPlaybackSession, owner: T) = synchronized(lock) { owners[session] = owner }
+    fun remove(session: ResolvedPlaybackSession): T? = synchronized(lock) { owners.remove(session) }
+    fun entriesMatching(predicate: (T) -> Boolean): List<Pair<ResolvedPlaybackSession, T>> = synchronized(lock) {
+        owners.entries.filter { predicate(it.value) }.map { it.key to it.value }
+    }
 }
 
 /**
@@ -172,26 +233,56 @@ internal class RemoteRemovalLifecycle(
     private val deleteCatalog: suspend (preservedBookIds: Set<String>) -> Unit,
     private val invalidateRefreshes: suspend () -> Unit,
     private val deleteIndex: suspend () -> Unit,
-    private val clearArtwork: suspend () -> Unit,
+    private val clearArtwork: suspend (preservedRefs: Set<SourceBookRef>) -> Unit,
     private val deleteCredentials: suspend () -> Unit,
     private val deleteConfiguration: suspend () -> Unit,
     private val removeRouting: suspend () -> Unit,
+    private val preservedArtworkRefs: suspend (preservedBookIds: Set<String>) -> Set<SourceBookRef> = { emptySet() },
 ) {
     suspend fun run(): Set<String> {
-        cancelEntryWork()
-        closeSessions()
-        val preserved = preserveCompletedForAccount()
-        detachRecords()
-        deleteCatalog(preserved)
-        invalidateRefreshes()
-        deleteIndex()
-        clearArtwork()
-        deleteCredentials()
-        deleteConfiguration()
-        removeRouting()
+        var firstFailure: Throwable? = null
+        suspend fun step(action: suspend () -> Unit) {
+            try {
+                action()
+            } catch (error: Throwable) {
+                if (firstFailure == null) firstFailure = error
+            }
+        }
+
+        step(cancelEntryWork)
+        step(closeSessions)
+        val preserved = try {
+            preserveCompletedForAccount()
+        } catch (error: Throwable) {
+            // Preservation is the one preparation step that cannot be safely continued after a
+            // failure: deleting the catalog with an unknown preserved set could lose offline data.
+            throw RemoteRemovalPreparationException(error)
+        }
+        val preservedRefs = try {
+            preservedArtworkRefs(preserved)
+        } catch (error: Throwable) {
+            throw RemoteRemovalPreparationException(error)
+        }
+        step(detachRecords)
+        step { deleteCatalog(preserved) }
+        step(invalidateRefreshes)
+        step(deleteIndex)
+        step { clearArtwork(preservedRefs) }
+        step(deleteCredentials)
+        step(deleteConfiguration)
+        // Routing/state teardown is deliberately last but must run even when an earlier local
+        // cleanup callback failed, otherwise a cancelled entry can remain visibly active.
+        step(removeRouting)
+        firstFailure?.let { throw it }
         return preserved
     }
 }
+
+/** Signals that removal must be rolled back before any durable source data is deleted. */
+internal class RemoteRemovalPreparationException(cause: Throwable) : IllegalStateException(
+    "Remote connection removal could not prepare preserved offline state",
+    cause,
+)
 
 /** Owns all configured remote accounts; no catalog operation selects an implicit connection. */
 class RemoteConnectionRegistry(
@@ -227,7 +318,7 @@ class RemoteConnectionRegistry(
                 entries[ref.account.connectionId]?.takeIf { it.adapter.account == ref.account && it.config.connectionId !in retiring }
             } ?: error("Remote connection is not active")
             val resolver = entry.adapter.playbackResolver
-            val session = resolver.openBook(ref)
+            val session = router.withAdapter(ref.account) { it.playbackResolver.openBook(ref) }
             val accepted = operations.withLock {
                 if (entries[ref.account.connectionId] === entry && ref.account.connectionId !in retiring) {
                     sessionOwners.put(session, OwnedSession(entry, resolver))
@@ -378,6 +469,7 @@ class RemoteConnectionRegistry(
     suspend fun rename(connectionId: String, displayName: String): Result<Unit> = operations.withLock {
         val cleaned = displayName.trim()
         if (cleaned.isBlank()) return@withLock Result.failure(IllegalArgumentException("Source name cannot be blank"))
+        if (connectionId in retiring) return@withLock Result.failure(IllegalStateException("Remote connection is retiring"))
         val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
             ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
         try {
@@ -391,6 +483,7 @@ class RemoteConnectionRegistry(
     }
 
     suspend fun reconnect(connectionId: String): Result<Unit> = operations.withLock {
+        if (connectionId in retiring) return@withLock Result.failure(IllegalStateException("Remote connection is retiring"))
         val config = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }?.config
             ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
         try {
@@ -422,16 +515,29 @@ class RemoteConnectionRegistry(
                 ?.let { active -> sessionOwners.entriesMatching { it.entry === entry }.any { (session, _) -> session.book == active } } == true
             Result.success(Removal(entry, status, stop, activeBook?.id))
         }.getOrElse { return Result.failure(it) }
+
+        var pendingCancellation: CancellationException? = null
+        var lifecycleFailure: Throwable? = null
+        var preparationFailed = false
         try {
-            if (removal.stopPlayback) runCatching { playbackController.stopAndFlush(removal.expectedCatalogBookId) }
-                .onFailure { if (it is CancellationException) throw it }
-            return operations.withLock {
-                if (entries[connectionId] !== removal.entry || connectionId !in retiring) {
-                    return@withLock Result.failure(IllegalStateException("Remote connection changed while retiring"))
+            withContext(NonCancellable) {
+                val ids = try {
+                    localLibrary.bookIdsForSource(connectionId).toSet()
+                } catch (error: Throwable) {
+                    if (lifecycleFailure == null) lifecycleFailure = error
+                    emptySet()
                 }
-                val ids = localLibrary.bookIdsForSource(connectionId).toSet()
-                // Stop the entry first, then drain only its sessions. Cleanup still
-                // completes if a resolver reports a close failure.
+                if (removal.stopPlayback) {
+                    try {
+                        playbackController.stopAndFlush(removal.expectedCatalogBookId)
+                    } catch (cancelled: CancellationException) {
+                        if (pendingCancellation == null) pendingCancellation = cancelled
+                    } catch (error: Throwable) {
+                        if (lifecycleFailure == null) lifecycleFailure = error
+                    }
+                }
+                // Stop the entry first, then drain only its sessions. The lifecycle itself runs
+                // outside the registry mutex so provider close calls cannot block other sources.
                 val lifecycle = RemoteRemovalLifecycle(
                     cancelEntryWork = { removal.entry?.job?.cancel() },
                     closeSessions = {
@@ -444,33 +550,81 @@ class RemoteConnectionRegistry(
                         }
                     },
                     preserveCompletedForAccount = { preserveOfflineBooksForAccount(connectionId) },
+                    preservedArtworkRefs = { preservedIds ->
+                        val refs = preservedIds.mapNotNull { localLibrary.book(it)?.sourceRef }.toSet()
+                        check(refs.size == preservedIds.size) { "Preserved offline book is missing source metadata" }
+                        refs
+                    },
                     detachRecords = { recordsRepository.detach(ids) },
                     deleteCatalog = { preserved -> localLibrary.deleteBooksForSource(connectionId, preserved) },
                     invalidateRefreshes = { invalidateRefreshesForAccount(connectionId) },
                     deleteIndex = { deleteIndexForAccount(connectionId) },
-                    clearArtwork = { removal.entry?.cleanup?.invoke() },
+                    clearArtwork = { preservedRefs -> removal.entry?.cleanup?.invoke(preservedRefs) },
                     deleteCredentials = { credentials.delete(removal.status.config.credentialRef) },
                     deleteConfiguration = { store.remove(connectionId) },
                     removeRouting = {
-                        router.remove(connectionId)
-                        entries.remove(connectionId)
+                        operations.withLock {
+                            if (entries[connectionId] === removal.entry) {
+                                router.remove(connectionId)
+                                entries.remove(connectionId)
+                                publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
+                            }
+                            retiring.remove(connectionId)
+                        }
                     },
                 )
-                lifecycle.run()
-            publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
-            retiring.remove(connectionId)
-            Result.success(Unit)
+                try {
+                    lifecycle.run()
+                } catch (preparation: RemoteRemovalPreparationException) {
+                    preparationFailed = true
+                    val cause = preparation.cause
+                    if (cause is CancellationException) {
+                        if (pendingCancellation == null) pendingCancellation = cause
+                    } else if (lifecycleFailure == null) {
+                        lifecycleFailure = cause ?: preparation
+                    }
+                } catch (cancelled: CancellationException) {
+                    if (pendingCancellation == null) pendingCancellation = cancelled
+                } catch (error: Throwable) {
+                    if (lifecycleFailure == null) lifecycleFailure = error
+                } finally {
+                    if (preparationFailed) {
+                        restoreAfterFailedRemoval(removal)
+                    } else {
+                        // Even a failed callback must not leave a cancelled entry routable.
+                        operations.withLock {
+                            if (entries[connectionId] === removal.entry) {
+                                router.remove(connectionId)
+                                entries.remove(connectionId)
+                                publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
+                            }
+                            retiring.remove(connectionId)
+                        }
+                    }
+                }
             }
         } catch (cancelled: CancellationException) {
-            operations.withLock { retiring.remove(connectionId) }
-            throw cancelled
-        } catch (error: Exception) {
-            operations.withLock { retiring.remove(connectionId) }
-            return Result.failure(error)
+            if (pendingCancellation == null) pendingCancellation = cancelled
+        } catch (error: Throwable) {
+            if (lifecycleFailure == null) lifecycleFailure = error
         }
+        pendingCancellation?.let { throw it }
+        return lifecycleFailure?.let { Result.failure(it) } ?: Result.success(Unit)
+    }
+
+    private suspend fun restoreAfterFailedRemoval(removal: Removal) = operations.withLock {
+        val entry = removal.entry
+        if (entry != null && entries[removal.status.config.connectionId] === entry) {
+            val restoredJob = Job(scope.coroutineContext[Job])
+            router.install(entry.adapter, restoredJob)
+            entries[removal.status.config.connectionId] = entry.copy(job = restoredJob)
+            publish(_state.value.connections.filterNot { it.config.connectionId == removal.status.config.connectionId } + removal.status)
+        }
+        retiring.remove(removal.status.config.connectionId)
     }
 
     override suspend fun setLibraryEnabled(key: RemoteLibraryKey, enabled: Boolean): Result<Unit> = operations.withLock {
+        if (key.account.connectionId in retiring) return@withLock Result.failure(IllegalStateException("Remote connection is retiring"))
         val status = _state.value.connections.firstOrNull { it.config.connectionId == key.account.connectionId && it.config.userId == key.account.userId }
             ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
         val ids = status.config.enabledLibraryIds.toMutableSet().apply {
@@ -554,8 +708,9 @@ class RemoteConnectionRegistry(
             // close leaves the old entry routable instead of publishing a half-retirement.
             previous.job.cancel()
         }
-        router.install(adapter)
-        entries[config.connectionId] = RegistryEntry(config, adapter, Job(scope.coroutineContext[Job]), built.cleanup)
+        val lifecycleJob = Job(scope.coroutineContext[Job])
+        router.install(adapter, lifecycleJob)
+        entries[config.connectionId] = RegistryEntry(config, adapter, lifecycleJob, built.cleanup)
         val retained = _state.value.connections.filterNot { it.config.connectionId == config.connectionId }
         publish(retained + RemoteConnectionStatus(config, RemoteConnectionAuthState.CONNECTED))
         allowRefreshesForAccount(config.connectionId)
@@ -570,7 +725,10 @@ class RemoteConnectionRegistry(
             val artwork = com.omnitome.data.remote.RemoteArtworkCache(appContext, coordinator, account)
             val resolver = AudiobookshelfServicePlaybackResolver(AudiobookshelfPlaybackResolver(coordinator, address, account))
             val backend = AudiobookshelfDownloadTransport(coordinator, address, account, source::book)
-            BuiltAdapter(AudiobookshelfSourceAdapter(source, artwork::cover, resolver, backend), artwork::clear)
+            BuiltAdapter(
+                AudiobookshelfSourceAdapter(source, artwork::cover, resolver, backend),
+                artwork::clearExcept,
+            )
         }
         RemoteProvider.PLEX -> {
             if (restoredCredential == null && credentials.read(config.credentialRef) == null) {
@@ -602,14 +760,22 @@ class RemoteConnectionRegistry(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                if (failure == null) failure = error else failure?.addSuppressed(error)
+                if (failure == null) failure = error else failure.addSuppressed(error)
             }
         }
         failure?.let { throw it }
     }
     private fun publish(statuses: List<RemoteConnectionStatus>) { _state.value = _state.value.copy(connections = statuses, isBusy = false) }
-    private data class BuiltAdapter(val adapter: RemoteSourceAdapter, val cleanup: suspend () -> Unit)
-    private data class RegistryEntry(val config: RemoteConnectionConfig, val adapter: RemoteSourceAdapter, val job: Job, val cleanup: suspend () -> Unit)
+    private data class BuiltAdapter(
+        val adapter: RemoteSourceAdapter,
+        val cleanup: suspend (preservedRefs: Set<SourceBookRef>) -> Unit,
+    )
+    private data class RegistryEntry(
+        val config: RemoteConnectionConfig,
+        val adapter: RemoteSourceAdapter,
+        val job: Job,
+        val cleanup: suspend (preservedRefs: Set<SourceBookRef>) -> Unit,
+    )
     private data class OwnedSession(val entry: RegistryEntry, val resolver: RemotePlaybackResolver)
     private data class Removal(val entry: RegistryEntry?, val status: RemoteConnectionStatus, val stopPlayback: Boolean, val expectedCatalogBookId: String?)
     private data class PendingPlexAuthorization(val client: PlexAuthClient, val pinId: String, val servers: List<PlexServerResource> = emptyList())

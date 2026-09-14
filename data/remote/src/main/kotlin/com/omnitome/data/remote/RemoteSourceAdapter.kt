@@ -26,7 +26,7 @@ interface RemoteSourceAdapter {
 /** Provider construction boundary: credential decoding stays inside data:remote. */
 class RemoteAdapterEntry(
     val adapter: RemoteSourceAdapter,
-    val clearArtwork: suspend () -> Unit = {},
+    val clearArtwork: suspend (preservedRefs: Set<SourceBookRef>) -> Unit = {},
 )
 
 suspend fun createPlexAdapterEntry(
@@ -45,7 +45,7 @@ suspend fun createPlexAdapterEntry(
         account,
         artwork,
     )
-    return RemoteAdapterEntry(source) { artwork.clear(account) }
+    return RemoteAdapterEntry(source) { preservedRefs -> artwork.clearExcept(account, preservedRefs) }
 }
 
 /** Keeps Plex's credential representation inside data:remote while setup is owned by the app. */

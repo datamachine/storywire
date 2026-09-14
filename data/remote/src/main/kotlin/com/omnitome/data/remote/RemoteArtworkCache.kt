@@ -24,7 +24,9 @@ class RemoteArtworkCache(
     suspend fun cover(ref: SourceBookRef): Uri? = withContext(Dispatchers.IO) {
         require(ref.account == account) { "Source account does not match the active connection" }
         directory.mkdirs()
-        val target = File(directory, "${digest(ref.itemId)}.img")
+        // Include the library coordinate so identical provider item IDs in two libraries
+        // cannot return one another's artwork.
+        val target = File(directory, "${digest(ref.libraryId, ref.itemId)}.img")
         if (target.isFile && target.length() in 1..MAX_COVER_BYTES) return@withContext providerUri(target)
 
         val response = coordinator.authorizedRequest(RemoteRequest.get("items", ref.itemId, "cover"))
@@ -52,8 +54,26 @@ class RemoteArtworkCache(
         }
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        directory.deleteRecursively()
+    suspend fun clear() = clearExcept(emptySet())
+
+    suspend fun clearExcept(preservedRefs: Set<SourceBookRef>) = withContext(Dispatchers.IO) {
+        val retained = preservedRefs
+            .asSequence()
+            .filter { it.account == account }
+            .flatMap { ref ->
+                // Retain the pre-library-key filename too, so already imported offline books
+                // do not lose their cover when upgrading from the first remote cache format.
+                sequenceOf(digest(ref.libraryId, ref.itemId), digest(ref.itemId))
+            }
+            .map { "$it.img" }
+            .toSet()
+        if (retained.isEmpty()) {
+            directory.deleteRecursively()
+            return@withContext
+        }
+        directory.listFiles()?.forEach { file ->
+            if (file.name !in retained) file.deleteRecursively()
+        }
     }
 
     private fun providerUri(file: File): Uri = FileProvider.getUriForFile(
@@ -62,8 +82,8 @@ class RemoteArtworkCache(
         file,
     )
 
-    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray())
+    private fun digest(vararg values: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(values.joinToString("\u0000").toByteArray())
         .joinToString("") { "%02x".format(it) }
 
     private companion object {

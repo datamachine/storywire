@@ -35,9 +35,25 @@ class PlexArtworkCache(context: Context) : PlexArtworkStore {
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
     }
 
-    suspend fun clear(account: SourceAccount) = withContext(Dispatchers.IO) {
-        directories.remove(account.connectionId)?.deleteRecursively()
-            ?: File(context.filesDir, "covers/remote/plex/${account.connectionId}").deleteRecursively()
+    suspend fun clear(account: SourceAccount) = clearExcept(account, emptySet())
+
+    suspend fun clearExcept(account: SourceAccount, preservedRefs: Set<SourceBookRef>) = withContext(Dispatchers.IO) {
+        val retained = preservedRefs
+            .asSequence()
+            .filter { it.account == account }
+            .map { SourceIdentity.bookId(it).substringAfter(':') + ".img" }
+            .toSet()
+        val directory = directories[account.connectionId]
+            ?: File(context.filesDir, "covers/remote/plex/${account.connectionId}")
+        if (retained.isEmpty()) {
+            directory.deleteRecursively()
+            directories.remove(account.connectionId)
+            return@withContext
+        }
+        directory.listFiles()?.forEach { file ->
+            if (file.name !in retained) file.deleteRecursively()
+        }
+        if (!directory.exists()) directories.remove(account.connectionId)
     }
 }
 
