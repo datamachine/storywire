@@ -29,14 +29,15 @@ class RemoteAdapterEntry(
     val clearArtwork: suspend () -> Unit = {},
 )
 
-fun createPlexAdapterEntry(
+suspend fun createPlexAdapterEntry(
     context: android.content.Context,
     config: RemoteConnectionConfig,
-    credential: ProviderCredential,
+    credentialStore: RemoteCredentialStore,
     clientIdentifier: String,
 ): RemoteAdapterEntry {
     require(config.provider == RemoteProvider.PLEX)
-    val token = credential as? PlexAccessTokenCredential ?: error("Plex credentials are unavailable")
+    val token = credentialStore.read(config.credentialRef) as? PlexAccessTokenCredential
+        ?: error("Plex credentials are unavailable")
     val account = SourceAccount(config.connectionId, config.userId)
     val artwork = PlexArtworkCache(context)
     val source = PlexSource(

@@ -354,9 +354,10 @@ class RemoteConnectionRegistry(
             BuiltAdapter(AudiobookshelfSourceAdapter(source, artwork::cover, resolver, backend), artwork::clear)
         }
         RemoteProvider.PLEX -> {
-            val credential = restoredCredential ?: credentials.read(config.credentialRef)
-                ?: throw IllegalStateException("Plex credentials are unavailable")
-            createPlexAdapterEntry(appContext, config, credential, plexClientIdentifier()).let {
+            if (restoredCredential == null && credentials.read(config.credentialRef) == null) {
+                throw IllegalStateException("Plex credentials are unavailable")
+            }
+            createPlexAdapterEntry(appContext, config, credentials, plexClientIdentifier()).let {
                 BuiltAdapter(it.adapter, it.clearArtwork)
             }
         }
