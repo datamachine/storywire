@@ -300,17 +300,7 @@ class RemoteLibraryViewModel(
                 index = container.remoteLibraryIndex,
                 syncer = container.remoteLibraryIndexSyncer,
                 observeImportedIds = { container.libraryRepository.observeSourceBookIds() },
-                syncCoordinator = RemoteLibrarySyncCoordinator(
-                    index = container.remoteLibraryIndex,
-                    syncer = container.remoteLibraryIndexSyncer,
-                    isRefreshAllowed = { key ->
-                        container.remoteCatalogGateway.connections.value.connections.any { status ->
-                            status.config.connectionId == key.account.connectionId &&
-                                status.config.userId == key.account.userId &&
-                                key.libraryId in status.config.enabledLibraryIds
-                        }
-                    },
-                ),
+                syncCoordinator = container.remoteLibrarySyncCoordinator,
             )
         }
     }

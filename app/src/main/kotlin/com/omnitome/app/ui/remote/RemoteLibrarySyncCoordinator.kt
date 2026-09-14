@@ -4,6 +4,7 @@ import com.omnitome.data.local.RemoteLibraryIndex
 import com.omnitome.model.source.RemoteLibraryKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -71,14 +72,27 @@ class RemoteLibrarySyncCoordinator(
         gate.withLock { }
     }
 
+    suspend fun invalidate(connectionId: String) {
+        val keys = mutex.withLock {
+            (inFlight.keys + generations.keys + publicationGates.keys).filter { it.account.connectionId == connectionId }.toSet()
+        }
+        keys.forEach { key -> invalidate(key) }
+    }
+
     private suspend fun refreshShared(key: RemoteLibraryKey, force: Boolean) = mutex.withLock {
-        inFlight[key] ?: workerScope.async {
+        inFlight[key] ?: run {
+            lateinit var created: kotlinx.coroutines.Deferred<RefreshReport>
+            created = workerScope.async(start = CoroutineStart.LAZY) {
             try {
                 refreshOne(key, force, generationFor(key))
             } finally {
-                mutex.withLock { inFlight.remove(key) }
+                    mutex.withLock { if (inFlight[key] === created) inFlight.remove(key) }
             }
-        }.also { inFlight[key] = it }
+            }
+            inFlight[key] = created
+            created.start()
+            created
+        }
     }
 
     private suspend fun generationFor(key: RemoteLibraryKey): Long = mutex.withLock { generations[key] ?: 0L }

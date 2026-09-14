@@ -14,6 +14,7 @@ import com.omnitome.playback.SleepTimer
 import com.omnitome.app.ui.records.RecordsArchiveGateway
 import com.omnitome.app.ui.remote.RemoteCatalogGateway
 import com.omnitome.app.ui.remote.RemoteLibraryIndexSyncer
+import com.omnitome.app.ui.remote.RemoteLibrarySyncCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -86,6 +87,19 @@ class AppContainer(context: Context) {
         fetchPage = { account, libraryId, page -> remoteConnectionRegistry.books(account, libraryId, page) },
     )
 
+    val remoteLibrarySyncCoordinator = RemoteLibrarySyncCoordinator(
+        index = remoteLibraryIndex,
+        syncer = remoteLibraryIndexSyncer,
+        isRefreshAllowed = { key ->
+            remoteConnectionRegistry.connections.value.connections.any { status ->
+                status.config.connectionId == key.account.connectionId &&
+                    status.config.userId == key.account.userId &&
+                    key.libraryId in status.config.enabledLibraryIds
+            }
+        },
+        workerScope = applicationScope,
+    )
+
     val skipIntervalMs = preferencesStore.skipIntervalMs.stateIn(applicationScope, SharingStarted.Eagerly, 30_000L)
     @Volatile
     var contextRewindEnabled: Boolean = true
@@ -102,6 +116,8 @@ class AppContainer(context: Context) {
             playbackController = playbackController,
             preserveOfflineBooksForAccount = { connectionId -> downloadCoordinator.preserveCompletedForAccount(connectionId) },
             deleteIndexForAccount = { connectionId -> localData.remoteIndex.deleteForAccount(connectionId) },
+            invalidateRefreshesForAccount = remoteLibrarySyncCoordinator::invalidate,
+            invalidateRefreshForLibrary = remoteLibrarySyncCoordinator::invalidate,
         )
         downloadCoordinator = DownloadCoordinator(
             downloads = offlineDownloadRepository,

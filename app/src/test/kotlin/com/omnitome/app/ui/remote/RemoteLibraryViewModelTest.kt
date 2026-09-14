@@ -16,6 +16,7 @@ import com.omnitome.model.source.SourceBookSummary
 import com.omnitome.model.source.SourceLibrary
 import com.omnitome.model.source.SourcePage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,7 +141,13 @@ class RemoteLibraryViewModelTest {
     }
 
     private fun viewModel(gateway: FakeGateway, index: FakeIndex): RemoteLibraryViewModel =
-        RemoteLibraryViewModel(gateway, index, syncer(index, gateway), { MutableStateFlow(emptySet()) })
+        RemoteLibraryViewModel(
+            gateway,
+            index,
+            syncer(index, gateway),
+            { MutableStateFlow(emptySet()) },
+            RemoteLibrarySyncCoordinator(index, syncer(index, gateway), workerScope = CoroutineScope(dispatcher)),
+        )
 
     private fun syncer(index: FakeIndex, gateway: FakeGateway = FakeGateway()) = RemoteLibraryIndexSyncer(
         index = index,

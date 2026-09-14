@@ -147,6 +147,8 @@ class RemoteConnectionRegistry(
     private val playbackController: PlaybackController,
     private val preserveOfflineBooksForAccount: suspend (String) -> Set<String> = { emptySet() },
     private val deleteIndexForAccount: suspend (String) -> Unit = {},
+    private val invalidateRefreshesForAccount: suspend (String) -> Unit = {},
+    private val invalidateRefreshForLibrary: suspend (RemoteLibraryKey) -> Unit = {},
 ) : com.omnitome.app.ui.remote.RemoteCatalogGateway {
     private val appContext = context.applicationContext
     private val credentials = KeystoreTokenStore(appContext)
@@ -293,6 +295,7 @@ class RemoteConnectionRegistry(
             val ids = localLibrary.bookIdsForSource(connectionId).toSet()
             recordsRepository.detach(ids)
             localLibrary.deleteBooksForSource(connectionId, preserved)
+            invalidateRefreshesForAccount(connectionId)
             deleteIndexForAccount(connectionId)
             removal.entry?.cleanup?.invoke()
             credentials.delete(removal.status.config.credentialRef)
@@ -320,6 +323,7 @@ class RemoteConnectionRegistry(
             if (enabled) add(key.libraryId) else remove(key.libraryId)
         }
         return@withLock try {
+            if (!enabled) invalidateRefreshForLibrary(key)
             val updated = status.config.copy(enabledLibraryIds = ids)
             store.upsert(updated)
             updateStatus(updated.connectionId) { it.copy(config = updated) }

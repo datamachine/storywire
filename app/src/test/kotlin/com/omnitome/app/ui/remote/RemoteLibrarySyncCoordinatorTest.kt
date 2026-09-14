@@ -6,12 +6,16 @@ import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookSummary
 import com.omnitome.model.source.SourcePage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,11 +122,61 @@ class RemoteLibrarySyncCoordinatorTest {
         val first = async { coordinator.refresh(setOf(key), force = true) }
         started.await()
         val second = async { coordinator.refresh(setOf(key), force = true) }
+        runCurrent()
         release.complete(Unit)
         first.await().getOrThrow()
         second.await().getOrThrow()
 
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun invalidatedOldWorkerCannotRemoveANewerInFlightRefresh() = runTest {
+        val account = SourceAccount("one", "user")
+        val key = RemoteLibraryKey(account, "library")
+        val index = FakeIndex(emptyMap())
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstRelease = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val secondRelease = CompletableDeferred<Unit>()
+        var calls = 0
+        val coordinator = RemoteLibrarySyncCoordinator(
+            index,
+            RemoteLibraryIndexSyncer(index, { _, _, _ ->
+                when (++calls) {
+                    1 -> {
+                        firstStarted.complete(Unit)
+                        withContext(NonCancellable) { firstRelease.await() }
+                    }
+                    2 -> {
+                        secondStarted.complete(Unit)
+                        secondRelease.await()
+                    }
+                    else -> error("A third refresh must join the second in-flight refresh")
+                }
+                Result.success(SourcePage(emptyList(), null))
+            }),
+            workerScope = CoroutineScope(StandardTestDispatcher(testScheduler)),
+        )
+
+        val old = async { coordinator.refresh(setOf(key), force = true) }
+        runCurrent()
+        firstStarted.await()
+        coordinator.invalidate(key)
+        val current = async { coordinator.refresh(setOf(key), force = true) }
+        runCurrent()
+        secondStarted.await()
+        firstRelease.complete(Unit)
+        runCurrent()
+        val joined = async { coordinator.refresh(setOf(key), force = true) }
+        runCurrent()
+        secondRelease.complete(Unit)
+        runCurrent()
+        current.await().getOrThrow()
+        joined.await().getOrThrow()
+        runCatching { old.await() }
+
+        assertEquals(2, calls)
     }
 
     private class FakeIndex(private val timestamps: Map<String, Long?>) : RemoteLibraryIndex {
