@@ -3,27 +3,30 @@ package com.omnitome.app.ui.remote
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.omnitome.app.di.RemoteConnectionState
+import com.omnitome.app.di.RemoteConnectionAuthState
+import com.omnitome.app.di.RemoteConnectionStatus
 import com.omnitome.app.di.appViewModelFactory
+import com.omnitome.data.local.IndexedSourceBook
 import com.omnitome.data.local.RemoteLibraryIndex
 import com.omnitome.data.remote.NotAuthenticatedException
 import com.omnitome.data.remote.RemoteHttpException
 import com.omnitome.data.remote.RemoteSecurityException
 import com.omnitome.data.remote.RemoteUnsupportedPlaybackException
-import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.RemoteBrowseFilter
 import com.omnitome.model.source.RemoteLibraryKey
+import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookSummary
 import com.omnitome.model.source.SourceIdentity
-import com.omnitome.model.source.SourceLibrary
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -31,9 +34,21 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+data class RemoteLibraryUiLibrary(
+    val key: RemoteLibraryKey,
+    val name: String,
+    val connectionName: String,
+    val enabled: Boolean,
+) {
+    /** Compatibility for the legacy picker; callers requiring identity must use [key]. */
+    val id: String get() = key.libraryId
+}
+
 data class RemoteLibraryUiState(
-    val libraries: List<SourceLibrary> = emptyList(),
-    val selectedLibraryId: String? = null,
+    val connections: List<RemoteConnectionStatus> = emptyList(),
+    val libraries: List<RemoteLibraryUiLibrary> = emptyList(),
+    val filter: RemoteBrowseFilter = RemoteBrowseFilter.All,
+    val indexedBooks: List<IndexedSourceBook> = emptyList(),
     val books: List<SourceBookSummary> = emptyList(),
     val searchQuery: String = "",
     val isLoading: Boolean = false,
@@ -41,6 +56,7 @@ data class RemoteLibraryUiState(
     val lastSyncedAtMs: Long? = null,
     val isStale: Boolean = false,
     val neverSynced: Boolean = false,
+    val syncStatuses: Map<RemoteLibraryKey, RemoteLibrarySyncStatus> = emptyMap(),
     val importingIds: Set<String> = emptySet(),
     val importedIds: Set<String> = emptySet(),
     val importErrors: Map<String, String> = emptyMap(),
@@ -48,117 +64,130 @@ data class RemoteLibraryUiState(
     val coverLoadingIds: Set<String> = emptySet(),
     val errorMessage: String? = null,
     val syncErrorMessage: String? = null,
-)
+) {
+    /** Derived from [filter], rather than a separately mutable selected library. */
+    val selectedLibraryId: String? get() = (filter as? RemoteBrowseFilter.Library)?.key?.libraryId
+}
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class RemoteLibraryViewModel(
     private val gateway: RemoteCatalogGateway,
     private val index: RemoteLibraryIndex,
     private val syncer: RemoteLibraryIndexSyncer,
-    private val observeImportedIds: (String) -> Flow<Set<String>>,
+    private val observeImportedIds: () -> Flow<Set<String>>,
+    private val syncCoordinator: RemoteLibrarySyncCoordinator = RemoteLibrarySyncCoordinator(index, syncer),
 ) : ViewModel() {
     private val _catalog = MutableStateFlow(RemoteLibraryUiState())
+    private val selectedFilter = MutableStateFlow<RemoteBrowseFilter>(RemoteBrowseFilter.All)
+    private val query = MutableStateFlow("")
+    private val discoveryRequested = mutableSetOf<String>()
 
     val catalog: StateFlow<RemoteLibraryUiState> = _catalog.asStateFlow()
     val connection: StateFlow<RemoteConnectionState> = gateway.connections
 
-    private var loadedConnectionId: String? = null
-    private var indexJob: Job? = null
-    private var syncJob: Job? = null
-    private var importedJob: Job? = null
-
     init {
         viewModelScope.launch {
             gateway.connections.collectLatest { state ->
-                val status = state.connections.firstOrNull { it.authState == com.omnitome.app.di.RemoteConnectionAuthState.CONNECTED }
-                val config = status?.config
-                if (status == null || config == null) {
-                    reset()
-                } else if (loadedConnectionId != config.connectionId) {
-                    loadedConnectionId = config.connectionId
-                    _catalog.value = RemoteLibraryUiState()
-                    loadLibraries(SourceAccount(config.connectionId, config.userId), config.enabledLibraryIds.firstOrNull())
+                state.connections
+                    .filter { it.authState == RemoteConnectionAuthState.CONNECTED }
+                    .filter { discoveryRequested.add(it.config.connectionId) }
+                    .forEach { status ->
+                        // Registry publishes the resulting discovered-library projection.
+                        viewModelScope.launch { gateway.libraries(status.config.connectionId) }
+                    }
+                val libraries = state.connections.flatMap { status ->
+                    val account = SourceAccount(status.config.connectionId, status.config.userId)
+                    status.discoveredLibraries.map { library ->
+                        RemoteLibraryUiLibrary(
+                            key = RemoteLibraryKey(account, library.id),
+                            name = library.name,
+                            connectionName = status.config.displayName,
+                            enabled = library.id in status.config.enabledLibraryIds,
+                        )
+                    }
+                }
+                val validFilter = selectedFilter.value.takeIf { filter -> filter.isValidAgainst(state.connections, libraries) }
+                    ?: RemoteBrowseFilter.All
+                if (validFilter != selectedFilter.value) selectedFilter.value = validFilter
+                _catalog.update {
+                    it.copy(
+                        connections = state.connections,
+                        libraries = libraries,
+                        filter = validFilter,
+                        errorMessage = state.errorMessage ?: it.errorMessage,
+                    )
+                }
+                // Room is a projection of discovery; configuration remains the enabled authority.
+                libraries.forEach { library ->
+                    index.replaceLibraryMetadata(
+                        library.key.account,
+                        com.omnitome.model.source.SourceLibrary(library.id, library.name),
+                        library.connectionName,
+                        library.enabled,
+                    )
+                }
+                refreshLibraries(keysFor(validFilter, libraries), force = false)
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                selectedFilter,
+                query.map(String::trim).debounce(SEARCH_DEBOUNCE_MS).distinctUntilChanged(),
+            ) { filter, search -> filter to search }
+                .flatMapLatest { (filter, search) -> index.observe(filter, search, offset = 0, limit = PAGE_SIZE) }
+                .collect { rows ->
+                    _catalog.update { it.copy(indexedBooks = rows, books = rows.map(IndexedSourceBook::summary)) }
+                }
+        }
+        viewModelScope.launch {
+            observeImportedIds().collect { ids -> _catalog.update { it.copy(importedIds = ids) } }
+        }
+        viewModelScope.launch {
+            syncCoordinator.statuses.collect { statuses ->
+                _catalog.update {
+                    val failures = statuses.values.filterIsInstance<RemoteLibrarySyncStatus.Failed>()
+                    it.copy(
+                        syncStatuses = statuses,
+                        isSyncing = statuses.values.any { status -> status is RemoteLibrarySyncStatus.Refreshing },
+                        syncErrorMessage = failures.firstOrNull()?.error?.toUserMessage(),
+                    )
                 }
             }
         }
     }
 
-    fun setSearchQuery(query: String) {
-        _catalog.update { it.copy(searchQuery = query) }
+    fun setSearchQuery(value: String) {
+        query.value = value
+        _catalog.update { it.copy(searchQuery = value) }
     }
 
-    fun refresh() {
-        val config = connection.value.connections.firstOrNull { it.authState == com.omnitome.app.di.RemoteConnectionAuthState.CONNECTED }?.config ?: return
-        val libraryId = _catalog.value.selectedLibraryId
-        if (libraryId == null) {
-            viewModelScope.launch { loadLibraries(SourceAccount(config.connectionId, config.userId), config.enabledLibraryIds.firstOrNull()) }
-            return
-        }
-        if (_catalog.value.isSyncing) return
-        startSync(SourceAccount(config.connectionId, config.userId), libraryId)
+    fun selectFilter(filter: RemoteBrowseFilter) {
+        selectedFilter.value = filter
+        _catalog.update { it.copy(filter = filter, errorMessage = null) }
     }
 
+    fun selectLibrary(key: RemoteLibraryKey) = selectFilter(RemoteBrowseFilter.Library(key))
+
+    /** Retained only for the old single-library picker until it is replaced by the source UI. */
     fun selectLibrary(libraryId: String) {
-        if (_catalog.value.isLoading) return
-        val config = connection.value.connections.firstOrNull { it.authState == com.omnitome.app.di.RemoteConnectionAuthState.CONNECTED }?.config ?: return
-        viewModelScope.launch {
-            val account = SourceAccount(config.connectionId, config.userId)
-            val result = gateway.setLibraryEnabled(RemoteLibraryKey(account, libraryId), true)
-            if (result.isFailure) {
-                showError(result.exceptionOrNull())
-                return@launch
-            }
-            _catalog.update {
-                it.copy(
-                    selectedLibraryId = libraryId,
-                    books = emptyList(),
-                    searchQuery = "",
-                    lastSyncedAtMs = null,
-                    isStale = false,
-                    neverSynced = true,
-                    syncErrorMessage = null,
-                    errorMessage = null,
-                    importErrors = emptyMap(),
-                    coverUris = emptyMap(),
-                    coverLoadingIds = emptySet(),
-                )
-            }
-            startIndex(account, libraryId)
-        }
+        _catalog.value.libraries.firstOrNull { it.id == libraryId }?.let { selectLibrary(it.key) }
     }
+
+    fun refresh() = refreshLibraries(keysFor(selectedFilter.value, _catalog.value.libraries), force = true)
 
     fun importBook(summary: SourceBookSummary) {
         val id = SourceIdentity.bookId(summary.ref)
-        val state = _catalog.value
-        if (id in state.importedIds || id in state.importingIds) return
-        _catalog.update {
-            it.copy(
-                importingIds = it.importingIds + id,
-                importErrors = it.importErrors - id,
-                errorMessage = null,
-            )
-        }
+        if (id in _catalog.value.importedIds || id in _catalog.value.importingIds) return
+        _catalog.update { it.copy(importingIds = it.importingIds + id, importErrors = it.importErrors - id, errorMessage = null) }
         viewModelScope.launch {
             try {
-                val result = gateway.importBook(summary.ref)
-                result.onSuccess {
-                    _catalog.update { current ->
-                        current.copy(
-                            importingIds = current.importingIds - id,
-                            importedIds = current.importedIds + id,
-                            importErrors = current.importErrors - id,
-                        )
-                    }
+                gateway.importBook(summary.ref).onSuccess {
+                    _catalog.update { current -> current.copy(importingIds = current.importingIds - id, importedIds = current.importedIds + id) }
                 }.onFailure { error ->
-                    _catalog.update { current ->
-                        current.copy(
-                            importingIds = current.importingIds - id,
-                            importErrors = current.importErrors + (id to error.toUserMessage()),
-                        )
-                    }
+                    _catalog.update { current -> current.copy(importingIds = current.importingIds - id, importErrors = current.importErrors + (id to error.toUserMessage())) }
                 }
             } catch (cancelled: CancellationException) {
-                _catalog.update { current -> current.copy(importingIds = current.importingIds - id) }
+                _catalog.update { it.copy(importingIds = it.importingIds - id) }
                 throw cancelled
             }
         }
@@ -166,139 +195,76 @@ class RemoteLibraryViewModel(
 
     fun loadCover(summary: SourceBookSummary) {
         val id = SourceIdentity.bookId(summary.ref)
-        val state = _catalog.value
-        if (id in state.coverUris || id in state.coverLoadingIds) return
+        if (id in _catalog.value.coverUris || id in _catalog.value.coverLoadingIds) return
         _catalog.update { it.copy(coverLoadingIds = it.coverLoadingIds + id) }
         viewModelScope.launch {
-            gateway.cover(summary.ref)
-                .onSuccess { uri ->
-                    _catalog.update { current ->
-                        current.copy(
-                            coverLoadingIds = current.coverLoadingIds - id,
-                            coverUris = uri?.let { current.coverUris + (id to it) } ?: current.coverUris,
-                        )
-                    }
-                }
-                .onFailure {
-                    _catalog.update { current -> current.copy(coverLoadingIds = current.coverLoadingIds - id) }
-                }
+            gateway.cover(summary.ref).onSuccess { uri ->
+                _catalog.update { current -> current.copy(coverLoadingIds = current.coverLoadingIds - id, coverUris = uri?.let { current.coverUris + (id to it) } ?: current.coverUris) }
+            }.onFailure { _catalog.update { it.copy(coverLoadingIds = it.coverLoadingIds - id) } }
         }
     }
 
-    fun clearError() {
-        _catalog.update { it.copy(errorMessage = null, syncErrorMessage = null) }
-    }
+    fun clearError() = _catalog.update { it.copy(errorMessage = null, syncErrorMessage = null) }
 
-    private suspend fun loadLibraries(account: SourceAccount, preferredLibraryId: String?) {
-        _catalog.update { it.copy(isLoading = true, errorMessage = null) }
-        val result = gateway.libraries(account.connectionId)
-        result.onSuccess { libraries ->
-            val selected = preferredLibraryId?.takeIf { id -> libraries.any { it.id == id } }
-                ?: libraries.firstOrNull()?.id
-            _catalog.update { it.copy(libraries = libraries, selectedLibraryId = selected, isLoading = false) }
-            if (selected != null) startIndex(account, selected)
-        }.onFailure { error ->
-            _catalog.update { it.copy(isLoading = false, errorMessage = error.toUserMessage()) }
-        }
-    }
-
-    private fun startIndex(account: SourceAccount, libraryId: String) {
-        indexJob?.cancel()
-        syncJob?.cancel()
-        importedJob?.cancel()
-        indexJob = viewModelScope.launch {
-            _catalog.map { it.searchQuery }
-                .distinctUntilChanged()
-                .debounce(SEARCH_DEBOUNCE_MS)
-                .flatMapLatest { query ->
-                    if (query.isBlank()) index.observeLibrary(account, libraryId)
-                    else index.search(account, libraryId, query)
-                }
-                .collect { books -> _catalog.update { it.copy(books = books) } }
-        }
-        importedJob = viewModelScope.launch {
-            observeImportedIds(account.connectionId).collect { ids ->
-                _catalog.update { it.copy(importedIds = ids) }
-            }
-        }
+    private fun refreshLibraries(keys: Set<RemoteLibraryKey>, force: Boolean) {
+        if (keys.isEmpty()) return
         viewModelScope.launch {
-            val lastSuccess = index.lastSuccessAtMs(account, libraryId)
-            if (_catalog.value.selectedLibraryId != libraryId) return@launch
-            val stale = syncer.isStale(lastSuccess)
-            _catalog.update {
-                it.copy(
-                    lastSyncedAtMs = lastSuccess,
-                    isStale = stale,
-                    neverSynced = lastSuccess == null,
-                )
-            }
-            if (stale) startSync(account, libraryId)
-        }
-    }
-
-    private fun startSync(account: SourceAccount, libraryId: String) {
-        if (syncJob?.isActive == true) return
-        syncJob = viewModelScope.launch {
-            _catalog.update { it.copy(isSyncing = true, syncErrorMessage = null) }
-            try {
-                syncer.sync(account, libraryId)
-                    .onSuccess { outcome ->
-                        _catalog.update {
-                            it.copy(
-                                isSyncing = false,
-                                lastSyncedAtMs = outcome.syncedAtMs,
-                                isStale = false,
-                                neverSynced = false,
-                                syncErrorMessage = null,
-                            )
-                        }
-                    }
-                    .onFailure { error ->
-                        _catalog.update { it.copy(isSyncing = false, syncErrorMessage = error.toUserMessage()) }
-                    }
-            } catch (cancelled: CancellationException) {
-                _catalog.update { it.copy(isSyncing = false) }
-                throw cancelled
+            syncCoordinator.refresh(keys, force).onFailure { error ->
+                if (error !is CancellationException) _catalog.update { it.copy(syncErrorMessage = error.toUserMessage()) }
             }
         }
     }
 
-    private fun reset() {
-        loadedConnectionId = null
-        indexJob?.cancel()
-        syncJob?.cancel()
-        importedJob?.cancel()
-        _catalog.value = RemoteLibraryUiState()
+    private fun keysFor(filter: RemoteBrowseFilter, libraries: List<RemoteLibraryUiLibrary>): Set<RemoteLibraryKey> = when (filter) {
+        RemoteBrowseFilter.All -> libraries.filter(RemoteLibraryUiLibrary::enabled).map(RemoteLibraryUiLibrary::key).toSet()
+        is RemoteBrowseFilter.Connection -> libraries.filter { it.enabled && it.key.account.connectionId == filter.connectionId }
+            .map(RemoteLibraryUiLibrary::key).toSet()
+        is RemoteBrowseFilter.Library -> libraries.filter { it.enabled && it.key == filter.key }.map(RemoteLibraryUiLibrary::key).toSet()
     }
 
-    private fun showError(error: Throwable?) {
-        _catalog.update { it.copy(errorMessage = error.toUserMessage()) }
+    private fun RemoteBrowseFilter.isValidAgainst(
+        connections: List<RemoteConnectionStatus>,
+        libraries: List<RemoteLibraryUiLibrary>,
+    ): Boolean = when (this) {
+        RemoteBrowseFilter.All -> true
+        is RemoteBrowseFilter.Connection -> connections.any { it.config.connectionId == connectionId }
+        is RemoteBrowseFilter.Library -> libraries.any { it.key == key && it.enabled }
     }
 
     private fun Throwable?.toUserMessage(): String = when (this) {
-        is NotAuthenticatedException -> "Your Audiobookshelf session expired. Reconnect in Settings."
+        is NotAuthenticatedException -> "Your remote session expired. Reconnect in Settings."
         is RemoteHttpException -> when (statusCode) {
-            401, 403 -> "Audiobookshelf rejected this account or permission."
-            404 -> "Audiobookshelf could not find that library."
-            else -> "Audiobookshelf returned an HTTP $statusCode error."
+            401, 403 -> "The remote server rejected this account or permission."
+            404 -> "The remote server could not find that library."
+            else -> "The remote server returned an HTTP $statusCode error."
         }
         is RemoteSecurityException -> "The server returned an unsafe media address."
         is RemoteUnsupportedPlaybackException -> "This audiobook cannot be played directly by the server."
-        is IOException -> "Could not reach Audiobookshelf. Check the address and network path."
-        else -> "Audiobookshelf request failed. Try again."
+        is IOException -> "Could not reach the remote server. Check the address and network path."
+        else -> "Remote request failed. Try again."
     }.take(180)
 
     companion object {
         private const val SEARCH_DEBOUNCE_MS = 250L
+        const val PAGE_SIZE = 60
 
         val factory = appViewModelFactory { container ->
             RemoteLibraryViewModel(
                 gateway = container.remoteCatalogGateway,
                 index = container.remoteLibraryIndex,
                 syncer = container.remoteLibraryIndexSyncer,
-                observeImportedIds = { connectionId ->
-                    container.libraryRepository.observeImportedSourceBookIds(connectionId)
-                },
+                observeImportedIds = { container.libraryRepository.observeSourceBookIds() },
+                syncCoordinator = RemoteLibrarySyncCoordinator(
+                    index = container.remoteLibraryIndex,
+                    syncer = container.remoteLibraryIndexSyncer,
+                    isRefreshAllowed = { key ->
+                        container.remoteCatalogGateway.connections.value.connections.any { status ->
+                            status.config.connectionId == key.account.connectionId &&
+                                status.config.userId == key.account.userId &&
+                                key.libraryId in status.config.enabledLibraryIds
+                        }
+                    },
+                ),
             )
         }
     }

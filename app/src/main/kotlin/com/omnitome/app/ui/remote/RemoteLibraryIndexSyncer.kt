@@ -9,6 +9,9 @@ import kotlinx.coroutines.ensureActive
 
 data class IndexSyncOutcome(val bookCount: Int, val syncedAtMs: Long)
 
+/** A lifecycle change invalidated a completed fetch before it could replace cached rows. */
+internal class IndexPublicationInvalidatedException : IllegalStateException()
+
 class RemoteLibraryIndexSyncer(
     private val index: RemoteLibraryIndex,
     private val fetchPage: suspend (account: SourceAccount, libraryId: String, page: Int) -> Result<SourcePage>,
@@ -16,28 +19,33 @@ class RemoteLibraryIndexSyncer(
     private val staleAfterMs: Long = DEFAULT_STALE_AFTER_MS,
     private val maxPages: Int = DEFAULT_MAX_PAGES,
 ) {
-    constructor(
-        index: RemoteLibraryIndex,
-        fetchPage: suspend (libraryId: String, page: Int) -> Result<SourcePage>,
-        now: () -> Long = System::currentTimeMillis,
-        staleAfterMs: Long = DEFAULT_STALE_AFTER_MS,
-        maxPages: Int = DEFAULT_MAX_PAGES,
-    ) : this(index, { _, libraryId, page -> fetchPage(libraryId, page) }, now, staleAfterMs, maxPages)
     fun isStale(lastSuccessAtMs: Long?): Boolean =
         lastSuccessAtMs == null || now() - lastSuccessAtMs > staleAfterMs
 
-    suspend fun sync(account: SourceAccount, libraryId: String): Result<IndexSyncOutcome> {
+    suspend fun sync(
+        account: SourceAccount,
+        libraryId: String,
+        canPublish: suspend () -> Boolean = { true },
+    ): Result<IndexSyncOutcome> {
         val accumulated = mutableListOf<SourceBookSummary>()
         var page = 0
+        val seenPages = mutableSetOf<Int>()
         while (true) {
             if (page >= maxPages) {
                 return Result.failure(IllegalStateException("Remote library index exceeded $maxPages pages"))
             }
+            if (!seenPages.add(page)) {
+                return Result.failure(IllegalStateException("Remote library index repeated page $page"))
+            }
             currentCoroutineContext().ensureActive()
             val sourcePage = fetchPage(account, libraryId, page).getOrElse { return Result.failure(it) }
             accumulated += sourcePage.items
-            page = sourcePage.nextPage ?: break
+            val next = sourcePage.nextPage ?: break
+            if (next < 0) return Result.failure(IllegalStateException("Remote library index returned invalid page $next"))
+            page = next
         }
+        currentCoroutineContext().ensureActive()
+        if (!canPublish()) return Result.failure(IndexPublicationInvalidatedException())
         val syncedAtMs = now()
         index.replaceLibrary(account, libraryId, accumulated, syncedAtMs)
         return Result.success(IndexSyncOutcome(accumulated.size, syncedAtMs))

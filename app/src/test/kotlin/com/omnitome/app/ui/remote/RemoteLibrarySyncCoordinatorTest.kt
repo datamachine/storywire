@@ -1,0 +1,110 @@
+package com.omnitome.app.ui.remote
+
+import com.omnitome.data.local.RemoteLibraryIndex
+import com.omnitome.model.source.RemoteLibraryKey
+import com.omnitome.model.source.SourceAccount
+import com.omnitome.model.source.SourceBookSummary
+import com.omnitome.model.source.SourcePage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RemoteLibrarySyncCoordinatorTest {
+    @Test
+    fun refreshesOnlyStaleEnabledLibrariesAndReportsPartialFailures() = runTest {
+        val account = SourceAccount("one", "user")
+        val stale = RemoteLibraryKey(account, "stale")
+        val fresh = RemoteLibraryKey(account, "fresh")
+        val failing = RemoteLibraryKey(account, "failing")
+        val now = RemoteLibraryIndexSyncer.DEFAULT_STALE_AFTER_MS + 1L
+        val index = FakeIndex(mapOf("stale" to 0L, "fresh" to now, "failing" to null))
+        val syncer = RemoteLibraryIndexSyncer(
+            index = index,
+            fetchPage = { _, library, _ ->
+                if (library == "failing") Result.failure(IllegalStateException("offline"))
+                else Result.success(SourcePage(emptyList(), null))
+            },
+            now = { now },
+        )
+        val coordinator = RemoteLibrarySyncCoordinator(
+            index = index,
+            syncer = syncer,
+            isRefreshAllowed = { true },
+        )
+
+        val report = coordinator.refresh(setOf(stale, fresh, failing), force = false).getOrThrow()
+
+        assertEquals(setOf(stale), report.succeeded)
+        assertTrue(failing in report.failures)
+        assertTrue(fresh in report.skipped)
+        assertEquals(listOf("stale"), index.replacedLibraries)
+    }
+
+    @Test
+    fun refreshCapsConcurrentLibrariesAtTwo() = runTest {
+        val account = SourceAccount("one", "user")
+        val keys = setOf("a", "b", "c").map { RemoteLibraryKey(account, it) }.toSet()
+        val index = FakeIndex(emptyMap())
+        val release = CompletableDeferred<Unit>()
+        val twoStarted = CompletableDeferred<Unit>()
+        var inFlight = 0
+        var peak = 0
+        val coordinator = RemoteLibrarySyncCoordinator(
+            index,
+            RemoteLibraryIndexSyncer(index, { _, _, _ ->
+                inFlight++
+                peak = maxOf(peak, inFlight)
+                if (inFlight == 2) twoStarted.complete(Unit)
+                try { release.await(); Result.success(SourcePage(emptyList(), null)) }
+                finally { inFlight-- }
+            }),
+        )
+
+        val refresh = async { coordinator.refresh(keys, force = true) }
+        runCurrent()
+        twoStarted.await()
+        assertEquals(2, peak)
+        release.complete(Unit)
+        refresh.await().getOrThrow()
+    }
+
+    @Test
+    fun disabledLibraryDoesNotPublishCompletedFetch() = runTest {
+        val account = SourceAccount("one", "user")
+        val key = RemoteLibraryKey(account, "library")
+        val index = FakeIndex(emptyMap())
+        var allowed = true
+        val coordinator = RemoteLibrarySyncCoordinator(
+            index,
+            RemoteLibraryIndexSyncer(index, { _, _, _ ->
+                allowed = false
+                Result.success(SourcePage(emptyList(), null))
+            }),
+            isRefreshAllowed = { allowed },
+        )
+
+        val report = coordinator.refresh(setOf(key), force = true).getOrThrow()
+
+        assertTrue(key in report.skipped)
+        assertTrue(index.replacedLibraries.isEmpty())
+    }
+
+    private class FakeIndex(private val timestamps: Map<String, Long?>) : RemoteLibraryIndex {
+        val replacedLibraries = mutableListOf<String>()
+        override fun observeLibrary(account: SourceAccount, libraryId: String): Flow<List<SourceBookSummary>> = MutableStateFlow(emptyList())
+        override fun search(account: SourceAccount, libraryId: String, query: String): Flow<List<SourceBookSummary>> = MutableStateFlow(emptyList())
+        override suspend fun lastSuccessAtMs(account: SourceAccount, libraryId: String): Long? = timestamps[libraryId]
+        override suspend fun replaceLibrary(account: SourceAccount, libraryId: String, books: List<SourceBookSummary>, syncedAtMs: Long) {
+            replacedLibraries += libraryId
+        }
+        override suspend fun deleteForAccount(connectionId: String) = Unit
+    }
+}

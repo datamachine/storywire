@@ -28,7 +28,7 @@ class RemoteLibraryIndexSyncerTest {
             0 to Result.success(SourcePage(listOf(summary("a"), summary("b")), nextPage = 1)),
             1 to Result.success(SourcePage(listOf(summary("c")), nextPage = null)),
         )
-        val syncer = RemoteLibraryIndexSyncer(index, { _, page -> pages.getValue(page) }, now = { 500L })
+        val syncer = RemoteLibraryIndexSyncer(index, { _, _, page -> pages.getValue(page) }, now = { 500L })
 
         val result = syncer.sync(account, "lib")
 
@@ -42,7 +42,7 @@ class RemoteLibraryIndexSyncerTest {
         val index = FakeIndex()
         val syncer = RemoteLibraryIndexSyncer(
             index,
-            { _, page -> if (page == 0) Result.success(SourcePage(listOf(summary("a")), nextPage = 1)) else Result.failure(IllegalStateException("boom")) },
+            { _, _, page -> if (page == 0) Result.success(SourcePage(listOf(summary("a")), nextPage = 1)) else Result.failure(IllegalStateException("boom")) },
             now = { 500L },
         )
 
@@ -57,8 +57,25 @@ class RemoteLibraryIndexSyncerTest {
         val index = FakeIndex()
         val syncer = RemoteLibraryIndexSyncer(
             index,
-            { _, page -> Result.success(SourcePage(listOf(summary("a")), nextPage = page + 1)) },
+            { _, _, page -> Result.success(SourcePage(listOf(summary("a")), nextPage = page + 1)) },
             maxPages = 3,
+        )
+
+        val result = syncer.sync(account, "lib")
+
+        assertTrue(result.isFailure)
+        assertEquals(0, index.replaceCalls)
+    }
+
+    @Test
+    fun repeatedCursorAbortsWithoutReplacingTheLastGoodIndex() = runTest {
+        val index = FakeIndex()
+        val syncer = RemoteLibraryIndexSyncer(
+            index,
+            { requestedAccount, _, page ->
+                assertEquals(account, requestedAccount)
+                Result.success(SourcePage(listOf(summary("$page")), nextPage = 0))
+            },
         )
 
         val result = syncer.sync(account, "lib")
@@ -71,7 +88,7 @@ class RemoteLibraryIndexSyncerTest {
     fun cancelledSyncWritesNothing() = runTest {
         val index = FakeIndex()
         val gate = CompletableDeferred<Result<SourcePage>>()
-        val syncer = RemoteLibraryIndexSyncer(index, { _, _ -> gate.await() })
+        val syncer = RemoteLibraryIndexSyncer(index, { _, _, _ -> gate.await() })
         val job = launch { syncer.sync(account, "lib") }
 
         job.cancel()
@@ -83,7 +100,7 @@ class RemoteLibraryIndexSyncerTest {
     @Test
     fun stalenessUsesTheTwentyFourHourThreshold() {
         val now = 1_000_000_000_000L
-        val syncer = RemoteLibraryIndexSyncer(FakeIndex(), { _, _ -> Result.success(SourcePage(emptyList(), null)) }, now = { now })
+        val syncer = RemoteLibraryIndexSyncer(FakeIndex(), { _, _, _ -> Result.success(SourcePage(emptyList(), null)) }, now = { now })
 
         assertTrue(syncer.isStale(null))
         assertFalse(syncer.isStale(now - RemoteLibraryIndexSyncer.DEFAULT_STALE_AFTER_MS + 1))
