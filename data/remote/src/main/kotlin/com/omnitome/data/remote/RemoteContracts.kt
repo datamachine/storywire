@@ -98,12 +98,12 @@ data class RemoteResponse(
 
 class NotAuthenticatedException : IOException("Audiobookshelf authentication is required")
 
-class RemoteHttpException(val statusCode: Int, endpoint: String) :
-    IOException("Audiobookshelf request failed ($statusCode) at $endpoint")
+class RemoteHttpException(val statusCode: Int, endpoint: String, provider: String = "Audiobookshelf") :
+    IOException("$provider request failed ($statusCode) at $endpoint")
 
-class RemoteProtocolException(message: String, cause: Throwable? = null) :
+open class RemoteProtocolException(message: String, cause: Throwable? = null) :
     IOException(message, cause)
 
 class RemoteSecurityException(message: String) : IOException(message)
 
-class RemoteUnsupportedPlaybackException(message: String) : IOException(message)
+class RemoteUnsupportedPlaybackException(message: String) : RemoteProtocolException(message)

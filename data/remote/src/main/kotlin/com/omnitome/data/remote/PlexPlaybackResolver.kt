@@ -1,0 +1,52 @@
+package com.omnitome.data.remote
+
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.core.net.toUri
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.omnitome.model.PlaybackResource
+import com.omnitome.model.source.SourceBookRef
+import com.omnitome.model.source.SourceIdentity
+import com.omnitome.model.source.SourcePartRef
+import com.omnitome.playback.RemotePlaybackResolver
+import com.omnitome.playback.ResolvedPlaybackPart
+import com.omnitome.playback.ResolvedPlaybackSession
+
+@OptIn(markerClass = [UnstableApi::class])
+class PlexPlaybackResolver(private val source: PlexSource) : RemotePlaybackResolver {
+    override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession = ResolvedPlaybackSession(
+        id = "plex:${SourceIdentity.bookId(ref)}",
+        book = ref,
+        parts = directParts(ref).map { ResolvedPlaybackPart(it.ref, it.uri.toUri(), it.title, it.durationMs) },
+    )
+
+    internal suspend fun directParts(ref: SourceBookRef): List<PlexDirectPart> {
+        val album = source.loadAlbum(ref)
+        return album.book.parts.map { part ->
+            val partRef = (part.resource as PlaybackResource.Source).ref
+            PlexDirectPart(partRef, album.routes.getValue(partRef.audioFileId), part.title, part.durationMs)
+        }
+    }
+
+    /** Direct originals allocate no server playback session. */
+    override suspend fun closeSession(sessionId: String) = Unit
+
+    override fun dataSourceFactory(): DataSource.Factory = ResolvingDataSource.Factory(
+        OkHttpDataSource.Factory(source.client.http.client),
+        object : ResolvingDataSource.Resolver {
+            override fun resolveDataSpec(dataSpec: DataSpec): DataSpec = dataSpec.withAdditionalHeaders(
+                source.client.mediaHeaders(dataSpec.uri.toString()),
+            )
+            override fun resolveReportedUri(uri: Uri): Uri {
+                source.client.route(uri.toString())
+                return uri
+            }
+        },
+    )
+}
+
+internal data class PlexDirectPart(val ref: SourcePartRef, val uri: String, val title: String, val durationMs: Long)

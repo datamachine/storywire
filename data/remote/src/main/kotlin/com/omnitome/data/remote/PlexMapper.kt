@@ -65,13 +65,17 @@ class PlexMapper(private val json: Json = Json { ignoreUnknownKeys = true }) {
     private fun summary(d: PlexMetadata, account: SourceAccount, section: String): Pair<PlexAlbumSummary, SourceBookSummary>? = summary(PlexDirectory(d.parentRatingKey ?: d.ratingKey, d.title, null, d.ratingKey, d.parentKey, d.parentTitle, d.summary, d.thumb, d.Genre, d.Collection), account, section)
     private fun tags(values: List<PlexTag>) = values.mapNotNull { it.tag?.trim()?.takeIf(String::isNotBlank) }.distinct()
     private fun track(m: PlexMetadata, album: String): PlexTrack {
-        if (m.Media.any { it.Part.size > 1 }) throw RemoteProtocolException("Plex track ${m.ratingKey ?: "<unknown>"} has unsupported multiple media parts")
-        val candidates = m.Media.mapNotNull { it.Part.singleOrNull() }
-        val p = candidates.filter(::supported)
-            .sortedBy { it.id ?: it.key ?: "" }
-            .firstOrNull() ?: throw RemoteProtocolException("Plex track ${m.ratingKey ?: "<unknown>"} has no media part")
+        val p = selectPart(m)
         val id = p.id?.takeIf { it.isNotBlank() } ?: p.key?.takeIf { it.isNotBlank() } ?: throw RemoteProtocolException("Plex track has media part without identity")
         return PlexTrack(m.ratingKey?.takeIf { it.isNotBlank() } ?: id, album, m.parentIndex, m.index, m.title?.trim().orEmpty().ifBlank { id }, (p.duration ?: m.duration)?.takeIf { it >= 0 } ?: BookMath.UNKNOWN_DURATION_MS, id)
+    }
+
+    internal fun selectPart(m: PlexMetadata): PlexPart {
+        if (m.Media.any { it.Part.size > 1 }) throw RemoteUnsupportedPlaybackException("Plex track has unsupported multiple media parts")
+        val candidates = m.Media.mapNotNull { it.Part.singleOrNull() }
+        return candidates.filter(::supported)
+            .sortedBy { it.id ?: it.key ?: "" }
+            .firstOrNull() ?: throw RemoteUnsupportedPlaybackException("Plex track has no supported original media part")
     }
     private fun supported(part: PlexPart): Boolean {
         val path = part.file ?: part.key ?: return false

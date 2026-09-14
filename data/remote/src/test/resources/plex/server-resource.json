@@ -1,0 +1,1 @@
+[{"name":"Fixture Server","clientIdentifier":"sanitized-machine","provides":"server","owned":false,"accessToken":"SANITIZED-SERVER-TOKEN","connections":[{"uri":"https://arbitrary.example:32400","local":false,"relay":false,"protocol":"https"}]},{"name":"Player","clientIdentifier":"player","provides":"player","connections":[]}]

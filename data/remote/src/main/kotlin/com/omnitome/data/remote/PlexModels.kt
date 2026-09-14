@@ -63,6 +63,8 @@ data class PlexTrack(
 )
 @Serializable internal data class PlexMetadata(
     @Serializable(with = PlexStringSerializer::class) val ratingKey: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val librarySectionID: String? = null,
+    val type: String? = null,
     @Serializable(with = PlexStringSerializer::class) val parentRatingKey: String? = null,
     @Serializable(with = PlexStringSerializer::class) val parentKey: String? = null,
     val title: String? = null,
