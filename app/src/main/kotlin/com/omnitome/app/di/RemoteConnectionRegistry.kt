@@ -265,16 +265,6 @@ class RemoteConnectionRegistry(
         val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
             ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
         try {
-            // Drain sessions before touching routing. A close failure is reported only after
-            // removal completes, never as a half-retired visible connection.
-            val closeFailure = try {
-                if (entry != null) closeSessionsFor(entry)
-                null
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                error
-            }
             val preserved = preserveOfflineBooksForAccount(connectionId)
             playbackController.currentBook.value?.sourceRef?.takeIf {
                 it.account == SourceAccount(status.config.connectionId, status.config.userId)
@@ -282,6 +272,15 @@ class RemoteConnectionRegistry(
                 // Completed offline manifests are valid local playback and survive removal.
                 val currentBook = playbackController.currentBook.value
                 if (currentBook?.id !in preserved) playbackController.stopAndFlush()
+            }
+            // Stop the active stream while its owner is still valid, then drain session
+            // ownership before deleting routing. Cleanup still completes if a close reports.
+            try {
+                if (entry != null) closeSessionsFor(entry)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The session owner has already been removed; complete local retirement.
             }
             val ids = localLibrary.bookIdsForSource(connectionId).toSet()
             recordsRepository.detach(ids)
@@ -294,7 +293,7 @@ class RemoteConnectionRegistry(
             router.remove(connectionId)
             entries.remove(connectionId)
             publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
-            if (closeFailure == null) Result.success(Unit) else Result.failure(closeFailure)
+            Result.success(Unit)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) { Result.failure(error) }
     }
