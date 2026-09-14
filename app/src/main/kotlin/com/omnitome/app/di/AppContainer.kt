@@ -118,6 +118,8 @@ class AppContainer(context: Context) {
             deleteIndexForAccount = { connectionId -> localData.remoteIndex.deleteForAccount(connectionId) },
             invalidateRefreshesForAccount = remoteLibrarySyncCoordinator::invalidate,
             invalidateRefreshForLibrary = remoteLibrarySyncCoordinator::invalidate,
+            allowRefreshesForAccount = remoteLibrarySyncCoordinator::allowAccount,
+            allowRefreshForLibrary = remoteLibrarySyncCoordinator::allowLibrary,
         )
         downloadCoordinator = DownloadCoordinator(
             downloads = offlineDownloadRepository,

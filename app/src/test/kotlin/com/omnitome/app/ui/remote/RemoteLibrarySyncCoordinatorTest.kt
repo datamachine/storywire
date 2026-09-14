@@ -163,6 +163,7 @@ class RemoteLibrarySyncCoordinatorTest {
         runCurrent()
         firstStarted.await()
         coordinator.invalidate(key)
+        coordinator.allowLibrary(key)
         val current = async { coordinator.refresh(setOf(key), force = true) }
         runCurrent()
         secondStarted.await()
@@ -177,6 +178,31 @@ class RemoteLibrarySyncCoordinatorTest {
         runCatching { old.await() }
 
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun retiredAccountRejectsNewRefreshBeforeRegistryStatePublishesAndAllowsVerifiedReactivation() = runTest {
+        val account = SourceAccount("retired", "user")
+        val key = RemoteLibraryKey(account, "library")
+        val index = FakeIndex(emptyMap())
+        val coordinator = RemoteLibrarySyncCoordinator(
+            index,
+            RemoteLibraryIndexSyncer(index, { _, _, _ -> Result.success(SourcePage(emptyList(), null)) }),
+            workerScope = CoroutineScope(StandardTestDispatcher(testScheduler)),
+        )
+
+        coordinator.invalidate(account.connectionId)
+        val retired = coordinator.refresh(setOf(key), force = true).getOrThrow()
+
+        assertTrue(key in retired.skipped)
+        assertTrue(index.replacedLibraries.isEmpty())
+
+        coordinator.allowAccount(account.connectionId)
+        val active = async { coordinator.refresh(setOf(key), force = true) }
+        runCurrent()
+
+        assertTrue(key in active.await().getOrThrow().succeeded)
+        assertEquals(listOf("library"), index.replacedLibraries)
     }
 
     private class FakeIndex(private val timestamps: Map<String, Long?>) : RemoteLibraryIndex {

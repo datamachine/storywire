@@ -5,6 +5,7 @@ import com.omnitome.model.source.RemoteLibraryKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -48,6 +49,8 @@ class RemoteLibrarySyncCoordinator(
     private val inFlight = mutableMapOf<RemoteLibraryKey, kotlinx.coroutines.Deferred<RefreshReport>>()
     private val generations = mutableMapOf<RemoteLibraryKey, Long>()
     private val publicationGates = mutableMapOf<RemoteLibraryKey, Mutex>()
+    private val retiredAccounts = mutableSetOf<String>()
+    private val retiredLibraries = mutableSetOf<RemoteLibraryKey>()
     private val _statuses = MutableStateFlow<Map<RemoteLibraryKey, RemoteLibrarySyncStatus>>(emptyMap())
     val statuses: StateFlow<Map<RemoteLibraryKey, RemoteLibrarySyncStatus>> = _statuses.asStateFlow()
 
@@ -63,6 +66,7 @@ class RemoteLibrarySyncCoordinator(
     /** Prevents an already-fetched response from replacing rows after disable/removal. */
     suspend fun invalidate(key: RemoteLibraryKey) {
         val gate = mutex.withLock {
+            retiredLibraries += key
             generations[key] = (generations[key] ?: 0L) + 1L
             inFlight.remove(key)?.cancel()
             _statuses.value = _statuses.value + (key to RemoteLibrarySyncStatus.Idle)
@@ -73,14 +77,28 @@ class RemoteLibrarySyncCoordinator(
     }
 
     suspend fun invalidate(connectionId: String) {
-        val keys = mutex.withLock {
+        val gates = mutex.withLock {
+            retiredAccounts += connectionId
             (inFlight.keys + generations.keys + publicationGates.keys).filter { it.account.connectionId == connectionId }.toSet()
+                .onEach { key ->
+                    generations[key] = (generations[key] ?: 0L) + 1L
+                    inFlight.remove(key)?.cancel()
+                    _statuses.value = _statuses.value + (key to RemoteLibrarySyncStatus.Idle)
+                }
+                .map { key -> publicationGates.getOrPut(key, ::Mutex) }
         }
-        keys.forEach { key -> invalidate(key) }
+        gates.forEach { gate -> gate.withLock { } }
     }
 
+    suspend fun allowAccount(connectionId: String) = mutex.withLock {
+        retiredAccounts -= connectionId
+        retiredLibraries.removeAll { it.account.connectionId == connectionId }
+    }
+
+    suspend fun allowLibrary(key: RemoteLibraryKey) = mutex.withLock { retiredLibraries -= key }
+
     private suspend fun refreshShared(key: RemoteLibraryKey, force: Boolean) = mutex.withLock {
-        inFlight[key] ?: run {
+        if (isRetiredLocked(key)) CompletableDeferred(RefreshReport(skipped = setOf(key))) else inFlight[key] ?: run {
             lateinit var created: kotlinx.coroutines.Deferred<RefreshReport>
             created = workerScope.async(start = CoroutineStart.LAZY) {
             try {
@@ -144,7 +162,10 @@ class RemoteLibrarySyncCoordinator(
     }
 
     private suspend fun isCurrentAndAllowed(key: RemoteLibraryKey, generation: Long): Boolean =
-        mutex.withLock { (generations[key] ?: 0L) == generation } && isRefreshAllowed(key)
+        mutex.withLock { !isRetiredLocked(key) && (generations[key] ?: 0L) == generation } && isRefreshAllowed(key)
+
+    private fun isRetiredLocked(key: RemoteLibraryKey): Boolean =
+        key.account.connectionId in retiredAccounts || key in retiredLibraries
 
     private suspend fun gateFor(key: RemoteLibraryKey): Mutex = mutex.withLock { publicationGates.getOrPut(key, ::Mutex) }
 

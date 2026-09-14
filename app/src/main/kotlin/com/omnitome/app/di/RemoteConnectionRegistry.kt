@@ -149,6 +149,8 @@ class RemoteConnectionRegistry(
     private val deleteIndexForAccount: suspend (String) -> Unit = {},
     private val invalidateRefreshesForAccount: suspend (String) -> Unit = {},
     private val invalidateRefreshForLibrary: suspend (RemoteLibraryKey) -> Unit = {},
+    private val allowRefreshesForAccount: suspend (String) -> Unit = {},
+    private val allowRefreshForLibrary: suspend (RemoteLibraryKey) -> Unit = {},
 ) : com.omnitome.app.ui.remote.RemoteCatalogGateway {
     private val appContext = context.applicationContext
     private val credentials = KeystoreTokenStore(appContext)
@@ -327,6 +329,7 @@ class RemoteConnectionRegistry(
             val updated = status.config.copy(enabledLibraryIds = ids)
             store.upsert(updated)
             updateStatus(updated.connectionId) { it.copy(config = updated) }
+            if (enabled) allowRefreshForLibrary(key)
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -397,6 +400,7 @@ class RemoteConnectionRegistry(
         entries[config.connectionId] = RegistryEntry(config, adapter, Job(scope.coroutineContext[Job]), built.cleanup)
         val retained = _state.value.connections.filterNot { it.config.connectionId == config.connectionId }
         publish(retained + RemoteConnectionStatus(config, RemoteConnectionAuthState.CONNECTED))
+        allowRefreshesForAccount(config.connectionId)
     }
 
     private suspend fun buildAdapter(config: RemoteConnectionConfig, restoredCredential: ProviderCredential?): BuiltAdapter = when (config.provider) {
