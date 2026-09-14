@@ -336,22 +336,34 @@ class RemoteConnectionRegistry(
     suspend fun downloadBackend(account: SourceAccount) = router.downloadBackendFor(account)
 
     private suspend fun restoreOne(config: RemoteConnectionConfig) {
-        val credential = runCatching { credentials.read(config.credentialRef) }.getOrNull()
-        if (credential == null) {
-            publish(_state.value.connections + RemoteConnectionStatus(config, RemoteConnectionAuthState.NEEDS_SIGN_IN))
-            return
-        }
-        try {
-            install(config, credential)
-        } catch (error: Exception) {
-            publish(_state.value.connections + RemoteConnectionStatus(config, RemoteConnectionAuthState.ERROR, error.safeMessage()))
+        operations.withLock {
+            // A remove may race startup restoration. Re-read the authoritative collection while
+            // holding the lifecycle lock so a stale startup snapshot cannot resurrect an entry.
+            val stillConfigured = runCatching { store.readConfiguration().connections }
+                .getOrDefault(emptyList()).any { it.connectionId == config.connectionId }
+            if (!stillConfigured) return@withLock
+            val credential = runCatching { credentials.read(config.credentialRef) }.getOrNull()
+            if (credential == null) {
+                publish(_state.value.connections + RemoteConnectionStatus(config, RemoteConnectionAuthState.NEEDS_SIGN_IN))
+                return@withLock
+            }
+            try {
+                install(config, credential)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                publish(_state.value.connections + RemoteConnectionStatus(config, RemoteConnectionAuthState.ERROR, error.safeMessage()))
+            }
         }
     }
 
     private suspend fun install(config: RemoteConnectionConfig, credential: ProviderCredential? = null) {
         val built = buildAdapter(config, credential)
         val adapter = built.adapter
-        entries.remove(config.connectionId)?.job?.cancel()
+        entries[config.connectionId]?.let { previous ->
+            previous.job.cancel()
+            closeSessionsFor(previous)
+        }
         router.install(adapter)
         entries[config.connectionId] = RegistryEntry(config, adapter, Job(scope.coroutineContext[Job]), built.cleanup)
         val retained = _state.value.connections.filterNot { it.config.connectionId == config.connectionId }
@@ -385,6 +397,12 @@ class RemoteConnectionRegistry(
 
     private fun updateStatus(connectionId: String, transform: (RemoteConnectionStatus) -> RemoteConnectionStatus) {
         publish(_state.value.connections.map { if (it.config.connectionId == connectionId) transform(it) else it })
+    }
+    private suspend fun closeSessionsFor(entry: RegistryEntry) {
+        sessionOwners.entriesMatching { it.entry === entry }.forEach { (session, owned) ->
+            sessionOwners.remove(session)
+            owned.resolver.closeSession(session)
+        }
     }
     private fun publish(statuses: List<RemoteConnectionStatus>) { _state.value = _state.value.copy(connections = statuses, isBusy = false) }
     private data class BuiltAdapter(val adapter: RemoteSourceAdapter, val cleanup: suspend () -> Unit)
