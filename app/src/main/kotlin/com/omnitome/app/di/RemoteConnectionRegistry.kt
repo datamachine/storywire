@@ -265,6 +265,16 @@ class RemoteConnectionRegistry(
         val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
             ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
         try {
+            // Drain sessions before touching routing. A close failure is reported only after
+            // removal completes, never as a half-retired visible connection.
+            val closeFailure = try {
+                if (entry != null) closeSessionsFor(entry)
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                error
+            }
             val preserved = preserveOfflineBooksForAccount(connectionId)
             playbackController.currentBook.value?.sourceRef?.takeIf {
                 it.account == SourceAccount(status.config.connectionId, status.config.userId)
@@ -282,11 +292,9 @@ class RemoteConnectionRegistry(
             store.remove(connectionId)
             entry?.job?.cancel()
             router.remove(connectionId)
-            val sessions = sessionOwners.entriesMatching { it.entry === entry }
-            sessions.forEach { (session, owned) -> sessionOwners.remove(session); owned.resolver.closeSession(session) }
             entries.remove(connectionId)
             publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
-            Result.success(Unit)
+            if (closeFailure == null) Result.success(Unit) else Result.failure(closeFailure)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) { Result.failure(error) }
     }
