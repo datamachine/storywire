@@ -19,4 +19,6 @@ The registry suite now also constructs two `ResolvedPlaybackSession` instances w
 
 Final lifecycle follow-up serializes restore publication against removal by re-reading the persisted collection under the registry lock. Replacing an entry now closes sessions owned by the superseded entry before publishing the replacement.
 
+Session retirement now drains all ownership records before invoking resolvers and aggregates non-cancellation close failures only after every close attempt. Replacement keeps the existing entry and routing intact if that retirement fails.
+
 Known scope boundary: the browser-driven Plex authorization/server-selection UI remains for the later remote-sources UI task; `beginPlexAuthorization()` is present as the registry seam but currently returns an explicit unsupported result rather than accepting credentials manually.

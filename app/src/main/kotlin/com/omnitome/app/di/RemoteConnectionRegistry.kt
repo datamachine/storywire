@@ -361,8 +361,10 @@ class RemoteConnectionRegistry(
         val built = buildAdapter(config, credential)
         val adapter = built.adapter
         entries[config.connectionId]?.let { previous ->
-            previous.job.cancel()
             closeSessionsFor(previous)
+            // Retire only after every owned session has been drained successfully. A failed
+            // close leaves the old entry routable instead of publishing a half-retirement.
+            previous.job.cancel()
         }
         router.install(adapter)
         entries[config.connectionId] = RegistryEntry(config, adapter, Job(scope.coroutineContext[Job]), built.cleanup)
@@ -399,10 +401,22 @@ class RemoteConnectionRegistry(
         publish(_state.value.connections.map { if (it.config.connectionId == connectionId) transform(it) else it })
     }
     private suspend fun closeSessionsFor(entry: RegistryEntry) {
-        sessionOwners.entriesMatching { it.entry === entry }.forEach { (session, owned) ->
+        val sessions = sessionOwners.entriesMatching { it.entry === entry }
+        // First sever every ownership record. A throwing resolver must not retain stale owners.
+        sessions.forEach { (session, _) ->
             sessionOwners.remove(session)
-            owned.resolver.closeSession(session)
         }
+        var failure: Throwable? = null
+        sessions.forEach { (session, owned) ->
+            try {
+                owned.resolver.closeSession(session)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                if (failure == null) failure = error else failure?.addSuppressed(error)
+            }
+        }
+        failure?.let { throw it }
     }
     private fun publish(statuses: List<RemoteConnectionStatus>) { _state.value = _state.value.copy(connections = statuses, isBusy = false) }
     private data class BuiltAdapter(val adapter: RemoteSourceAdapter, val cleanup: suspend () -> Unit)
