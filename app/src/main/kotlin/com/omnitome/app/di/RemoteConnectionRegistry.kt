@@ -154,6 +154,7 @@ class RemoteConnectionRegistry(
     private val operations = Mutex()
     private val router = ConnectionEntryRouter()
     private val entries = mutableMapOf<String, RegistryEntry>()
+    private val retiring = mutableSetOf<String>()
     private val _state = MutableStateFlow(RemoteConnectionState())
     override val connections: StateFlow<RemoteConnectionState> = _state.asStateFlow()
     val state: StateFlow<RemoteConnectionState> get() = connections
@@ -163,7 +164,7 @@ class RemoteConnectionRegistry(
     val playbackResolver: RemotePlaybackResolver = object : RemotePlaybackResolver {
         override suspend fun openBook(ref: SourceBookRef): ResolvedPlaybackSession {
             val entry = operations.withLock {
-                entries[ref.account.connectionId]?.takeIf { it.adapter.account == ref.account }
+                entries[ref.account.connectionId]?.takeIf { it.adapter.account == ref.account && it.config.connectionId !in retiring }
             } ?: error("Remote connection is not active")
             val resolver = entry.adapter.playbackResolver
             val session = resolver.openBook(ref)
@@ -260,26 +261,29 @@ class RemoteConnectionRegistry(
         }
     }
 
-    suspend fun remove(connectionId: String): Result<Unit> = operations.withLock {
-        val entry = entries[connectionId]
-        val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
-            ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
+    suspend fun remove(connectionId: String): Result<Unit> {
+        val removal = operations.withLock {
+            val entry = entries[connectionId]
+            val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
+                ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
+            if (!retiring.add(connectionId)) return@withLock Result.failure(IllegalStateException("Remote connection is retiring"))
+            val source = playbackController.currentBook.value?.sourceRef
+            val stop = source?.takeIf { it.account == SourceAccount(status.config.connectionId, status.config.userId) }
+                ?.let { active -> sessionOwners.entriesMatching { it.entry === entry }.any { (session, _) -> session.book == active } } == true
+            Result.success(Removal(entry, status, stop))
+        }.getOrElse { return Result.failure(it) }
         try {
-            val preserved = preserveOfflineBooksForAccount(connectionId)
-            playbackController.currentBook.value?.sourceRef?.takeIf {
-                it.account == SourceAccount(status.config.connectionId, status.config.userId)
-            }?.let { source ->
-                // A retained offline manifest has no registry-owned remote session. Do not infer
-                // local playback from download state: a completed book may still be streaming.
-                val ownsActiveRemoteSession = sessionOwners.entriesMatching {
-                    it.entry === entry
-                }.any { (session, _) -> session.book == source }
-                if (ownsActiveRemoteSession) playbackController.stopAndFlush()
-            }
+            if (removal.stopPlayback) runCatching { playbackController.stopAndFlush() }
+                .onFailure { if (it is CancellationException) throw it }
+            return operations.withLock {
+                if (entries[connectionId] !== removal.entry || connectionId !in retiring) {
+                    return@withLock Result.failure(IllegalStateException("Remote connection changed while retiring"))
+                }
+                val preserved = preserveOfflineBooksForAccount(connectionId)
             // Stop the active stream while its owner is still valid, then drain session
             // ownership before deleting routing. Cleanup still completes if a close reports.
             try {
-                if (entry != null) closeSessionsFor(entry)
+                removal.entry?.let { closeSessionsFor(it) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -289,16 +293,23 @@ class RemoteConnectionRegistry(
             recordsRepository.detach(ids)
             localLibrary.deleteBooksForSource(connectionId, preserved)
             deleteIndexForAccount(connectionId)
-            entry?.cleanup?.invoke()
-            credentials.delete(status.config.credentialRef)
+            removal.entry?.cleanup?.invoke()
+            credentials.delete(removal.status.config.credentialRef)
             store.remove(connectionId)
-            entry?.job?.cancel()
+            removal.entry?.job?.cancel()
             router.remove(connectionId)
             entries.remove(connectionId)
             publish(_state.value.connections.filterNot { it.config.connectionId == connectionId })
+            retiring.remove(connectionId)
             Result.success(Unit)
-        } catch (cancelled: CancellationException) { throw cancelled
-        } catch (error: Exception) { Result.failure(error) }
+            }
+        } catch (cancelled: CancellationException) {
+            operations.withLock { retiring.remove(connectionId) }
+            throw cancelled
+        } catch (error: Exception) {
+            operations.withLock { retiring.remove(connectionId) }
+            return Result.failure(error)
+        }
     }
 
     override suspend fun setLibraryEnabled(key: RemoteLibraryKey, enabled: Boolean): Result<Unit> = operations.withLock {
@@ -368,6 +379,7 @@ class RemoteConnectionRegistry(
     }
 
     private suspend fun install(config: RemoteConnectionConfig, credential: ProviderCredential? = null) {
+        check(config.connectionId !in retiring) { "Remote connection is retiring" }
         val built = buildAdapter(config, credential)
         val adapter = built.adapter
         entries[config.connectionId]?.let { previous ->
@@ -432,4 +444,5 @@ class RemoteConnectionRegistry(
     private data class BuiltAdapter(val adapter: RemoteSourceAdapter, val cleanup: suspend () -> Unit)
     private data class RegistryEntry(val config: RemoteConnectionConfig, val adapter: RemoteSourceAdapter, val job: Job, val cleanup: suspend () -> Unit)
     private data class OwnedSession(val entry: RegistryEntry, val resolver: RemotePlaybackResolver)
+    private data class Removal(val entry: RegistryEntry?, val status: RemoteConnectionStatus, val stopPlayback: Boolean)
 }
