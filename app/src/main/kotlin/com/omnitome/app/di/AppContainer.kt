@@ -19,7 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
@@ -123,7 +125,7 @@ class AppContainer(context: Context) {
         )
         downloadCoordinator = DownloadCoordinator(
             downloads = offlineDownloadRepository,
-            backendForAccount = { account -> remoteConnectionRegistry.downloadBackend(account) },
+            backendProvider = { account -> remoteConnectionRegistry.downloadBackend(account) },
             bookProvider = { bookId -> libraryRepository.book(bookId) },
             onScheduled = { bookId, requiresUnmetered -> downloadScheduler.schedule(bookId, requiresUnmetered) },
             networkAllowed = ::isDownloadNetworkAllowed,
@@ -150,6 +152,14 @@ class AppContainer(context: Context) {
         applicationScope.launch {
             downloadCoordinator.reconcile()
             remoteConnectionRegistry.restore()
+        }
+        applicationScope.launch {
+            remoteConnectionRegistry.connections
+                .map { state -> state.connections.filter { it.authState == RemoteConnectionAuthState.CONNECTED }.map { it.config.connectionId }.toSet() }
+                .distinctUntilChanged()
+                .collect { connectionIds ->
+                    connectionIds.forEach { connectionId -> downloadCoordinator.scheduleQueued(connectionId) }
+                }
         }
     }
 
@@ -186,7 +196,8 @@ class AppContainer(context: Context) {
             .filter { it.progress?.let { progress -> progress.hasStarted && !progress.isComplete } == true }
             .filter { book ->
                 val source = book.sourceRef
-                source == null || remoteConnectionRegistry.state.value.connections.any { status ->
+                source == null || offlineDownloadRepository.localParts(book.id) != null ||
+                    remoteConnectionRegistry.state.value.connections.any { status ->
                     status.authState == RemoteConnectionAuthState.CONNECTED &&
                         status.config.connectionId == source.account.connectionId &&
                         status.config.userId == source.account.userId

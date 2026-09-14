@@ -52,7 +52,7 @@ class DownloadForegroundService : Service() {
             val result = app.container.downloadCoordinator.runOnce(bookId)
             getSystemService(android.app.NotificationManager::class.java).notify(
                 DownloadNotification.NOTIFICATION_ID,
-                DownloadNotification.finished(this@DownloadForegroundService, "Audiobook download", result.isSuccess),
+                DownloadNotification.finished(this@DownloadForegroundService, "Offline download", result.isSuccess),
             )
             stopForeground(STOP_FOREGROUND_DETACH)
             stopSelf(startId)

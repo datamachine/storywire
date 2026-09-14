@@ -37,7 +37,7 @@ class DownloadCoordinatorTest {
     fun coordinatorPublishesBookOnlyAfterAllPartsVerify() = runBlocking {
         val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
         val backend = fakeBackend()
-        val coordinator = DownloadCoordinator(repository, { backend }, { book })
+        val coordinator = DownloadCoordinator(repository, { _ -> backend }, { book })
 
         coordinator.enqueue(book, OfflineNetworkPolicy.ANY).getOrThrow()
         coordinator.runOnce(book.id).getOrThrow()
@@ -55,7 +55,7 @@ class DownloadCoordinatorTest {
         val backend = fakeBackend(
             response = AudioDownloadResponse(403, null, null, null, null, null),
         )
-        val coordinator = DownloadCoordinator(repository, { backend }, { book })
+        val coordinator = DownloadCoordinator(repository, { _ -> backend }, { book })
 
         coordinator.enqueue(book, OfflineNetworkPolicy.ANY).getOrThrow()
         val result = coordinator.runOnce(book.id)
@@ -71,7 +71,7 @@ class DownloadCoordinatorTest {
             OfflineDownloadFileStore(root),
             availableBytes = 256L * 1024L * 1024L - 1L,
         )
-        val coordinator = DownloadCoordinator(repository, { fakeBackend() }, { book })
+        val coordinator = DownloadCoordinator(repository, { _ -> fakeBackend() }, { book })
 
         coordinator.enqueue(book, OfflineNetworkPolicy.ANY).getOrThrow()
         val result = coordinator.runOnce(book.id)
@@ -87,7 +87,7 @@ class DownloadCoordinatorTest {
         val cancelled = mutableListOf<String>()
         val coordinator = DownloadCoordinator(
             repository,
-            { fakeBackend() },
+            { _ -> fakeBackend() },
             { book },
             onCancelled = cancelled::add,
         )
