@@ -58,7 +58,6 @@ class RemoteLibrarySyncCoordinatorTest {
         val keys = setOf("a", "b", "c").map { RemoteLibraryKey(account, it) }.toSet()
         val index = FakeIndex(emptyMap())
         val release = CompletableDeferred<Unit>()
-        val twoStarted = CompletableDeferred<Unit>()
         var inFlight = 0
         var peak = 0
         val coordinator = RemoteLibrarySyncCoordinator(
@@ -66,15 +65,14 @@ class RemoteLibrarySyncCoordinatorTest {
             RemoteLibraryIndexSyncer(index, { _, _, _ ->
                 inFlight++
                 peak = maxOf(peak, inFlight)
-                if (inFlight == 2) twoStarted.complete(Unit)
                 try { release.await(); Result.success(SourcePage(emptyList(), null)) }
                 finally { inFlight-- }
             }),
+            workerScope = this,
         )
 
         val refresh = async { coordinator.refresh(keys, force = true) }
         runCurrent()
-        twoStarted.await()
         assertEquals(2, peak)
         release.complete(Unit)
         refresh.await().getOrThrow()
