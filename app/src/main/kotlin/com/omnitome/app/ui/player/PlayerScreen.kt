@@ -106,6 +106,7 @@ internal fun chapterSheetInitialIndex(
 fun PlayerScreen(
     container: AppContainer,
     onBack: () -> Unit,
+    onLibrary: () -> Unit,
     onOpenBookmarks: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
 ) {
@@ -180,6 +181,7 @@ fun PlayerScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onLibrary) { Text("Library") }
                     if (playerMenuActions.isNotEmpty()) {
                         Box {
                             IconButton(

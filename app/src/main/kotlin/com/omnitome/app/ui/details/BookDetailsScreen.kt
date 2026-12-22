@@ -45,8 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.player.BookLaunchFeedback
+import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.app.ui.formatTime
 import com.omnitome.app.ui.formatDurationReadable
@@ -89,10 +89,15 @@ fun BookDetailsScreen(
     val cancelDownload = rememberDownloadStartAction(false) { vm.cancelDownload() }
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
+    val removeLabel = if (book?.sourceRef == null) "Remove book" else "Clear device data"
     if (confirm != null) AlertDialog(
         onDismissRequest = { confirm = null },
-        title = { Text(if (confirm == "remove") "Remove book?" else "Restart book?") },
-        text = { Text(if (confirm == "remove") "Remove this book and its listening progress from your library. Original audio files will remain on your device." else "Your listening position will return to the beginning.") },
+        title = { Text(if (confirm == "remove") "$removeLabel?" else "Restart book?") },
+        text = { Text(when {
+            confirm != "remove" -> "Your listening position will return to the beginning."
+            book?.sourceRef != null -> "Remove this book’s download and progress on this device? The server copy stays in your library."
+            else -> "Remove this book and its progress? Original audio files will remain on your device."
+        }) },
         confirmButton = { TextButton(onClick = {
             if (confirm == "remove") {
                 vm.delete(onDeleted = onBack)
@@ -119,7 +124,7 @@ fun BookDetailsScreen(
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (book?.progress?.hasStarted == true) DropdownMenuItem(text = { Text("Restart book") }, onClick = { menu = false; confirm = "restart" })
-                        DropdownMenuItem(text = { Text("Remove book") }, onClick = { menu = false; confirm = "remove" })
+                        DropdownMenuItem(text = { Text(removeLabel) }, onClick = { menu = false; confirm = "remove" })
                     }
                 },
             )
@@ -150,6 +155,7 @@ fun BookDetailsScreen(
             )
             BookDetailsContent(
                 book = b,
+                library = container.listening,
                 playbackAction = action,
                 onPlaybackAction = {
                     when (action) {
@@ -180,6 +186,7 @@ fun BookDetailsScreen(
 
 @Composable
 private fun BookDetailsContent(
+    library: com.omnitome.app.ui.remote.ListeningCatalog,
     book: Book,
     playbackAction: PlaybackAction,
     onPlaybackAction: () -> Unit,
@@ -195,6 +202,7 @@ private fun BookDetailsContent(
     modifier: Modifier = Modifier,
 ) {
     val progress = book.progress
+    val saved by library.saved.collectAsStateWithLifecycle()
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         item {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -227,6 +235,14 @@ private fun BookDetailsContent(
 
         item {
             Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val queued = book.id in saved.later
+                val favorite = book.id in saved.favorites
+                androidx.compose.material3.FilterChip(queued, { library.toggle(book.id, false) },
+                    { Text(if (queued) "✓ Listen Later" else "Listen Later") })
+                androidx.compose.material3.FilterChip(favorite, { library.toggle(book.id, true) },
+                    { Text(if (favorite) "♥ Favorite" else "Favorite") })
+            }
             if (progress != null && progress.hasStarted && !progress.isComplete) {
                 LinearProgressIndicator(
                     progress = { if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f },
@@ -420,7 +436,7 @@ private fun BookIdentity(
             )
         }
         book.seriesName?.let { series ->
-            val position = book.seriesPosition?.let { p -> " #${p}" } ?: ""
+            val position = book.seriesPosition?.let { p -> " #${p.toString().removeSuffix(".0")}" } ?: ""
             Text(
                 "$series$position",
                 style = MaterialTheme.typography.bodyMedium,

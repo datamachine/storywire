@@ -3,6 +3,10 @@ package com.omnitome.app.ui.library
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.omnitome.app.ui.remote.BookView
+import com.omnitome.model.source.RemoteProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +23,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.omnitome.app.ui.formatTime
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
@@ -56,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omnitome.app.ui.player.BookLaunchFeedback
 import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.model.Book
@@ -65,17 +72,35 @@ import com.omnitome.model.Book
 fun LibraryScreen(
     container: AppContainer,
     onBookClick: (String) -> Unit,
+    onHistory: (String) -> Unit,
+    onOpenPlayer: () -> Unit,
     onSettingsClick: () -> Unit,
+    onRemoteSourcesClick: () -> Unit,
+    onPlexClick: () -> Unit,
+    onRecent: (BookView) -> Unit,
     onRemoteLibraryClick: () -> Unit,
     onDownloadsClick: () -> Unit,
 ) {
     val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory)
+    BookLaunchFeedback(vm.playback, onOpenPlayer)
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val downloadedIds by vm.downloadedIds.collectAsStateWithLifecycle()
     val importError by vm.importError.collectAsStateWithLifecycle()
     val isImporting by vm.isImporting.collectAsStateWithLifecycle()
     val connection by container.remoteConnectionRegistry.state.collectAsStateWithLifecycle()
+
+    val cached by remember(container) {
+        container.remoteLibraryIndex.observeHasCachedLibraries()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val canBrowse = connection.connections.any { it.config.enabledLibraryIds.isNotEmpty() } ||
+        (cached && connection.connections.isEmpty())
+    val hasPlex = connection.connections.any { it.config.provider == RemoteProvider.PLEX }
+    val plexEnabled = connection.connections.any {
+        it.config.provider == RemoteProvider.PLEX && it.config.enabledLibraryIds.isNotEmpty()
+    }
+
+    val showShelves = plexEnabled || (cached && connection.connections.isEmpty())
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(importError) {
@@ -99,10 +124,21 @@ fun LibraryScreen(
             TopAppBar(
                 title = { Text("Omnitome") },
                 actions = {
+                    if (!canBrowse && uiState.books.isNotEmpty()) {
+                        TextButton(onClick = onRemoteSourcesClick) { Text("Connect") }
+                    }
                     IconButton(onClick = { addMenuExpanded = true }, enabled = !isImporting) {
                         Icon(Icons.Filled.Add, contentDescription = "Add audiobook")
                     }
                     DropdownMenu(expanded = addMenuExpanded, onDismissRequest = { addMenuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Connect Plex") },
+                            onClick = { addMenuExpanded = false; onPlexClick() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Manage remote sources") },
+                            onClick = { addMenuExpanded = false; onRemoteSourcesClick() },
+                        )
                         DropdownMenuItem(
                             text = { Text("Add audiobook") },
                             onClick = {
@@ -122,15 +158,6 @@ fun LibraryScreen(
                         Icon(Icons.Filled.MoreVert, contentDescription = "More library options")
                     }
                     DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
-                        if (connection.isConnected) {
-                            DropdownMenuItem(
-                                text = { Text("Browse Audiobookshelf") },
-                                onClick = {
-                                    moreMenuExpanded = false
-                                    onRemoteLibraryClick()
-                                },
-                            )
-                        }
                         DropdownMenuItem(
                             text = { Text("Downloads") },
                             onClick = {
@@ -151,20 +178,18 @@ fun LibraryScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        val books = uiState.books
-        var offlineOnly by remember { mutableStateOf(false) }
-        val visibleBooks = if (offlineOnly) books.filter { it.id in downloadedIds } else books
-        val continueListening = remember(visibleBooks) {
-            visibleBooks.filter { it.progress?.let { progress -> progress.hasStarted && !progress.isComplete } == true }
+        val books = remember(uiState.books, downloadedIds) {
+            uiState.books.filter { it.sourceRef == null || it.lastPlayedAtMs != null || it.id in downloadedIds }
+        }
+        var shelf by rememberSaveable { mutableStateOf(LibraryShelf.ALL) }
+        val filtered = remember(books, shelf, downloadedIds, searchQuery) {
+            libraryBooks(books, shelf, downloadedIds, searchQuery)
+        }
+        val continueListening = remember(books) {
+            books.filter { it.progress?.let { p -> p.hasStarted && !p.isComplete } == true }
                 .maxByOrNull { it.lastPlayedAtMs ?: 0L }
         }
-        val filtered = remember(visibleBooks, searchQuery) {
-            if (searchQuery.isBlank()) visibleBooks.filter { it.id != continueListening?.id }
-            else visibleBooks.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                    it.author?.contains(searchQuery, ignoreCase = true) == true
-            }
-        }
+        val remaining = filtered.filterNot { shelf == LibraryShelf.ALL && searchQuery.isBlank() && it.id == continueListening?.id }
 
         when {
             uiState.isLoading -> {
@@ -172,21 +197,17 @@ fun LibraryScreen(
                     CircularProgressIndicator()
                 }
             }
-            books.isEmpty() -> EmptyLibrary(
+            books.isEmpty() && !showShelves && !canBrowse -> EmptyLibrary(
                 onAddBook = { openDocument.launch(arrayOf("*/*")) },
                 onAddFolder = { openTree.launch(null) },
-                isConnected = connection.isConnected,
+                isConnected = canBrowse,
                 onBrowseRemote = onRemoteLibraryClick,
-                onConnect = onSettingsClick,
+                onConnect = onRemoteSourcesClick,
+                onPlex = onPlexClick,
+                hasPlex = hasPlex,
                 isImporting = isImporting,
                 modifier = Modifier.padding(padding),
             )
-            offlineOnly && visibleBooks.isEmpty() -> Box(
-                Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("No downloaded books yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             else -> {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 140.dp),
@@ -195,63 +216,106 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        if (isImporting) {
+                    if (isImporting) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             Column {
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                                 Text("Adding audiobook…", modifier = Modifier.padding(top = 8.dp))
                             }
                         }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            androidx.compose.material3.FilterChip(
-                                selected = !offlineOnly,
-                                onClick = { offlineOnly = false },
-                                label = { Text("All") },
-                            )
-                            androidx.compose.material3.FilterChip(
-                                selected = offlineOnly,
-                                onClick = { offlineOnly = true },
-                                label = { Text("Downloaded") },
-                            )
-                        }
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = vm::setSearchQuery,
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Search library") },
-                            leadingIcon = { Icon(Icons.Filled.Search, null) },
-                            trailingIcon = if (searchQuery.isNotBlank()) {
-                                {
-                                    IconButton(onClick = { vm.setSearchQuery("") }) {
-                                        Icon(Icons.Filled.Clear, contentDescription = "Clear library search")
-                                    }
-                                }
-                            } else null,
-                            singleLine = true,
-                        )
-                    }
-                    if (continueListening != null && searchQuery.isBlank()) {
+                    if (continueListening != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Text("Continue listening", style = MaterialTheme.typography.titleMedium)
                         }
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            ContinueListeningItem(continueListening,
+                            val current by container.playbackController.currentBook.collectAsStateWithLifecycle()
+                            val state by container.playbackController.state.collectAsStateWithLifecycle()
+                            val playing = current?.id == continueListening.id && state.isPlaying
+                            ContinueListeningItem(
+                                book = continueListening,
                                 onClick = { onBookClick(continueListening.id) },
-                                onResume = { vm.playBook(continueListening) })
+                                playing = playing,
+                                onResume = {
+                                    if (playing) onOpenPlayer() else vm.playBook(continueListening)
+                                },
+                            )
                         }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(if (searchQuery.isBlank()) "Your books" else "Search results", style = MaterialTheme.typography.titleMedium)
+                    if (showShelves || canBrowse || books.isNotEmpty()) {
+                        item(key = "home-shelves", span = { GridItemSpan(maxLineSpan) }) {
+                            HomeShelves(container, onRecent, onBookClick)
+                        }
                     }
-                    if (filtered.isEmpty() && searchQuery.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text("No books match “$searchQuery”. Try a title or author.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (books.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Button(onClick = onRemoteLibraryClick, modifier = Modifier.fillMaxWidth()) {
+                                Text("Open library")
+                            }
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            TextButton(onClick = onRemoteSourcesClick, modifier = Modifier.fillMaxWidth()) {
+                                Text("Manage remote sources")
+                            }
+                        }
+                        return@LazyVerticalGrid
                     }
-                    items(filtered, key = { it.id }) { book ->
-                        BookGridItem(book) { onBookClick(book.id) }
+                    if (books.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LibraryShelf.entries.forEach { option ->
+                                    FilterChip(
+                                        selected = shelf == option,
+                                        onClick = { shelf = option },
+                                        label = { Text(option.label) },
+                                    )
+                                }
+                            }
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = vm::setSearchQuery,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = { Text("Search this list") },
+                                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                                trailingIcon = if (searchQuery.isNotBlank()) {
+                                    {
+                                        IconButton(onClick = { vm.setSearchQuery("") }) {
+                                            Icon(Icons.Filled.Clear, contentDescription = "Clear library search")
+                                        }
+                                    }
+                                } else null,
+                                singleLine = true,
+                            )
+                        }
+                    }
+                    if (remaining.isNotEmpty() || filtered.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            val heading = when {
+                                searchQuery.isNotBlank() -> "Search results"
+                                shelf == LibraryShelf.RECENT -> "Recently played"
+                                shelf == LibraryShelf.DOWNLOADED -> "Downloaded books"
+                                else -> "On this device and recently played"
+                            }
+                            Text(heading, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    if (filtered.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        val message = when {
+                            searchQuery.isNotBlank() -> "No matches here. Try searching in Library."
+                            shelf == LibraryShelf.RECENT -> "Books appear here after you play them."
+                            else -> "No downloads yet. Open a book in Library to download it."
+                        }
+                        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    items(remaining, key = { it.id }) { book ->
+                        Column {
+                            BookGridItem(book) { onBookClick(book.id) }
+                            if (shelf == LibraryShelf.RECENT) {
+                                TextButton(onClick = { onHistory(book.id) }) { Text("History") }
+                            }
+                        }
                     }
                 }
             }
@@ -260,7 +324,7 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun ContinueListeningItem(book: Book, onClick: () -> Unit, onResume: () -> Unit) {
+private fun ContinueListeningItem(book: Book, playing: Boolean, onClick: () -> Unit, onResume: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
     Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -286,7 +350,7 @@ private fun ContinueListeningItem(book: Book, onClick: () -> Unit, onResume: () 
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Button(onClick = onResume, modifier = Modifier.padding(top = 12.dp)) { Text("Resume") }
+        Button(onClick = onResume, modifier = Modifier.padding(top = 12.dp)) { Text(if (playing) "Open player" else "Resume") }
     }
     }
 }
@@ -312,11 +376,15 @@ private fun BookGridItem(book: Book, onClick: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (book.progress?.isComplete == true) {
+            Text("Finished", style = MaterialTheme.typography.labelMedium)
+        }
         book.progress?.takeIf { it.hasStarted && !it.isComplete }?.let { progress ->
             LinearProgressIndicator(
                 progress = { if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f },
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
+            Text("Resume at ${formatTime(progress.positionMs)}", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -328,12 +396,14 @@ private fun EmptyLibrary(
     isConnected: Boolean,
     onBrowseRemote: () -> Unit,
     onConnect: () -> Unit,
+    onPlex: () -> Unit,
+    hasPlex: Boolean,
     isImporting: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val copy = emptyLibraryCopy(isConnected)
     Column(
-        modifier = modifier.fillMaxSize().padding(32.dp),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -351,18 +421,17 @@ private fun EmptyLibrary(
         } else {
             if (isConnected) {
                 Button(onClick = onBrowseRemote, modifier = Modifier.fillMaxWidth()) {
-                    Text("Browse Audiobookshelf")
+                    Text("Open library")
                 }
-                androidx.compose.material3.OutlinedButton(onClick = onAddBook, modifier = Modifier.fillMaxWidth()) {
-                    Text("Add local audiobook")
-                }
-            } else {
-                Button(onClick = onAddBook, modifier = Modifier.fillMaxWidth()) {
-                    Text("Add audiobook")
-                }
-                androidx.compose.material3.OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
-                    Text("Connect Audiobookshelf")
-                }
+            }
+            if (!hasPlex) {
+                Button(onClick = onPlex, modifier = Modifier.fillMaxWidth()) { Text("Connect Plex") }
+            }
+            androidx.compose.material3.OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
+                Text(if (hasPlex || isConnected) "Manage remote sources" else "Connect Audiobookshelf")
+            }
+            androidx.compose.material3.OutlinedButton(onClick = onAddBook, modifier = Modifier.fillMaxWidth()) {
+                Text("Add local audiobook")
             }
             androidx.compose.material3.TextButton(onClick = onAddFolder) {
                 Text("Add an audiobook folder")

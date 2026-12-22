@@ -1,9 +1,9 @@
 package com.omnitome.app.ui.library
 
 enum class EmptyLibraryAction {
-    AddAudiobook,
-    ConnectAudiobookshelf,
-    BrowseAudiobookshelf,
+    ConnectPlex,
+    ConnectRemoteSource,
+    BrowseRemoteLibraries,
     AddLocalAudiobook,
 }
 
@@ -17,15 +17,15 @@ data class EmptyLibraryCopy(
 fun emptyLibraryCopy(isConnected: Boolean): EmptyLibraryCopy = if (isConnected) {
     EmptyLibraryCopy(
         title = "Choose your first book",
-        description = "Browse your Audiobookshelf library or add an audiobook from this device.",
-        primaryAction = EmptyLibraryAction.BrowseAudiobookshelf,
+        description = "Browse your connected libraries or add an audiobook from this device.",
+        primaryAction = EmptyLibraryAction.BrowseRemoteLibraries,
         secondaryAction = EmptyLibraryAction.AddLocalAudiobook,
     )
 } else {
     EmptyLibraryCopy(
         title = "Your next listen starts here",
-        description = "Add an audiobook file or folder, or connect Audiobookshelf to get started.",
-        primaryAction = EmptyLibraryAction.AddAudiobook,
-        secondaryAction = EmptyLibraryAction.ConnectAudiobookshelf,
+        description = "Connect a server to browse your audiobooks, or add a file or folder from this device.",
+        primaryAction = EmptyLibraryAction.ConnectPlex,
+        secondaryAction = EmptyLibraryAction.ConnectRemoteSource,
     )
 }

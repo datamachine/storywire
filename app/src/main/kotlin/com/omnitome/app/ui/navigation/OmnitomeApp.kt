@@ -46,7 +46,10 @@ object Routes {
     const val PLAYER = "player"
     const val SETTINGS = "settings"
     const val REMOTE_LIBRARY = "remote-library"
+    val later = "$REMOTE_LIBRARY/LATER"
+    val activity = "$REMOTE_LIBRARY/HISTORY"
     const val DOWNLOADS = "downloads"
+    const val PLEX_SETUP = "plex-setup"
     const val REMOTE_SOURCES = "remote-sources"
 
     fun bookDetails(id: String) = "book/$id"
@@ -71,10 +74,35 @@ fun OmnitomeApp(container: AppContainer) {
     Scaffold(
         bottomBar = {
             if (currentRoute != Routes.PLAYER) {
-                MiniPlayer(
-                    container = container,
-                    onOpen = { navController.navigate(Routes.PLAYER) },
-                )
+                Column {
+                    MiniPlayer(
+                        container = container,
+                        onOpen = { navController.navigate(Routes.PLAYER) },
+                    )
+                    NavigationBar {
+                        val tabs = listOf(
+                            Triple(Routes.LIBRARY, "Home", Icons.Filled.Home),
+                            Triple(Routes.REMOTE_LIBRARY, "Library", Icons.AutoMirrored.Filled.LibraryBooks),
+                            Triple(Routes.later, "Listen Later", Icons.Filled.Bookmark),
+                            Triple(Routes.DOWNLOADS, "Downloads", Icons.Filled.Download),
+                            Triple(Routes.activity, "History", Icons.Filled.History),
+                        )
+                        for ((route, label, icon) in tabs) {
+                            NavigationBarItem(
+                                selected = route == currentRoute,
+                                icon = { Icon(icon, null) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
+                                onClick = {
+                                    if (route != currentRoute) navController.navigate(route) {
+                                        popUpTo(Routes.LIBRARY) { saveState = tabs.any { it.first == currentRoute } }
+                                        launchSingleTop = true
+                                        restoreState = route != Routes.LIBRARY
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
             }
         },
     ) { innerPadding ->
@@ -87,12 +115,17 @@ fun OmnitomeApp(container: AppContainer) {
         ) {
             composable(Routes.LIBRARY) {
                     LibraryScreen(
-                    container = container,
-                    onBookClick = { id -> navController.navigate(Routes.bookDetails(id)) },
-                    onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                        container = container,
+                        onBookClick = { id -> navController.navigate(Routes.bookDetails(id)) },
+                        onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                        onHistory = { navController.navigate(Routes.history(it)) },
+                        onOpenPlayer = { navController.navigate(Routes.PLAYER) { launchSingleTop = true } },
+                        onPlexClick = { navController.navigate(Routes.PLEX_SETUP) },
+                        onRecent = { navController.navigate("${Routes.REMOTE_LIBRARY}/${it.name}") },
+                        onRemoteSourcesClick = { navController.navigate(Routes.REMOTE_SOURCES) },
                         onRemoteLibraryClick = { navController.navigate(Routes.REMOTE_LIBRARY) },
                         onDownloadsClick = { navController.navigate(Routes.DOWNLOADS) },
-                )
+                    )
             }
             composable(Routes.BOOK_DETAILS) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
@@ -145,6 +178,11 @@ fun OmnitomeApp(container: AppContainer) {
             }
             composable(Routes.PLAYER) {
                 PlayerScreen(
+                    onLibrary = {
+                        if (!navController.popBackStack(Routes.REMOTE_LIBRARY, inclusive = false)) {
+                            navController.navigate(Routes.REMOTE_LIBRARY) { popUpTo(Routes.LIBRARY) }
+                        }
+                    },
                     container = container,
                     onBack = { navController.popBackStack() },
                     onOpenBookmarks = {
@@ -168,6 +206,14 @@ fun OmnitomeApp(container: AppContainer) {
                     onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
                     onOpenRemoteLibrary = { navController.navigate(Routes.REMOTE_LIBRARY) },
                     onOpenRemoteSources = { navController.navigate(Routes.REMOTE_SOURCES) },
+                )
+            }
+            composable(Routes.PLEX_SETUP) {
+                RemoteSourcesScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onBrowseLibrary = { navController.navigate(Routes.REMOTE_LIBRARY) },
+                    startPlex = true,
                 )
             }
             composable(Routes.REMOTE_SOURCES) {

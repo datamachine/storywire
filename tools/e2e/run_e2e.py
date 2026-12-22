@@ -248,7 +248,7 @@ def main(argv=None):
     check("Empty library state", wait_labels("Your next listen starts here", "Your library is empty", "No audiobooks yet", timeout=15))
     screenshot("01_empty_library.png")
 
-    check("Add folder action visible", tap_labels("Add audiobook folder", "Add Book Folder", "Import folder"))
+    check("Add folder action visible", tap_labels("Add an audiobook folder", "Add audiobook folder", "Add Book Folder", "Import folder"))
     check("SAF picker opened", wait_labels("USE THIS FOLDER", "Use this folder", timeout=20))
     tap_labels("Download", "Downloads")
     check("Downloads listed fixture", wait_labels("FoundationBook", timeout=15))

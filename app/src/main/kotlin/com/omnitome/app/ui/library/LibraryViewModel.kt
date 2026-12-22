@@ -2,6 +2,7 @@ package com.omnitome.app.ui.library
 
 import android.net.Uri
 import androidx.lifecycle.ViewModel
+import com.omnitome.app.ui.player.BookLaunch
 import androidx.lifecycle.viewModelScope
 import com.omnitome.app.di.AppContainer
 import com.omnitome.app.di.appViewModelFactory
@@ -73,8 +74,10 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.deleteBook(bookId) }
     }
 
+    internal val playback = BookLaunch(viewModelScope)
+
     fun playBook(book: Book) {
-        viewModelScope.launch {
+        playback.start {
             container.playBook(book)
         }
     }
