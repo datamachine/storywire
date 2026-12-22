@@ -31,9 +31,40 @@ The Remote sources screen stores each server as an independent connection. A con
 provider credentials, discovered libraries, artwork cache, playback resolver, and download
 backend, so identical library or item IDs on different servers remain distinct. Enable any number
 of libraries and browse/search their combined cached index, or filter to one server or library.
-Authentication and reachability failures retain cached results and imported books for retry.
+Authentication and reachability failures retain cached details and downloads for retry.
 
-Audiobookshelf supports library selection, paginated browsing, selected-book metadata import,
+From an empty library, tap **Connect Plex**, sign in, and select a server. If the
+browser stays open, close the tab to return to Omnitome. A new server with one
+library named Audiobooks has that library selected automatically. Otherwise tap the
+library names you want before choosing **Open library**.
+
+Use the bottom tabs to move between **Home**, **Library**, **Listen Later**, **Downloads**
+and **History**. Tap a book to open details, then play, download, queue or favorite it.
+Listen Later and Favorites stay on the device. History groups activity by book and
+opens its listening sessions. The mini-player keeps the current book available.
+
+Home shows up to 12 covers per shelf. **Next in Series** recommends the next available
+numbered book after a completed one within the same source library. **Recently Added**
+and **Recently Released** use server dates. **See all** opens the full list. More From
+Your Authors uses listening history. Rediscover rotates unplayed picks daily.
+
+In **Library**, tap the view menu to browse titles, authors, series, genres, narrators,
+collections, duration or release year. Search a directory or jump using **A–Z**.
+Sort and filter preferences persist per view. Filter by playback status, download,
+favorite or queue membership. Books without genre tags appear in **Uncategorized**.
+
+Plex sync reads track lengths and album details in batches. Narrators use the
+audiobook agent's Style tags. Collections include album tags and smart collections
+based on a single album mood rule. Other smart rules are unsupported. Missing
+narrator or collection metadata leaves a book accessible through Titles.
+
+After upgrading, refresh an existing Plex library once to populate series metadata.
+Omnitome reads numbered series from Plex sort titles and display titles such as
+`Northern Lights, Book 10 - First Snow`. Dated issues such as `2023b - Night, March`
+are grouped by publication. Books without a recognized series stay in Titles and
+remain searchable by title and author. These groupings do not change the server.
+
+Audiobookshelf supports library selection, paginated browsing, on-demand book details,
 authenticated cover caching, direct-play session negotiation, local resume progress, background
 playback, and complete-book offline downloads. Plex uses browser authorization and server
 selection; its album/track hierarchy is mapped into audiobook books and ordered parts, with
@@ -212,7 +243,7 @@ never touches ExoPlayer directly.
   overrides the Kotlin compiler to 2.4.10 via a root `buildscript` classpath. KSP is pinned to
   2.3.11 (the newest available line — there is no KSP 2.4.x yet).
 - **No automatic scanning or metadata scraping.** Local imports are user-selected, and remote
-  metadata is requested only for a selected item.
+  catalog metadata is indexed during sync. Playback details load when you select a title.
 - **Offline downloads are intentionally conservative.** V1 downloads every source-backed part of
   a book, keeps files in no-backup app-private storage, requires a 256 MB free-space reserve, and
   does not evict, transcode, export, or synchronize download progress with Audiobookshelf.
