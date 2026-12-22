@@ -50,6 +50,7 @@ class AppContainer(context: Context) {
     val offlineDownloadRepository = localData.downloads
 
     val remoteLibraryIndex = localData.remoteIndex
+    internal val listening = com.omnitome.app.ui.remote.ListeningCatalog(appContext, applicationScope, remoteLibraryIndex, libraryRepository)
 
     val offlinePlaybackResolver = CatalogOfflinePlaybackResolver(offlineDownloadRepository)
 
