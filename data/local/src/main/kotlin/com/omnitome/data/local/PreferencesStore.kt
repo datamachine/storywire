@@ -19,10 +19,10 @@ enum class ThemeMode {
     }
 }
 
+internal val Context.settingsDataStore: androidx.datastore.core.DataStore<Preferences> by preferencesDataStore("settings")
+
 /** Small key/value app preferences backed by DataStore. Not a relational store. */
 class PreferencesStore(private val context: Context) {
-
-    private val Context.dataStore: androidx.datastore.core.DataStore<Preferences> by preferencesDataStore("settings")
 
     private object Keys {
         val DEFAULT_SPEED = floatPreferencesKey("default_speed")
@@ -32,35 +32,35 @@ class PreferencesStore(private val context: Context) {
         val CONTEXT_REWIND_ENABLED = booleanPreferencesKey("context_rewind_enabled")
     }
 
-    val defaultSpeed: Flow<Float> = context.dataStore.data.map { it[Keys.DEFAULT_SPEED] ?: 1.0f }
+    val defaultSpeed: Flow<Float> = context.settingsDataStore.data.map { it[Keys.DEFAULT_SPEED] ?: 1.0f }
 
-    val skipIntervalMs: Flow<Long> = context.dataStore.data.map { it[Keys.SKIP_INTERVAL_MS] ?: 30_000L }
+    val skipIntervalMs: Flow<Long> = context.settingsDataStore.data.map { it[Keys.SKIP_INTERVAL_MS] ?: 30_000L }
 
-    val theme: Flow<ThemeMode> = context.dataStore.data.map { ThemeMode.from(it[Keys.THEME]) }
+    val theme: Flow<ThemeMode> = context.settingsDataStore.data.map { ThemeMode.from(it[Keys.THEME]) }
 
     val resetSleepTimerOnMovement: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.RESET_SLEEP_TIMER_ON_MOVEMENT] ?: false }
+        context.settingsDataStore.data.map { it[Keys.RESET_SLEEP_TIMER_ON_MOVEMENT] ?: false }
 
     val contextRewindEnabled: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.CONTEXT_REWIND_ENABLED] ?: true }
+        context.settingsDataStore.data.map { it[Keys.CONTEXT_REWIND_ENABLED] ?: true }
 
     suspend fun setDefaultSpeed(speed: Float) {
-        context.dataStore.edit { it[Keys.DEFAULT_SPEED] = speed }
+        context.settingsDataStore.edit { it[Keys.DEFAULT_SPEED] = speed }
     }
 
     suspend fun setSkipIntervalMs(ms: Long) {
-        context.dataStore.edit { it[Keys.SKIP_INTERVAL_MS] = ms }
+        context.settingsDataStore.edit { it[Keys.SKIP_INTERVAL_MS] = ms }
     }
 
     suspend fun setTheme(theme: ThemeMode) {
-        context.dataStore.edit { it[Keys.THEME] = theme.name }
+        context.settingsDataStore.edit { it[Keys.THEME] = theme.name }
     }
 
     suspend fun setResetSleepTimerOnMovement(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.RESET_SLEEP_TIMER_ON_MOVEMENT] = enabled }
+        context.settingsDataStore.edit { it[Keys.RESET_SLEEP_TIMER_ON_MOVEMENT] = enabled }
     }
 
     suspend fun setContextRewindEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.CONTEXT_REWIND_ENABLED] = enabled }
+        context.settingsDataStore.edit { it[Keys.CONTEXT_REWIND_ENABLED] = enabled }
     }
 }
