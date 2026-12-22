@@ -60,6 +60,8 @@ class PlexAuthClient internal constructor(
         val parameters = "https://app.plex.tv/".toHttpUrl().newBuilder()
             .addQueryParameter("clientID", clientIdentifier)
             .addQueryParameter("code", code)
+            // Navigation only. Credentials are obtained exclusively through the PIN poll.
+            .addQueryParameter("forwardUrl", "omnitome://plex/return")
             .addQueryParameter("context[device][product]", product).build().encodedQuery
         return PlexPin(id, code, "https://app.plex.tv/auth#?$parameters", dto.expiresIn)
     }

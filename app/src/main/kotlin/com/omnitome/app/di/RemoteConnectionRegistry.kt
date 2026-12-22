@@ -456,12 +456,19 @@ class RemoteConnectionRegistry(
                 displayName = existing?.displayName ?: server.name,
                 address = address.baseUrl,
                 userId = "plex:${server.machineIdentifier}",
+                enabledLibraryIds = existing?.enabledLibraryIds.orEmpty(),
                 serverIdentity = server.machineIdentifier,
                 credentialRef = ref,
             )
             store.upsert(config)
             install(config)
-            libraries(config.connectionId)
+            val found = libraries(config.connectionId).getOrThrow()
+            val initial = initialPlexLibrary(existing != null, found)
+            if (initial != null) {
+                val enabled = config.copy(enabledLibraryIds = setOf(initial.id))
+                store.upsert(enabled)
+                updateStatus(id) { it.copy(config = enabled) }
+            }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -784,3 +791,10 @@ class RemoteConnectionRegistry(
     private data class Removal(val entry: RegistryEntry?, val status: RemoteConnectionStatus, val stopPlayback: Boolean, val expectedCatalogBookId: String?)
     private data class PendingPlexAuthorization(val client: PlexAuthClient, val pinId: String, val servers: List<PlexServerResource> = emptyList())
 }
+
+
+/** Only preselect an unambiguous audiobook library on the first connection. */
+internal fun initialPlexLibrary(existing: Boolean, libraries: List<SourceLibrary>): SourceLibrary? =
+    if (existing) null else libraries.singleOrNull {
+        it.name.replace(" ", "").equals("audiobooks", ignoreCase = true)
+    }

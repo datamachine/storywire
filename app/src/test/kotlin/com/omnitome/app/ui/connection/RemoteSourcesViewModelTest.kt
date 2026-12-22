@@ -1,5 +1,7 @@
 package com.omnitome.app.ui.connection
 
+import com.omnitome.app.di.initialPlexLibrary
+import com.omnitome.model.source.SourceLibrary
 import com.omnitome.app.di.RemoteConnectionAuthState
 import com.omnitome.app.di.RemoteConnectionState
 import com.omnitome.app.di.RemoteConnectionStatus
@@ -38,6 +40,7 @@ class RemoteSourcesViewModelTest {
         assertEquals("Home shelf", row.label)
         assertEquals("1 library enabled", row.enabledLibraryDescription)
         assertEquals("Connected", row.statusLabel)
+        assertEquals(1, gateway.discoveryCalls)
     }
 
     @Test
@@ -77,6 +80,31 @@ class RemoteSourcesViewModelTest {
         )
     }
 
+    @Test
+    fun initialPlexSelectionOnlyEnablesOneClearlyNamedAudiobookLibrary() {
+        val books = SourceLibrary("3", "Audio Books")
+        val music = SourceLibrary("4", "Music")
+        assertEquals(books, initialPlexLibrary(false, listOf(books, music)))
+        assertEquals(null, initialPlexLibrary(false, listOf(music)))
+        assertEquals(null, initialPlexLibrary(true, listOf(books)))
+        assertEquals(null, initialPlexLibrary(false, listOf(books, SourceLibrary("5", "Audiobooks"))))
+    }
+
+    @Test
+    fun selectingOneServerClosesPickerAndShowsLibrarySelection() = runTest {
+        val gateway = FakeGateway(connectedState())
+        val servers = listOf(PlexSourceServer("First", "1", "https://one"), PlexSourceServer("Second", "2", "https://two"))
+        gateway.servers = servers
+        val vm = RemoteSourcesViewModel(gateway, FakePlexAuthorizationLauncher())
+        vm.startPlex()
+        advanceUntilIdle()
+        assertEquals(servers, vm.state.value.plexServers)
+        vm.selectPlexServer(servers.first())
+        advanceUntilIdle()
+        assertEquals(null, vm.state.value.addMode)
+        assertEquals(1, gateway.cancelPlexCalls)
+    }
+
     private fun connectedState() = RemoteConnectionState(
         connections = listOf(
             RemoteConnectionStatus(
@@ -96,7 +124,8 @@ private class FakeGateway(initial: RemoteConnectionState) : RemoteSourcesGateway
     var cancelPlexCalls = 0
     override suspend fun addAudiobookshelf(server: String, username: String, password: String, displayName: String, cleartextAcknowledged: Boolean) = Result.success(Unit)
     override suspend fun beginPlexAuthorization() = Result.success(PlexAuthorizationRequest("https://plex.example/auth"))
-    override suspend fun completePlexAuthorization() = Result.success(emptyList<PlexSourceServer>())
+    var servers = emptyList<PlexSourceServer>()
+    override suspend fun completePlexAuthorization() = Result.success(servers)
     override suspend fun cancelPlexAuthorization(): Result<Unit> {
         cancelPlexCalls += 1
         return Result.success(Unit)
@@ -104,6 +133,11 @@ private class FakeGateway(initial: RemoteConnectionState) : RemoteSourcesGateway
     override suspend fun selectPlexServer(server: PlexSourceServer) = Result.success(Unit)
     override suspend fun setLibraryEnabled(connectionId: String, libraryId: String, enabled: Boolean) = Result.success(Unit)
     override suspend fun rename(connectionId: String, label: String) = Result.success(Unit)
+    var discoveryCalls = 0
+    override suspend fun discoverLibraries(connectionId: String): Result<Unit> {
+        discoveryCalls++
+        return Result.success(Unit)
+    }
     override suspend fun reconnect(connectionId: String) = Result.success(Unit)
     override suspend fun remove(connectionId: String) = Result.success(Unit)
 }

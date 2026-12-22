@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+private class NoPlexServers : Exception()
+
 data class PlexAuthorizationRequest(val url: String)
 
 data class PlexSourceServer(val name: String, val machineIdentifier: String, val endpoint: String)
@@ -33,6 +35,7 @@ interface RemoteSourcesGateway {
     suspend fun selectPlexServer(server: PlexSourceServer): Result<Unit>
     suspend fun setLibraryEnabled(connectionId: String, libraryId: String, enabled: Boolean): Result<Unit>
     suspend fun rename(connectionId: String, label: String): Result<Unit>
+    suspend fun discoverLibraries(connectionId: String): Result<Unit>
     suspend fun reconnect(connectionId: String): Result<Unit>
     suspend fun remove(connectionId: String): Result<Unit>
 }
@@ -55,12 +58,13 @@ class RegistryRemoteSourcesGateway(private val registry: RemoteConnectionRegistr
         registry.beginPlexAuthorization().map(::PlexAuthorizationRequest)
 
     override suspend fun completePlexAuthorization(): Result<List<PlexSourceServer>> =
-        registry.completePlexAuthorization().map { servers ->
-            servers.orEmpty().mapNotNull { server ->
+        registry.completePlexAuthorization().mapCatching { servers ->
+            if (servers == null) return@mapCatching emptyList()
+            servers.mapNotNull { server ->
                 server.connections.firstOrNull { !it.relay }?.let { endpoint ->
                     PlexSourceServer(server.name, server.machineIdentifier, endpoint.uri)
                 }
-            }
+            }.ifEmpty { throw NoPlexServers() }
         }
 
     override suspend fun cancelPlexAuthorization(): Result<Unit> = registry.cancelPlexAuthorization()
@@ -79,6 +83,7 @@ class RegistryRemoteSourcesGateway(private val registry: RemoteConnectionRegistr
         )
     }
     override suspend fun rename(connectionId: String, label: String): Result<Unit> = registry.rename(connectionId, label)
+    override suspend fun discoverLibraries(connectionId: String) = registry.libraries(connectionId).map { Unit }
     override suspend fun reconnect(connectionId: String): Result<Unit> = registry.reconnect(connectionId)
     override suspend fun remove(connectionId: String): Result<Unit> = registry.remove(connectionId)
 }
@@ -116,8 +121,15 @@ class RemoteSourcesViewModel(
 
     init {
         viewModelScope.launch {
+            val requested = mutableSetOf<String>()
             gateway.connections.collectLatest { connections ->
                 _state.value = _state.value.copy(rows = connections.connections.map(::rowFor))
+                for (status in connections.connections) {
+                    if (status.authState != RemoteConnectionAuthState.CONNECTED) continue
+                    val id = status.config.connectionId
+                    if (!requested.add(id) || status.discoveredLibraries.isNotEmpty() || _state.value.isBusy) continue
+                    viewModelScope.launch { gateway.discoverLibraries(id).onFailure(::showError) }
+                }
             }
         }
     }
@@ -139,7 +151,7 @@ class RemoteSourcesViewModel(
     }
 
     fun startPlex() {
-        plexAuthorizationJob?.cancel()
+        if (_state.value.isBusy) return
         val job = viewModelScope.launch {
             _state.value = _state.value.copy(isBusy = true, errorMessage = null, plexServers = emptyList())
             try {
@@ -152,7 +164,12 @@ class RemoteSourcesViewModel(
                 var returned = plexAuthorizationLauncher.awaitReturnOrCancellation()
                 while (returned) {
                     val servers = gateway.completePlexAuthorization().getOrElse { error ->
-                        showError(error)
+                        _state.value = _state.value.copy(
+                            addMode = null,
+                            errorMessage = if (error is NoPlexServers) {
+                                "Signed in, but no directly accessible Plex servers were found."
+                            } else "Plex sign-in could not finish. Tap Add Plex to try again.",
+                        )
                         gateway.cancelPlexAuthorization()
                         return@launch
                     }
@@ -162,10 +179,15 @@ class RemoteSourcesViewModel(
                     }
                     returned = plexAuthorizationLauncher.awaitReturnOrCancellation()
                 }
-                if (!returned) gateway.cancelPlexAuthorization()
+                if (!returned) {
+                    _state.value = _state.value.copy(addMode = null)
+                    gateway.cancelPlexAuthorization()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                _state.value = _state.value.copy(addMode = null)
+                gateway.cancelPlexAuthorization()
                 showError(error)
             } finally {
                 if (plexAuthorizationJob === currentCoroutineContext()[Job]) plexAuthorizationJob = null
@@ -177,10 +199,7 @@ class RemoteSourcesViewModel(
 
     fun selectPlexServer(server: PlexSourceServer) = launchAction {
         gateway.selectPlexServer(server).fold(
-            onSuccess = {
-                val remaining = _state.value.plexServers.filterNot { it.machineIdentifier == server.machineIdentifier }
-                if (remaining.isEmpty()) dismissAdd() else _state.value = _state.value.copy(plexServers = remaining)
-            },
+            onSuccess = { dismissAdd() },
             onFailure = ::showError,
         )
     }
@@ -207,9 +226,9 @@ class RemoteSourcesViewModel(
             connectionId = status.config.connectionId,
             providerLabel = if (status.config.provider == RemoteProvider.PLEX) "Plex" else "Audiobookshelf",
             label = status.config.displayName,
-            enabledLibraryDescription = "$count ${if (count == 1) "library" else "libraries"} enabled",
+            enabledLibraryDescription = if (count == 0) "Choose a library" else "$count ${if (count == 1) "library" else "libraries"} enabled",
             statusLabel = when (status.authState) {
-                RemoteConnectionAuthState.CONNECTED -> if (count == 0) "Disabled" else "Connected"
+                RemoteConnectionAuthState.CONNECTED -> "Connected"
                 RemoteConnectionAuthState.NEEDS_SIGN_IN -> "Needs sign-in"
                 RemoteConnectionAuthState.ERROR -> "Unreachable"
             },

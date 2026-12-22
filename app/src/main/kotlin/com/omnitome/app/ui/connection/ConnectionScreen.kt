@@ -75,7 +75,7 @@ fun ConnectionScreen(
             Text(connected.config.address, style = MaterialTheme.typography.bodyMedium)
             Text("Signed in as ${connected.config.username.orEmpty()}", style = MaterialTheme.typography.bodySmall)
             Row {
-                Button(onClick = onBrowseLibrary) { Text("Browse library") }
+                Button(onClick = onBrowseLibrary) { Text("Open library") }
                 TextButton(onClick = onDisconnect) { Text("Disconnect") }
             }
         } else {

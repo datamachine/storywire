@@ -1,6 +1,11 @@
 package com.omnitome.app.ui.connection
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,15 +42,22 @@ import com.omnitome.app.di.AppContainer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLibrary: () -> Unit) {
+fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLibrary: () -> Unit, startPlex: Boolean = false) {
     val vm: RemoteSourcesViewModel = viewModel(factory = RemoteSourcesViewModel.factory)
     val state by vm.state.collectAsStateWithLifecycle()
+    var launched by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(startPlex) {
+        if (startPlex && !launched) {
+            launched = true
+            vm.startPlex()
+        }
+    }
     var removeId by remember { mutableStateOf<String?>(null) }
     var renameRow by remember { mutableStateOf<RemoteSourceRow?>(null) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Remote sources") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) }) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Connect Audiobookshelf or Plex servers. Each source keeps its own libraries and sign-in.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -70,7 +82,7 @@ fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLib
 
     when (state.addMode) {
         AddSourceMode.AUDIOBOOKSHELF -> AudiobookshelfAddDialog(onDismiss = vm::dismissAdd, onAdd = vm::addAudiobookshelf)
-        AddSourceMode.PLEX -> PlexServerDialog(state.plexServers, onDismiss = vm::dismissAdd, onSelect = vm::selectPlexServer)
+        AddSourceMode.PLEX -> PlexServerDialog(state.plexServers, state.isBusy, state.errorMessage, onDismiss = vm::dismissAdd, onSelect = vm::selectPlexServer)
         null -> Unit
     }
     removeId?.let { id ->
@@ -99,13 +111,26 @@ private fun SourceRow(
         Text("${row.providerLabel} · ${row.enabledLibraryDescription} · ${row.statusLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         row.status.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         row.status.discoveredLibraries.forEach { library ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = library.id in row.status.config.enabledLibraryIds, onCheckedChange = { onSetLibraryEnabled(library.id, it) })
+            val checked = library.id in row.status.config.enabledLibraryIds
+            Row(
+                Modifier.fillMaxWidth().toggleable(
+                    value = checked,
+                    role = Role.Checkbox,
+                    onValueChange = { onSetLibraryEnabled(library.id, it) },
+                ).padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Checkbox(checked = checked, onCheckedChange = null)
                 Text(library.name)
             }
         }
-        Row {
-            TextButton(onClick = onBrowse, enabled = row.status.config.enabledLibraryIds.isNotEmpty()) { Text("Browse") }
+        if (row.status.config.enabledLibraryIds.isNotEmpty()) {
+            Button(onClick = onBrowse, modifier = Modifier.fillMaxWidth()) { Text("Open library") }
+        } else if (row.status.discoveredLibraries.isEmpty()) {
+            Text("No libraries listed. Tap Reconnect to check again.")
+        }
+        androidx.compose.foundation.layout.FlowRow {
             TextButton(onClick = onRename) { Text("Rename") }
             TextButton(onClick = onReconnect) { Text(if (row.statusLabel == "Needs sign-in") "Sign in" else "Reconnect") }
             TextButton(onClick = onRemove) { Text("Remove") }
@@ -139,19 +164,36 @@ private fun AudiobookshelfAddDialog(onDismiss: () -> Unit, onAdd: (String, Strin
 }
 
 @Composable
-private fun PlexServerDialog(servers: List<PlexSourceServer>, onDismiss: () -> Unit, onSelect: (PlexSourceServer) -> Unit) {
+private fun PlexServerDialog(
+    servers: List<PlexSourceServer>,
+    busy: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSelect: (PlexSourceServer) -> Unit,
+) {
+    val connecting = busy && servers.isNotEmpty()
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Choose a Plex server") },
+        onDismissRequest = { if (!connecting) onDismiss() },
+        title = { Text(if (servers.isEmpty()) "Sign in to Plex" else "Choose a Plex server") },
         text = {
-            if (servers.isEmpty()) Text("Finish signing in to Plex in your browser. This can take a moment.")
-            else Column {
-                Text("Select every server you want to add, then choose Done.", style = MaterialTheme.typography.bodySmall)
-                servers.forEach { server -> Text(server.name, Modifier.fillMaxWidth().clickable { onSelect(server) }.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge) }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (servers.isEmpty()) {
+                    Text("Finish signing in to Plex. If the browser stays open, close it to return here.")
+                } else {
+                    Text("Tap a server to connect and see its libraries.")
+                    servers.forEach { server ->
+                        Button(
+                            onClick = { onSelect(server) },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(server.name) }
+                    }
+                }
+                if (busy) CircularProgressIndicator(Modifier.padding(top = 12.dp))
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss, enabled = !connecting) { Text("Cancel") } },
     )
 }
 

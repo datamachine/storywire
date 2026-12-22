@@ -16,7 +16,15 @@ class AndroidPlexAuthorizationLauncher(context: Context) : PlexAuthorizationLaun
     private val appContext = context.applicationContext
 
     override fun open(url: String) {
-        appContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Request a Custom Tab with a visible close button on supporting browsers.
+        val extras = android.os.Bundle().apply {
+            putBinder("android.support.customtabs.extra.SESSION", null)
+        }
+        appContext.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .putExtras(extras)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     override suspend fun awaitReturnOrCancellation(): Boolean {

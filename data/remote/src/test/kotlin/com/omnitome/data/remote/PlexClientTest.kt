@@ -25,6 +25,7 @@ class PlexClientTest {
         assertEquals("12345", pin.id)
         assertTrue(pin.linkUrl.startsWith("https://app.plex.tv/auth#?"))
         assertTrue(pin.linkUrl.contains("code=sanitized-strong-pin"))
+        assertTrue(pin.linkUrl.contains("forwardUrl=omnitome%3A%2F%2Fplex%2Freturn"))
         val created = server.takeRequest()
         assertEquals("POST", created.method)
         assertEquals("true", created.requestUrl?.queryParameter("strong"))
