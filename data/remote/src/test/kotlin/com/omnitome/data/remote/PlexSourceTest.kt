@@ -18,6 +18,20 @@ class PlexSourceTest {
     @After fun cleanup() { server.shutdown() }
     private fun source(store: PlexArtworkStore? = null) = PlexSource(plexClient(server), account, store, pageSize = 2)
 
+    @Test fun `album enrichment sums tracks and matches narrator and smart collections by identity`() = runBlocking {
+        fun page(metadata: String) = server.enqueue(MockResponse().setBody("""{"MediaContainer":{"Metadata":[$metadata]}}"""))
+        page("""{"ratingKey":"42","type":"album","title":"Book","year":2009}""")
+        page("""{"parentRatingKey":"42","duration":4500},{"parentRatingKey":"42","duration":900},{"parentRatingKey":"7","duration":300}""")
+        page("""{"title":"Cycle","subtype":"album","content":"server://example/path?type=9&sort=titleSort&album.mood=10"}""")
+        page("""{"ratingKey":"42","type":"album","Style":[{"tag":"Reader"}],"Mood":[{"id":10,"tag":"Series: Cycle"}],"Collection":[{"tag":"Shelf"}]}""")
+        val book = PlexSource(plexClient(server), account, enrichCatalog = true).books("music-one", 0).items.single()
+        assertEquals(5400L, book.durationMs)
+        assertEquals(2009, book.releaseYear)
+        assertEquals(listOf("Reader"), book.narrators)
+        assertEquals(listOf("Shelf", "Cycle"), book.collections)
+        assertEquals(4, server.requestCount)
+    }
+
     @Test fun `browses music sections and paged album summaries with tags`() = runBlocking {
         server.enqueue(MockResponse().setBody(plexFixture("music-sections.json")))
         server.enqueue(MockResponse().setBody(plexFixture("albums-page.json")))

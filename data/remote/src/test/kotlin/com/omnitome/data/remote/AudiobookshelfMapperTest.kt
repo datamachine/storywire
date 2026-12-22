@@ -65,7 +65,7 @@ class AudiobookshelfMapperTest {
         val page = mapper.mapPage(
             """{"results":[{"id":"book","tags":["Sci-Fi","  Favorites ","Sci-Fi"],
             "media":{"metadata":{"title":"Example","authors":[{"name":"Example Author"}],
-            "series":[{"name":"Example Series","sequence":"2.5"}]}}}],"total":1,"limit":20,"page":0}""",
+            "genres":["Fantasy"],"series":[{"name":"Example Series","sequence":"2.5"}]}}}],"total":1,"limit":20,"page":0}""",
             account,
             "library",
             0,
@@ -74,6 +74,7 @@ class AudiobookshelfMapperTest {
         val summary = page.items.single()
         assertEquals("Example Series", summary.seriesName)
         assertEquals(2.5, summary.seriesPosition!!, 0.0)
+        assertEquals(listOf("Fantasy"), summary.genres)
         assertEquals(listOf("Sci-Fi", "Favorites"), summary.tags)
     }
 

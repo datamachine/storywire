@@ -44,6 +44,7 @@ suspend fun createPlexAdapterEntry(
         PlexServerClient(ServerAddress.parse(config.address), token.accessToken, clientIdentifier, config.cleartextAcknowledged),
         account,
         artwork,
+        enrichCatalog = true,
     )
     return RemoteAdapterEntry(source) { preservedRefs -> artwork.clearExcept(account, preservedRefs) }
 }

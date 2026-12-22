@@ -96,6 +96,11 @@ class AudiobookshelfMapper(
             seriesName = seriesName(metadata),
             seriesPosition = seriesPosition(metadata),
             tags = summaryTags(item, metadata),
+            genres = metadata?.genres.orEmpty(),
+            narrators = metadata?.narrators.orEmpty(),
+            releaseYear = metadata?.publishedYear?.toIntOrNull(),
+            releaseDate = metadata?.publishedDate?.takeIf { it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) },
+            durationMs = item.media?.duration?.takeIf { it > 0 }?.let(::secondsToMillis),
         )
     }
 
@@ -274,6 +279,10 @@ internal data class MediaDto(
 
 @Serializable
 internal data class MetadataDto(
+    val genres: List<String> = emptyList(),
+    val narrators: List<String> = emptyList(),
+    val publishedYear: String? = null,
+    val publishedDate: String? = null,
     val authorName: String? = null,
     val title: String? = null,
     val description: String? = null,

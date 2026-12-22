@@ -22,11 +22,23 @@ class PlexArtworkCache(context: Context) : PlexArtworkStore {
     private val context = context.applicationContext
     private val directories = java.util.concurrent.ConcurrentHashMap<String, File>()
 
+    /** Resolve app-owned artwork even if the server is currently unreachable. */
+    suspend fun cached(ref: SourceBookRef, allowStale: Boolean = false): Uri? = withContext(Dispatchers.IO) {
+        val connection = ref.account.connectionId
+        if (connection.isBlank() || connection == ".." || '/' in connection) return@withContext null
+        val file = File(context.filesDir, "covers/remote/plex/$connection/${fileName(ref)}")
+        if (!file.isFile || file.length() == 0L) return@withContext null
+        if (!allowStale && System.currentTimeMillis() - file.lastModified() > 86_400_000L) return@withContext null
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
+    private fun fileName(ref: SourceBookRef) = SourceIdentity.bookId(ref).substringAfter(':') + ".img"
+
     override suspend fun store(ref: SourceBookRef, bytes: ByteArray): Uri = withContext(Dispatchers.IO) {
         val directory = directories.getOrPut(ref.account.connectionId) {
             File(context.filesDir, "covers/remote/plex/${ref.account.connectionId}")
         }.apply { mkdirs() }
-        val target = File(directory, SourceIdentity.bookId(ref).substringAfter(':') + ".img")
+        val target = File(directory, fileName(ref))
         val temporary = File.createTempFile("plex-", ".tmp", directory)
         try {
             temporary.outputStream().use { it.write(bytes) }
@@ -63,11 +75,13 @@ class PlexSource(
     override val account: SourceAccount,
     private val artworkStore: PlexArtworkStore? = null,
     private val pageSize: Int = 100,
+    enrichCatalog: Boolean = false,
 ) : RemoteSourceAdapter {
     init { require(pageSize in 1..1000) }
     override val provider = RemoteProvider.PLEX
     private val json = Json { ignoreUnknownKeys = true }
     private val mapper = PlexMapper(json)
+    private val extras = if (enrichCatalog) PlexCatalogMetadata(client, ::decode) else null
     private val pageOffsets = ConcurrentHashMap<Pair<String, Int>, Int>()
     override val playbackResolver = PlexPlaybackResolver(this)
     override val downloadBackend = PlexDownloadTransport(this)
@@ -82,7 +96,7 @@ class PlexSource(
         validatePage(container, offset, container.Directory.size + container.Metadata.size)
         val result = mapper.mapAlbumPage(body, account, libraryId, page)
         result.nextPage?.let { pageOffsets[libraryId to it] = Math.addExact(offset, container.Directory.size + container.Metadata.size) }
-        return result
+        return extras?.enrich(libraryId, page, result) ?: result
     }
 
     override suspend fun book(ref: SourceBookRef): Book = loadAlbum(ref).book

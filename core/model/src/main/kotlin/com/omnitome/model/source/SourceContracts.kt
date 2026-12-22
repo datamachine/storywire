@@ -60,6 +60,13 @@ data class SourceBookSummary(
     val seriesName: String? = null,
     val seriesPosition: Double? = null,
     val tags: List<String> = emptyList(),
+    val sourceAddedAtSeconds: Long? = null,
+    val releaseDate: String? = null,
+    val genres: List<String> = emptyList(),
+    val narrators: List<String> = emptyList(),
+    val collections: List<String> = emptyList(),
+    val durationMs: Long? = null,
+    val releaseYear: Int? = null,
 )
 
 data class SourcePage(

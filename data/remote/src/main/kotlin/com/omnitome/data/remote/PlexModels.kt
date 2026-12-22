@@ -60,6 +60,11 @@ data class PlexTrack(
     val thumb: String? = null,
     val Genre: List<PlexTag> = emptyList(),
     val Collection: List<PlexTag> = emptyList(),
+    val titleSort: String? = null,
+    val addedAt: Long? = null,
+    val originallyAvailableAt: String? = null,
+    val year: Int? = null,
+    val Style: List<PlexTag> = emptyList(),
 )
 @Serializable internal data class PlexMetadata(
     @Serializable(with = PlexStringSerializer::class) val ratingKey: String? = null,
@@ -76,9 +81,20 @@ data class PlexTrack(
     val duration: Long? = null,
     val Genre: List<PlexTag> = emptyList(),
     val Collection: List<PlexTag> = emptyList(),
+    val titleSort: String? = null,
+    val addedAt: Long? = null,
+    val originallyAvailableAt: String? = null,
+    val year: Int? = null,
+    val Style: List<PlexTag> = emptyList(),
+    val Mood: List<PlexTag> = emptyList(),
+    val content: String? = null,
+    val subtype: String? = null,
     val Media: List<PlexMedia> = emptyList(),
 )
-@Serializable internal data class PlexTag(val tag: String? = null)
+@Serializable internal data class PlexTag(
+    val tag: String? = null,
+    @Serializable(with = PlexStringSerializer::class) val id: String? = null,
+)
 @Serializable internal data class PlexMedia(@Serializable(with = PlexStringSerializer::class) val id: String? = null, val Part: List<PlexPart> = emptyList())
 @Serializable internal data class PlexPart(
     @Serializable(with = PlexStringSerializer::class) val id: String? = null,

@@ -13,6 +13,8 @@ import com.omnitome.model.source.SourcePage
 import com.omnitome.model.source.SourcePartRef
 import kotlinx.serialization.json.Json
 
+private val ISO_DATE = Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}""")
+
 class PlexMapper(private val json: Json = Json { ignoreUnknownKeys = true }) {
     fun mapLibraries(body: String): List<SourceLibrary> = decode(body).MediaContainer.Directory
         .filter { it.type.equals("artist", ignoreCase = true) }
@@ -52,17 +54,33 @@ class PlexMapper(private val json: Json = Json { ignoreUnknownKeys = true }) {
         val tracks = c.Metadata.filter { it !== album }.map { track(it, albumId) }.sortedWith(trackComparator)
         if (tracks.isEmpty()) throw RemoteProtocolException("Plex album has no tracks")
         val parts = tracks.mapIndexed { i, t -> BookPart(SourceIdentity.partId(SourcePartRef(ref, t.mediaPartId)), t.title, i, t.durationMs, PlaybackResource.Source(SourcePartRef(ref, t.mediaPartId))) }
-        return Book(SourceIdentity.bookId(ref), album.title?.trim().orEmpty().ifBlank { "Untitled" }, album.parentTitle?.trim()?.takeIf { !it.isNullOrBlank() }, null, null, album.summary?.trim(), null, BookMath.totalDuration(parts.map { it.durationMs }), parts, emptyList(), null, System.currentTimeMillis(), null, ref)
+        val title = album.title?.trim().orEmpty().ifBlank { "Untitled" }
+        val series = plexSeries(album.titleSort, title)
+        return Book(
+            SourceIdentity.bookId(ref), title, album.parentTitle?.trim()?.takeIf(String::isNotBlank),
+            series?.name, series?.position, album.summary?.trim(), null,
+            BookMath.totalDuration(parts.map { it.durationMs }), parts, emptyList(), null,
+            System.currentTimeMillis(), null, ref,
+        )
     }
 
     private fun summary(d: PlexDirectory, account: SourceAccount, section: String): Pair<PlexAlbumSummary, SourceBookSummary>? {
         val id = (d.ratingKey ?: d.key)?.trim().orEmpty(); val title = d.title?.trim().orEmpty(); if (id.isBlank() || title.isBlank() || section.isBlank()) return null
         val tags = tags(d.Genre + d.Collection)
         val p = PlexAlbumSummary(id, section, title, d.parentTitle?.trim(), d.summary?.trim(), d.thumb, tags)
-        return p to SourceBookSummary(SourceBookRef(account, section, id), title, p.artist, tags = tags)
+        val series = plexSeries(d.titleSort, title)
+        return p to SourceBookSummary(
+            SourceBookRef(account, section, id), title, p.artist, series?.name, series?.position, tags,
+            sourceAddedAtSeconds = d.addedAt?.takeIf { it > 0L },
+            genres = tags(d.Genre),
+            collections = tags(d.Collection),
+            narrators = tags(d.Style),
+            releaseYear = d.year,
+            releaseDate = d.originallyAvailableAt?.takeIf { it.matches(ISO_DATE) },
+        )
     }
 
-    private fun summary(d: PlexMetadata, account: SourceAccount, section: String): Pair<PlexAlbumSummary, SourceBookSummary>? = summary(PlexDirectory(d.parentRatingKey ?: d.ratingKey, d.title, null, d.ratingKey, d.parentKey, d.parentTitle, d.summary, d.thumb, d.Genre, d.Collection), account, section)
+    private fun summary(d: PlexMetadata, account: SourceAccount, section: String): Pair<PlexAlbumSummary, SourceBookSummary>? = summary(PlexDirectory(d.parentRatingKey ?: d.ratingKey, d.title, null, d.ratingKey, d.parentKey, d.parentTitle, d.summary, d.thumb, d.Genre, d.Collection, d.titleSort, d.addedAt, d.originallyAvailableAt, d.year, d.Style), account, section)
     private fun tags(values: List<PlexTag>) = values.mapNotNull { it.tag?.trim()?.takeIf(String::isNotBlank) }.distinct()
     private fun track(m: PlexMetadata, album: String): PlexTrack {
         val p = selectPart(m)
