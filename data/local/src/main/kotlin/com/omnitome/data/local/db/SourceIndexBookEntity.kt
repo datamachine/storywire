@@ -18,4 +18,11 @@ data class SourceIndexBookEntity(
     val tags: String,
     val searchText: String,
     val indexedAtMs: Long,
+    val sourceAddedAtSeconds: Long? = null,
+    val releaseDate: String? = null,
+    val genres: String? = null,
+    val narrators: String? = null,
+    val collections: String? = null,
+    val durationMs: Long? = null,
+    val releaseYear: Int? = null,
 )

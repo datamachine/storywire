@@ -21,7 +21,33 @@ data class IndexedRemoteLibrary(
     val enabled: Boolean,
 )
 
+enum class RecentShelf(val label: String) {
+    ADDED("Recently Added"),
+    RELEASED("Recently Released"),
+}
+
+enum class DirectoryKind { AUTHOR, SERIES, GENRE }
+data class LibraryGroup(val name: String, val bookCount: Int)
+
+const val UNKNOWN_GENRE = "Uncategorized"
+
+data class DeviceTitle(
+    val id: String,
+    val title: String,
+    val author: String?,
+    val seriesName: String?,
+    val seriesPosition: Double?,
+    val coverUri: String?,
+)
+
 interface RemoteLibraryIndex {
+    fun deviceTitles(): Flow<List<DeviceTitle>> = flowOf(emptyList())
+    fun recent(filter: RemoteBrowseFilter, shelf: RecentShelf, limit: Int): Flow<List<IndexedSourceBook>> =
+        flowOf(emptyList())
+    fun groups(filter: RemoteBrowseFilter, kind: DirectoryKind): Flow<List<LibraryGroup>> = flowOf(emptyList())
+    fun groupBooks(filter: RemoteBrowseFilter, kind: DirectoryKind, name: String): Flow<List<IndexedSourceBook>> =
+        flowOf(emptyList())
+
     fun observeLibrary(account: SourceAccount, libraryId: String): Flow<List<SourceBookSummary>>
     fun search(account: SourceAccount, libraryId: String, query: String): Flow<List<SourceBookSummary>>
     fun observe(

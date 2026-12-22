@@ -1,5 +1,7 @@
 package com.omnitome.data.local.db
 
+import com.omnitome.data.local.DeviceTitle
+import com.omnitome.data.local.LibraryGroup
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -14,8 +16,39 @@ data class SourceIndexBookWithLibrary(
     val libraryName: String,
 )
 
+private const val ENABLED_BOOKS =
+    "FROM source_index_books AS b " +
+    "INNER JOIN source_index_libraries AS l ON " +
+    "l.connectionId = b.connectionId AND l.userId = b.userId AND l.libraryId = b.libraryId " +
+    "WHERE l.enabled = 1 " +
+    "AND (:filterKind = 'all' OR " +
+    "(:filterKind = 'connection' AND b.connectionId = :connectionId) OR " +
+    "(:filterKind = 'library' AND b.connectionId = :connectionId " +
+    "AND b.userId = :userId AND b.libraryId = :libraryId)) "
+
 @Dao
 interface SourceIndexDao {
+    @Query("""
+        SELECT id, title, author, seriesName, seriesPosition, coverUri FROM books AS t
+        WHERE sourceConnectionId IS NULL OR (
+            EXISTS (SELECT 1 FROM download_books WHERE bookId = t.id AND state = 'DOWNLOADED')
+            AND NOT EXISTS (
+                SELECT 1 FROM source_index_books b JOIN source_index_libraries l
+                USING (connectionId, userId, libraryId)
+                WHERE l.enabled = 1 AND b.connectionId = t.sourceConnectionId AND b.userId = t.sourceUserId
+                AND b.libraryId = t.sourceLibraryId AND b.itemId = t.sourceItemId
+            )
+        )
+        ORDER BY title COLLATE NOCASE
+    """)
+    fun deviceTitles(): Flow<List<DeviceTitle>>
+
+    @Query("SELECT COALESCE(NULLIF(b.genres, ''), :fallback) " + ENABLED_BOOKS)
+    fun genres(
+        filterKind: String, connectionId: String?, userId: String?, libraryId: String?, fallback: String,
+    ): Flow<List<String>>
+
+
     @Query(
         "SELECT * FROM source_index_books WHERE connectionId = :connectionId AND userId = :userId " +
             "AND libraryId = :libraryId ORDER BY title COLLATE NOCASE ASC",
@@ -57,14 +90,7 @@ interface SourceIndexDao {
 
     @Query(
         "SELECT b.*, l.connectionName AS connectionName, l.name AS libraryName " +
-            "FROM source_index_books AS b " +
-            "INNER JOIN source_index_libraries AS l ON " +
-            "l.connectionId = b.connectionId AND l.userId = b.userId AND l.libraryId = b.libraryId " +
-            "WHERE l.enabled = 1 " +
-            "AND (:filterKind = 'all' OR " +
-            "(:filterKind = 'connection' AND b.connectionId = :connectionId) OR " +
-            "(:filterKind = 'library' AND b.connectionId = :connectionId " +
-            "AND b.userId = :userId AND b.libraryId = :libraryId)) " +
+            ENABLED_BOOKS +
             "AND (:pattern IS NULL OR b.searchText LIKE :pattern ESCAPE '\\') " +
             "ORDER BY LOWER(TRIM(b.title)), b.connectionId, b.userId, b.libraryId, b.itemId " +
             "LIMIT :limit OFFSET :offset",
@@ -77,6 +103,43 @@ interface SourceIndexDao {
         pattern: String?,
         offset: Int,
         limit: Int,
+    ): Flow<List<SourceIndexBookWithLibrary>>
+
+    @Query(
+        "SELECT TRIM(CASE WHEN :series THEN b.seriesName ELSE b.author END) AS name, COUNT(*) AS bookCount " +
+            ENABLED_BOOKS +
+            "AND TRIM(CASE WHEN :series THEN b.seriesName ELSE b.author END) <> '' " +
+            "GROUP BY TRIM(CASE WHEN :series THEN b.seriesName ELSE b.author END) COLLATE NOCASE ORDER BY name COLLATE NOCASE",
+    )
+    fun groups(
+        filterKind: String, connectionId: String?, userId: String?, libraryId: String?, series: Boolean,
+    ): Flow<List<LibraryGroup>>
+
+    @Query(
+        "SELECT b.*, l.connectionName AS connectionName, l.name AS libraryName " +
+            ENABLED_BOOKS +
+            "AND CASE WHEN :genreFallback IS NULL THEN " +
+            "TRIM(CASE WHEN :series THEN b.seriesName ELSE b.author END) = :groupName COLLATE NOCASE " +
+            "ELSE instr(char(31) || lower(COALESCE(NULLIF(b.genres, ''), :genreFallback)) || char(31), " +
+            "char(31) || lower(:groupName) || char(31)) > 0 END " +
+            "ORDER BY b.seriesName IS NULL, b.seriesName COLLATE NOCASE, b.seriesPosition IS NULL, " +
+            "b.seriesPosition, b.title COLLATE NOCASE, b.connectionId, b.userId, b.libraryId, b.itemId",
+    )
+    fun groupBooks(
+        filterKind: String, connectionId: String?, userId: String?, libraryId: String?,
+        series: Boolean, groupName: String, genreFallback: String?,
+    ): Flow<List<SourceIndexBookWithLibrary>>
+
+    @Query(
+        "SELECT b.*, l.connectionName AS connectionName, l.name AS libraryName " +
+            ENABLED_BOOKS +
+            "AND ((:released AND b.releaseDate IS NOT NULL) OR (NOT :released AND b.sourceAddedAtSeconds IS NOT NULL)) " +
+            "ORDER BY CASE WHEN :released THEN b.releaseDate END DESC, b.sourceAddedAtSeconds DESC, " +
+            "b.title COLLATE NOCASE, b.connectionId, b.userId, b.libraryId, b.itemId LIMIT :limit",
+    )
+    fun recent(
+        filterKind: String, connectionId: String?, userId: String?, libraryId: String?,
+        released: Boolean, limit: Int,
     ): Flow<List<SourceIndexBookWithLibrary>>
 
     @Query(

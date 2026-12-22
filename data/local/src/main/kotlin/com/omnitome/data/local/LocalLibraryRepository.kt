@@ -30,6 +30,8 @@ class LocalLibraryRepository(
     private val chapterExtractor: ChapterExtractor,
 ) {
     private val importMutex = Mutex()
+    fun listeningStates() = dao.listeningStates()
+
     fun observeBooks(): Flow<List<Book>> =
         dao.observeBooksWithRelations().map { rows -> rows.map(CatalogMapper::toDomain) }
 

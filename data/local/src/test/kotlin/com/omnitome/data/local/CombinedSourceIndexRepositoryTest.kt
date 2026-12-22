@@ -46,6 +46,26 @@ class CombinedSourceIndexRepositoryTest {
 
         override fun observeLibrary(connectionId: String, userId: String, libraryId: String): Flow<List<SourceIndexBookEntity>> = flowOf(emptyList())
         override fun search(connectionId: String, userId: String, libraryId: String, pattern: String): Flow<List<SourceIndexBookEntity>> = flowOf(emptyList())
+        override fun recent(
+            filterKind: String, connectionId: String?, userId: String?, libraryId: String?,
+            released: Boolean, limit: Int,
+        ): Flow<List<SourceIndexBookWithLibrary>> = flowOf(emptyList())
+
+        override fun deviceTitles(): Flow<List<DeviceTitle>> = flowOf(emptyList())
+
+        override fun genres(
+            filterKind: String, connectionId: String?, userId: String?, libraryId: String?, fallback: String,
+        ): Flow<List<String>> = flowOf(emptyList())
+
+        override fun groups(
+            filterKind: String, connectionId: String?, userId: String?, libraryId: String?, series: Boolean,
+        ): Flow<List<LibraryGroup>> = flowOf(emptyList())
+
+        override fun groupBooks(
+            filterKind: String, connectionId: String?, userId: String?, libraryId: String?,
+            series: Boolean, groupName: String, genreFallback: String?,
+        ): Flow<List<SourceIndexBookWithLibrary>> = flowOf(emptyList())
+
         override fun observeCombinedRaw(
             filterKind: String,
             connectionId: String?,

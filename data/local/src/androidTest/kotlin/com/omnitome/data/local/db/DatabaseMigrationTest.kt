@@ -104,7 +104,7 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun migration1To4RunsTheFullRegisteredPath() {
+    fun migration1ToCurrentRunsTheFullRegisteredPath() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(V1_TEST_DB)
         context.openOrCreateDatabase(V1_TEST_DB, Context.MODE_PRIVATE, null).use { db ->
@@ -174,6 +174,10 @@ class DatabaseMigrationTest {
                 OmnitomeDatabase.MIGRATION_5_6,
                 OmnitomeDatabase.MIGRATION_6_7,
                 OmnitomeDatabase.MIGRATION_7_8,
+                OmnitomeDatabase.MIGRATION_8_9,
+                OmnitomeDatabase.MIGRATION_9_10,
+                OmnitomeDatabase.MIGRATION_10_11,
+                OmnitomeDatabase.MIGRATION_11_12,
             )
             .build()
         try {
@@ -258,6 +262,43 @@ class DatabaseMigrationTest {
             db.query("SELECT COUNT(*) FROM source_index_libraries").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
+    fun migration9To10PreservesCachedTitlesAndRequestsFreshDates() {
+        helper.createDatabase(TEST_DB, 9).use { db ->
+            db.execSQL("INSERT INTO source_index_books VALUES ('c','u','l','b','Classic',NULL,NULL,NULL,'','classic',42)")
+            db.execSQL("INSERT INTO source_index_sync VALUES ('c','u','l',42)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 10, true, OmnitomeDatabase.MIGRATION_9_10).use { db ->
+            db.query("SELECT title, sourceAddedAtSeconds, releaseDate FROM source_index_books").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("Classic", it.getString(0))
+                assertTrue(it.isNull(1) && it.isNull(2))
+            }
+            db.query("SELECT lastSuccessAtMs FROM source_index_sync").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0L, it.getLong(0))
+            }
+        }
+    }
+
+    @Test
+    fun migrate11To12KeepsProgressAndSchedulesCatalogRefresh() {
+        helper.createDatabase(TEST_DB, 11).use { db ->
+            insertMultipartFixture(db)
+            db.execSQL("INSERT INTO source_index_sync VALUES ('one', 'user', 'library', 123)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 12, true, OmnitomeDatabase.MIGRATION_11_12).use { db ->
+            db.query("SELECT positionMs FROM progress WHERE bookId = 'local-1'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(65000L, it.getLong(0))
+            }
+            db.query("SELECT lastSuccessAtMs FROM source_index_sync").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0L, it.getLong(0))
             }
         }
     }

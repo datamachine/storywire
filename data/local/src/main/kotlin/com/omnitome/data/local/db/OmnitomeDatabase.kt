@@ -24,7 +24,7 @@ import androidx.room.RoomDatabase
         SourceIndexLibraryEntity::class,
         ContextRewindEntity::class,
     ],
-    version = 9,
+    version = 12,
     exportSchema = true,
 )
 abstract class OmnitomeDatabase : RoomDatabase() {
@@ -333,9 +333,35 @@ abstract class OmnitomeDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE source_index_books ADD COLUMN sourceAddedAtSeconds INTEGER")
+                db.execSQL("ALTER TABLE source_index_books ADD COLUMN releaseDate TEXT")
+                // Refresh old indexes on next browse, retaining the offline catalog until success.
+                db.execSQL("UPDATE source_index_sync SET lastSuccessAtMs = 0")
+            }
+        }
+
+        val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE source_index_books ADD COLUMN genres TEXT")
+                db.execSQL("UPDATE source_index_sync SET lastSuccessAtMs = 0")
+            }
+        }
+
+        val MIGRATION_11_12 = object : androidx.room.migration.Migration(11, 12) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE source_index_books ADD COLUMN narrators TEXT")
+                db.execSQL("ALTER TABLE source_index_books ADD COLUMN collections TEXT")
+                db.execSQL("ALTER TABLE source_index_books ADD COLUMN durationMs INTEGER")
+                db.execSQL("ALTER TABLE source_index_books ADD COLUMN releaseYear INTEGER")
+                db.execSQL("UPDATE source_index_sync SET lastSuccessAtMs = 0")
+            }
+        }
+
         fun create(context: Context): OmnitomeDatabase =
             Room.databaseBuilder(context, OmnitomeDatabase::class.java, "omnitome.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                 .build()
     }
 }

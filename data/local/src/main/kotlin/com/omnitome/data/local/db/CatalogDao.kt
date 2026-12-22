@@ -17,8 +17,26 @@ data class BookWithRelations(
     @Relation(parentColumn = "id", entityColumn = "bookId") val progress: List<ProgressEntity>,
 )
 
+data class ListeningState(
+    val id: String,
+    val lastPlayedAtMs: Long?,
+    val durationMs: Long,
+    val isComplete: Boolean,
+    val started: Boolean,
+    val downloaded: Boolean,
+)
+
 @Dao
 interface CatalogDao {
+    @Query("""
+        SELECT b.id, b.lastPlayedAtMs, b.totalDurationMs AS durationMs, IFNULL(p.isComplete, 0) AS isComplete,
+            IFNULL(p.positionMs > 0 OR p.partIndex > 0 OR p.partPositionMs > 0, 0) AS started,
+            IFNULL(d.state = 'DOWNLOADED', 0) AS downloaded
+        FROM books b LEFT JOIN progress p ON b.id = p.bookId LEFT JOIN download_books d ON b.id = d.bookId
+    """)
+    fun listeningStates(): Flow<List<ListeningState>>
+
+
     @Transaction
     suspend fun saveAggregate(book: BookEntity, parts: List<BookPartEntity>, chapters: List<ChapterEntity>) {
         upsertBook(book)
