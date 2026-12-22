@@ -223,7 +223,11 @@ class AppContainer(context: Context) {
                 last.partIndexForPosition(start)
             } else saved?.partIndex,
             resumePartPositionMs = if (adjusted) last.offsetInPart(start) else saved?.partPositionMs,
-            speed = preferencesStore.defaultSpeed.first()).getOrThrow()
+            speed = preferencesStore.defaultSpeed.first()).onFailure { failure ->
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            // An unavailable book must not block startup. Keep its progress for a manual retry.
+            android.util.Log.w("Omnitome", "Could not prepare the last book during startup")
+        }
         restored = true
     }
 
@@ -234,7 +238,7 @@ class AppContainer(context: Context) {
         navigationCause: String = "details",
     ) = operations.withLock {
         playbackController.connect()
-        val current = libraryRepository.book(book.id) ?: return@withLock
+        val current = checkNotNull(libraryRepository.book(book.id)) { "Book is no longer in the library" }
         val restartCompleted = positionMs == null && partIndex == null && current.progress?.isComplete == true
         val explicitPosition = positionMs != null || partIndex != null || restartCompleted
         if (playbackController.currentBookId() == book.id) {
@@ -261,8 +265,6 @@ class AppContainer(context: Context) {
             explicitPosition = explicitPosition,
         )
         val adjusted = start != originalStart && !explicitPosition
-        libraryRepository.touchLastPlayed(current.id, System.currentTimeMillis())
-        libraryRepository.touchContextRewind(current.id, System.currentTimeMillis())
         playbackController.play(current, start,
             resumePartIndex = if (adjusted && current.totalDurationMs != com.omnitome.model.BookMath.UNKNOWN_DURATION_MS) {
                 current.partIndexForPosition(start)
@@ -272,6 +274,8 @@ class AppContainer(context: Context) {
             speed = preferencesStore.defaultSpeed.first(),
             navigationCause = navigationCause,
         ).getOrThrow()
+        libraryRepository.touchLastPlayed(current.id, System.currentTimeMillis())
+        libraryRepository.touchContextRewind(current.id, System.currentTimeMillis())
         restored = true
     }
 

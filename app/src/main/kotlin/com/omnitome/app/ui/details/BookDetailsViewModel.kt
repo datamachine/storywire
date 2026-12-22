@@ -1,6 +1,7 @@
 package com.omnitome.app.ui.details
 
 import androidx.lifecycle.ViewModel
+import com.omnitome.app.ui.player.BookLaunch
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -30,22 +31,18 @@ class BookDetailsViewModel(
         .observeDownload(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Resumes from saved progress (or the start if none). */
-    fun resume() { viewModelScope.launch { book.value?.let { container.playBook(it) } } }
+    internal val playback = BookLaunch(viewModelScope)
 
-    fun playPart(index: Int) {
-        viewModelScope.launch {
-            book.value?.let { container.playBook(it, partIndex = index, navigationCause = "part") }
-        }
+    fun resume() = playback.start { container.playBook(checkNotNull(book.value)) }
+
+    fun playPart(index: Int) = playback.start {
+        container.playBook(checkNotNull(book.value), partIndex = index, navigationCause = "part")
     }
 
     fun playFromStart() = playAt(0L, "restart")
 
-    fun playAt(positionMs: Long, cause: String = "chapter") {
-        viewModelScope.launch {
-            val b = book.value ?: return@launch
-            container.playBook(b, positionMs, navigationCause = cause)
-        }
+    fun playAt(positionMs: Long, cause: String = "chapter") = playback.start {
+        container.playBook(checkNotNull(book.value), positionMs, navigationCause = cause)
     }
 
     fun delete(onDeleted: () -> Unit = {}) {

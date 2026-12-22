@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.player.BookLaunchFeedback
 import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.app.ui.formatTime
 import com.omnitome.app.ui.formatDurationReadable
@@ -74,6 +75,7 @@ fun BookDetailsScreen(
     onOpenSettings: () -> Unit = {},
 ) {
     val vm: BookDetailsViewModel = viewModel(factory = BookDetailsViewModel.factory(bookId))
+    BookLaunchFeedback(vm.playback, onPlay)
     val book by vm.book.collectAsStateWithLifecycle()
     val download by vm.download.collectAsStateWithLifecycle()
     val playbackState by container.playbackController.state.collectAsStateWithLifecycle()
@@ -96,7 +98,6 @@ fun BookDetailsScreen(
                 vm.delete(onDeleted = onBack)
             } else {
                 vm.playFromStart()
-                onPlay()
             }
             confirm = null
         }) { Text(if (confirm == "remove") "Remove" else "Restart") } },
@@ -157,15 +158,13 @@ fun BookDetailsScreen(
                         PlaybackAction.Play,
                         -> if (isCurrentBook) container.playbackController.playPause() else {
                             vm.resume()
-                            onPlay()
                         }
                         PlaybackAction.Retry -> container.playbackController.retry()
                         PlaybackAction.Loading -> Unit
                     }
                 },
-                onPlayFromStart = { vm.playFromStart(); onPlay() },
-                onPlayAt = { pos -> vm.playAt(pos); onPlay() },
-                onPlayPart = { index -> vm.playPart(index); onPlay() },
+                onPlayAt = { pos -> vm.playAt(pos) },
+                onPlayPart = { index -> vm.playPart(index) },
                 onBookmarks = onBookmarks,
                 onHistory = onHistory,
                 currentChapterIndex = if (isCurrentBook) playbackState.currentChapterIndex else null,
@@ -184,7 +183,6 @@ private fun BookDetailsContent(
     book: Book,
     playbackAction: PlaybackAction,
     onPlaybackAction: () -> Unit,
-    onPlayFromStart: () -> Unit,
     onPlayAt: (Long) -> Unit,
     onPlayPart: (Int) -> Unit,
     onBookmarks: () -> Unit,
