@@ -95,14 +95,19 @@ class RemoteLibraryViewModelTest {
     }
 
     @Test
-    fun importedMarkersComeFromTheGlobalCatalogFlow() = runTest(dispatcher) {
+    fun openingCachedDetailsWorksOfflineAndAnUncachedTitleRequestsOnlyItsOwnMetadata() = runTest(dispatcher) {
         val gateway = FakeGateway()
         val index = FakeIndex()
-        val imported = MutableStateFlow(setOf("source:one"))
-        val vm = RemoteLibraryViewModel(gateway, index, syncer(index), { imported })
-
+        val cached = indexed("one", "first").summary
+        val id = com.omnitome.model.source.SourceIdentity.bookId(cached.ref)
+        val vm = RemoteLibraryViewModel(gateway, index, syncer(index), { MutableStateFlow(setOf(id)) })
         advanceUntilIdle()
-        assertEquals(setOf("source:one"), vm.catalog.value.importedIds)
+
+        assertEquals(id, vm.openBook(cached).getOrThrow())
+        assertTrue(gateway.prepared.isEmpty())
+        val other = indexed("two", "first").summary
+        assertTrue(vm.openBook(other).isFailure)
+        assertEquals(listOf(other.ref), gateway.prepared)
     }
 
     @Test
@@ -190,7 +195,11 @@ class RemoteLibraryViewModelTest {
             return Result.success(SourcePage(emptyList(), null))
         }
         override suspend fun cover(ref: SourceBookRef): Result<String?> = Result.success(null)
-        override suspend fun importBook(ref: SourceBookRef): Result<Book> = Result.failure(IllegalStateException("unused"))
+        val prepared = mutableListOf<SourceBookRef>()
+        override suspend fun prepareBook(ref: SourceBookRef): Result<Book> {
+            prepared += ref
+            return Result.failure(java.io.IOException("offline"))
+        }
         override suspend fun setLibraryEnabled(key: RemoteLibraryKey, enabled: Boolean): Result<Unit> = Result.success(Unit)
     }
 

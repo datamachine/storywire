@@ -299,6 +299,7 @@ class RemoteConnectionRegistry(
     private val allowRefreshForLibrary: suspend (RemoteLibraryKey) -> Unit = {},
 ) : com.omnitome.app.ui.remote.RemoteCatalogGateway {
     private val appContext = context.applicationContext
+    private val plexArtwork = com.omnitome.data.remote.PlexArtworkCache(appContext)
     private val credentials = KeystoreTokenStore(appContext)
     private val store = ConnectionStore(appContext, credentials)
     private val operations = Mutex()
@@ -659,17 +660,28 @@ class RemoteConnectionRegistry(
         result.getOrNull()?.let { libraries -> updateStatus(connectionId) { it.copy(discoveredLibraries = libraries) } }
     }
     override suspend fun books(account: SourceAccount, libraryId: String, page: Int): Result<SourcePage> = router.books(account, libraryId, page)
-    override suspend fun cover(ref: SourceBookRef): Result<String?> = router.cover(ref)
-    override suspend fun importBook(ref: SourceBookRef): Result<Book> = try {
+    override suspend fun cover(ref: SourceBookRef): Result<String?> {
+        plexArtwork.cached(ref)?.let { return Result.success(it.toString()) }
+        val result = router.cover(ref)
+        if (result.isFailure) {
+            plexArtwork.cached(ref, allowStale = true)?.let { return Result.success(it.toString()) }
+        }
+        return result
+    }
+    override suspend fun prepareBook(ref: SourceBookRef): Result<Book> {
+        val existing = localLibrary.book(com.omnitome.model.source.SourceIdentity.bookId(ref))
+        if (existing?.sourceRef == ref) return Result.success(existing)
+        return fetchBook(ref)
+    }
+
+    private suspend fun fetchBook(ref: SourceBookRef): Result<Book> = try {
         val entry = operations.withLock { entries[ref.account.connectionId]?.takeIf { it.adapter.account == ref.account } }
             ?: error("Remote connection is not active")
         val metadata = router.book(ref).getOrThrow()
-        // The second routed request repeats the generation check before the local publication.
-        // A removed entry therefore cannot recreate a catalog row after its metadata arrived.
-        val cover = router.cover(ref).getOrNull()
+        val cover = cover(ref).getOrNull()
         val book = metadata.copy(cover = cover?.let(android.net.Uri::parse))
         operations.withLock {
-            check(entries[ref.account.connectionId] === entry) { "Remote connection changed while importing book" }
+            check(entries[ref.account.connectionId] === entry) { "Remote connection changed while opening book" }
             localLibrary.saveSourceBook(book)
         }
         Result.success(book)

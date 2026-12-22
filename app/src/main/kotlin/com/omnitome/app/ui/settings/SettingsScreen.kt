@@ -172,7 +172,7 @@ fun SettingsScreen(
                 onClick = onOpenRemoteSources,
             )
             SettingsNavigationRow(
-                label = "Browse remote library",
+                label = "Open library",
                 description = "Search books from enabled sources and saved indexes",
                 onClick = onOpenRemoteLibrary,
             )
@@ -231,9 +231,9 @@ fun SettingsScreen(
             Column(
                 Modifier.fillMaxWidth().clickable { showClearConfirm = true }.padding(vertical = 12.dp),
             ) {
-                Text("Clear library", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+                Text("Clear device data", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
                 Text(
-                    "Removes all imported books and their progress",
+                    "Remove local entries, downloads and listening progress",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -253,8 +253,8 @@ fun SettingsScreen(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text("Clear library?") },
-            text = { Text("All imported books and their progress will be removed.") },
+            title = { Text("Clear device data?") },
+            text = { Text("This clears local book entries, downloads and progress on this device. Your original files and server libraries stay intact.") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.clearLibrary()

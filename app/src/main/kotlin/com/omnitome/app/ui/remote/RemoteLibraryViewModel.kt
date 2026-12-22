@@ -63,9 +63,7 @@ data class RemoteLibraryUiState(
     val neverSynced: Boolean = false,
     val hasCachedLibraries: Boolean = false,
     val syncStatuses: Map<RemoteLibraryKey, RemoteLibrarySyncStatus> = emptyMap(),
-    val importingIds: Set<String> = emptySet(),
-    val importedIds: Set<String> = emptySet(),
-    val importErrors: Map<String, String> = emptyMap(),
+    val preparedIds: Set<String> = emptySet(),
     val coverUris: Map<String, String> = emptyMap(),
     val coverLoadingIds: Set<String> = emptySet(),
     val errorMessage: String? = null,
@@ -80,7 +78,7 @@ class RemoteLibraryViewModel(
     private val gateway: RemoteCatalogGateway,
     private val index: RemoteLibraryIndex,
     private val syncer: RemoteLibraryIndexSyncer,
-    private val observeImportedIds: () -> Flow<Set<String>>,
+    private val observePreparedIds: () -> Flow<Set<String>>,
     private val syncCoordinator: RemoteLibrarySyncCoordinator = RemoteLibrarySyncCoordinator(index, syncer),
 ) : ViewModel() {
     private val _catalog = MutableStateFlow(RemoteLibraryUiState())
@@ -176,7 +174,7 @@ class RemoteLibraryViewModel(
                 }
         }
         viewModelScope.launch {
-            observeImportedIds().collect { ids -> _catalog.update { it.copy(importedIds = ids) } }
+            observePreparedIds().collect { ids -> _catalog.update { it.copy(preparedIds = ids) } }
         }
         viewModelScope.launch {
             syncCoordinator.statuses.collect { statuses ->
@@ -221,22 +219,15 @@ class RemoteLibraryViewModel(
         offset.value = state.nextOffset
     }
 
-    fun importBook(summary: SourceBookSummary) {
+    suspend fun openBook(summary: SourceBookSummary): Result<String> {
         val id = SourceIdentity.bookId(summary.ref)
-        if (id in _catalog.value.importedIds || id in _catalog.value.importingIds) return
-        _catalog.update { it.copy(importingIds = it.importingIds + id, importErrors = it.importErrors - id, errorMessage = null) }
-        viewModelScope.launch {
-            try {
-                gateway.importBook(summary.ref).onSuccess {
-                    _catalog.update { current -> current.copy(importingIds = current.importingIds - id, importedIds = current.importedIds + id) }
-                }.onFailure { error ->
-                    _catalog.update { current -> current.copy(importingIds = current.importingIds - id, importErrors = current.importErrors + (id to error.toUserMessage())) }
-                }
-            } catch (cancelled: CancellationException) {
-                _catalog.update { it.copy(importingIds = it.importingIds - id) }
-                throw cancelled
-            }
-        }
+        if (id in catalog.value.preparedIds) return Result.success(id)
+        return gateway.prepareBook(summary.ref).map { it.id }
+    }
+
+    fun openingError(error: Throwable): String = when {
+        !connection.value.isConnected -> "Connect to your server to open this title for the first time. Check Remote sources in Settings."
+        else -> error.toUserMessage()
     }
 
     fun loadCover(summary: SourceBookSummary) {
@@ -370,7 +361,7 @@ class RemoteLibraryViewModel(
                 gateway = container.remoteCatalogGateway,
                 index = container.remoteLibraryIndex,
                 syncer = container.remoteLibraryIndexSyncer,
-                observeImportedIds = { container.libraryRepository.observeSourceBookIds() },
+                observePreparedIds = { container.libraryRepository.observeSourceBookIds() },
                 syncCoordinator = container.remoteLibrarySyncCoordinator,
             )
         }

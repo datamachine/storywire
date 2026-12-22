@@ -11,6 +11,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.omnitome.app.ui.remote.BookView
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.ui.text.style.TextOverflow
 import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.details.BookDetailsScreen
 import com.omnitome.app.ui.library.LibraryScreen
@@ -196,16 +203,18 @@ fun OmnitomeApp(container: AppContainer) {
                     onLinked = { navController.popBackStack() },
                 )
             }
-            composable(Routes.REMOTE_LIBRARY) {
-                RemoteLibraryScreen(
-                    container = container,
-                    onBack = { navController.popBackStack() },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                    onImported = { id ->
-                        navController.popBackStack()
-                        navController.navigate(Routes.bookDetails(id))
-                    },
-                )
+            (listOf(null) + BookView.entries).forEach { shelf ->
+                val route = if (shelf == null) Routes.REMOTE_LIBRARY else "${Routes.REMOTE_LIBRARY}/${shelf.name}"
+                composable(route) {
+                    RemoteLibraryScreen(
+                        container = container,
+                        initialShelf = shelf,
+                        onHistory = { navController.navigate(Routes.history(it)) },
+                        onBack = { navController.popBackStack() },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onOpenBook = { id -> navController.navigate(Routes.bookDetails(id)) },
+                    )
+                }
             }
             composable(Routes.DOWNLOADS) {
                 DownloadsScreen(

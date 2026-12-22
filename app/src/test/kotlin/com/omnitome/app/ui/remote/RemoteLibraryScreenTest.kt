@@ -16,9 +16,13 @@ class RemoteLibraryScreenTest {
         assertTrue(remoteLibraryGridColumnCount(800f) >= 2)
     }
     @Test
-    fun importActionNamesTheLibraryDestination() {
-        assertEquals("Add to library", remoteLibraryImportActionLabel(isImporting = false))
-        assertEquals("Adding…", remoteLibraryImportActionLabel(isImporting = true))
+    fun deviceBooksHaveTrimmedAuthorsAndRemainAccessibleWithoutGenreTags() {
+        val book = com.omnitome.data.local.DeviceTitle("file", "B", " Writer ", null, null, null)
+        val titles = listOf(ListeningBook(LibraryTitle.Device(book)))
+        val results = browse(titles, RemoteBrowseFilter.All, BookView.AUTHORS, null, "", Selection.ALL, Order.DEFAULT)
+        assertEquals("Writer", results.groups.single().name)
+        val genre = browse(titles, RemoteBrowseFilter.All, BookView.GENRE, "Uncategorized", "writer", Selection.ALL, Order.DEFAULT)
+        assertEquals("file", genre.titles.single().item.id)
     }
 
     @Test

@@ -14,6 +14,6 @@ interface RemoteCatalogGateway {
     suspend fun libraries(connectionId: String): Result<List<SourceLibrary>>
     suspend fun books(account: SourceAccount, libraryId: String, page: Int): Result<SourcePage>
     suspend fun cover(ref: SourceBookRef): Result<String?>
-    suspend fun importBook(ref: SourceBookRef): Result<Book>
+    suspend fun prepareBook(ref: SourceBookRef): Result<Book>
     suspend fun setLibraryEnabled(key: RemoteLibraryKey, enabled: Boolean): Result<Unit>
 }
