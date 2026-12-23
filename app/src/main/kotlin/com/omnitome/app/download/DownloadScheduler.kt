@@ -62,6 +62,6 @@ class DownloadScheduler(context: Context) {
     companion object {
         const val EXTRA_BOOK_ID = "offline_book_id"
         const val WORK_TAG = "offline-download"
-        private const val JOB_ID_BASE = 42_000
+        internal const val JOB_ID_BASE = 42_000
     }
 }

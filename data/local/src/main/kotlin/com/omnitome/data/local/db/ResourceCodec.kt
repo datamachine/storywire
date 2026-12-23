@@ -1,6 +1,6 @@
 package com.omnitome.data.local.db
 
-import android.net.Uri
+import androidx.core.net.toUri
 import com.omnitome.model.PlaybackResource
 import com.omnitome.model.source.SourceAccount
 import com.omnitome.model.source.SourceBookRef
@@ -20,7 +20,7 @@ object ResourceCodec {
     fun fromColumns(kind: String, uri: String, headersJson: String?): PlaybackResource = when (kind) {
         KIND_SOURCE -> PlaybackResource.Source(sourceFromJson(uri))
         KIND_REMOTE_LEGACY -> throw IllegalArgumentException("Legacy authenticated remote resource is unsupported")
-        KIND_LOCAL -> PlaybackResource.Local(Uri.parse(uri))
+        KIND_LOCAL -> PlaybackResource.Local(uri.toUri())
         else -> throw IllegalArgumentException("Unknown playback resource kind: $kind")
     }
 

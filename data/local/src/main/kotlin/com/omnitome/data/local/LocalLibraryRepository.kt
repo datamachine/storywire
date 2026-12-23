@@ -31,6 +31,16 @@ class LocalLibraryRepository(
 ) {
     private val importMutex = Mutex()
     fun listeningStates() = dao.listeningStates()
+    fun listeningEvents(since: Long) = dao.listeningEvents(since)
+
+    suspend fun restoreProgress(progress: com.omnitome.model.PlaybackProgress) {
+        dao.saveProgressIfPresent(com.omnitome.data.local.db.ProgressEntity(
+            bookId = progress.bookId, positionMs = progress.positionMs, durationMs = progress.durationMs,
+            isComplete = progress.isComplete, updatedAtMs = progress.updatedAtMs,
+            partIndex = progress.partIndex, partPositionMs = progress.partPositionMs,
+        ))
+        dao.touchLastPlayed(progress.bookId, progress.updatedAtMs)
+    }
 
     fun observeBooks(): Flow<List<Book>> =
         dao.observeBooksWithRelations().map { rows -> rows.map(CatalogMapper::toDomain) }
@@ -74,6 +84,14 @@ class LocalLibraryRepository(
 
     suspend fun touchContextRewind(bookId: String, timestampMs: Long) {
         dao.touchContextRewind(bookId, timestampMs)
+    }
+
+    suspend fun cacheEmbeddedChapters(book: Book, chapters: List<com.omnitome.model.Chapter>) {
+        val part = book.parts.singleOrNull() ?: return
+        dao.cacheEmbeddedChapters(
+            CatalogMapper.run { part.toEntity(book.id) },
+            chapters.mapIndexed { index, chapter -> CatalogMapper.run { chapter.toEntity(book.id, index) } },
+        )
     }
 
     /** Replaces metadata/parts for a source-backed book while retaining local progress. */

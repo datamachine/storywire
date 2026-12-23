@@ -5,7 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
-import com.omnitome.app.R
+import com.omnitome.playback.R
 
 object DownloadNotification {
     const val CHANNEL_ID = "offline_downloads"
@@ -23,7 +23,7 @@ object DownloadNotification {
 
     fun progress(context: Context, bookId: String, bytes: Long, totalBytes: Long?): Notification =
         NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_omnitome)
             .setContentTitle("Downloading audiobook")
             .setContentText("Preparing offline playback")
             .setOngoing(true)
@@ -37,7 +37,7 @@ object DownloadNotification {
 
     fun finished(context: Context, title: String, success: Boolean): Notification =
         NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_omnitome)
             .setContentTitle(title)
             .setContentText(if (success) "Available for offline playback" else "Download needs attention")
             .setAutoCancel(true)

@@ -10,6 +10,15 @@ import org.junit.Test
 
 class UndoPolicyTest {
     @Test
+    fun sleepRecoveryCanReturnToTheOriginalPausedPosition() {
+        val policy = UndoPolicy()
+        val jump = event("recovery", "book", 1234)
+        policy.onSeek(jump, "sleep_recovery", 0, 8_000, wasPlaying = false)
+        assertEquals(jump.origin, policy.target(1))
+        assertEquals(false, policy.consume()?.wasPlaying)
+    }
+
+    @Test
     fun consecutiveSkipsKeepOriginAndExpireAtRefreshedDeadline() {
         val first = event("first", "book", 100)
         val second = event("second", "book", 200)

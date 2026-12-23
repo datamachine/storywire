@@ -3,15 +3,13 @@ package com.omnitome.app.ui.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,10 +40,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.components.SwitchSetting
+import com.omnitome.app.ui.downloads.formatOfflineBytes
 import com.omnitome.app.ui.formatSpeed
 import com.omnitome.data.local.ThemeMode
-import com.omnitome.app.ui.downloads.formatOfflineBytes
 import com.omnitome.model.OfflineDownloadState
+import kotlinx.coroutines.launch
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val SKIP_OPTIONS_MS = listOf(10_000L, 15_000L, 30_000L, 60_000L)
@@ -75,9 +74,14 @@ fun SettingsScreen(
     onOpenRemoteLibrary: () -> Unit = {},
     onOpenRemoteSources: () -> Unit = {},
 ) {
+    var bedtime by remember { mutableStateOf(false) }
+    if (bedtime) com.omnitome.app.ui.player.RoutineEditor(container, null) { bedtime = false }
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory)
     val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
-    val skipMs by vm.skipIntervalMs.collectAsStateWithLifecycle()
+    val transport by container.transport.collectAsStateWithLifecycle()
+    fun updateTransport(settings: com.omnitome.model.TransportSettings) {
+        container.applicationScope.launch { container.preferencesStore.setTransport(settings) }
+    }
     val theme by vm.theme.collectAsStateWithLifecycle()
     val resetSleepTimerOnMovement by vm.resetSleepTimerOnMovement.collectAsStateWithLifecycle()
     val contextRewindEnabled by vm.contextRewindEnabled.collectAsStateWithLifecycle()
@@ -117,51 +121,52 @@ fun SettingsScreen(
                     )
                 }
             }
-            DropdownSetting(
-                label = "Skip interval",
-                value = "${skipMs / 1000} seconds",
-            ) { close ->
-                SKIP_OPTIONS_MS.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text("${option / 1000} seconds") },
-                        onClick = { vm.setSkipIntervalMs(option); close() },
-                    )
+            for (forward in listOf(false, true)) {
+                val duration = if (forward) transport.forwardMs else transport.backMs
+                DropdownSetting(
+                    label = if (forward) "Skip forward" else "Skip back",
+                    value = "${duration / 1000} seconds",
+                ) { close ->
+                    SKIP_OPTIONS_MS.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text("${option / 1000} seconds") },
+                            onClick = {
+                                updateTransport(if (forward) transport.copy(forwardMs = option) else transport.copy(backMs = option))
+                                close()
+                            },
+                        )
+                    }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Reset sleep timer on movement", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Restart the timer when the phone moves",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = resetSleepTimerOnMovement,
-                    onCheckedChange = vm::setResetSleepTimerOnMovement,
-                )
+            SwitchSetting(
+                "Skip by time",
+                transport.skipInsteadOfParts,
+                "Use headset next and previous buttons to skip by time instead of changing parts.",
+            ) { updateTransport(transport.copy(skipInsteadOfParts = it)) }
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                SwitchSetting(
+                    "Resume on Bluetooth",
+                    transport.resumeBluetooth,
+                    "Resume when the same device reconnects within 5 minutes.",
+                ) { updateTransport(transport.copy(resumeBluetooth = it)) }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(contextRewindLabel(), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        contextRewindDescription(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = contextRewindEnabled,
-                    onCheckedChange = vm::setContextRewindEnabled,
-                )
-            }
+            SettingsNavigationRow(
+                label = "Bedtime defaults",
+                description = "Schedule, brightness, speed, volume and headset extension",
+                onClick = { bedtime = true },
+            )
+            SwitchSetting(
+                "Shake to extend",
+                resetSleepTimerOnMovement,
+                "Choose sensitivity and extension time in the player’s Timer menu.",
+                vm::setResetSleepTimerOnMovement,
+            )
+            SwitchSetting(
+                contextRewindLabel(),
+                contextRewindEnabled,
+                contextRewindDescription(),
+                vm::setContextRewindEnabled,
+            )
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
@@ -217,13 +222,10 @@ fun SettingsScreen(
                 description = "Bookmarks and history from removed books",
                 onClick = onOpenRecords,
             )
-            TextButton(onClick = onExportRecords, modifier = Modifier.fillMaxWidth()) {
-                Text("Export bookmarks & history")
-            }
-            Text(
-                exportRecordsDescription(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SettingsNavigationRow(
+                label = "Backup and restore",
+                description = "Back up listening progress, saved lists, bookmarks, history and settings.",
+                onClick = onExportRecords,
             )
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -316,7 +318,7 @@ private fun DropdownSetting(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
         Icon(
             Icons.Filled.ArrowDropDown,
             contentDescription = null,
@@ -327,5 +329,4 @@ private fun DropdownSetting(
             menuContent { expanded = false }
         }
     }
-    Spacer(Modifier.height(0.dp))
 }

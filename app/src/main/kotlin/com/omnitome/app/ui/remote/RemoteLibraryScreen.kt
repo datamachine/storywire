@@ -1,131 +1,82 @@
 package com.omnitome.app.ui.remote
 
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ListItem
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.foundation.layout.size
-import com.omnitome.app.ui.formatDurationReadable
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omnitome.app.catalog.BookView
+import com.omnitome.app.catalog.BrowseRequest
+import com.omnitome.app.catalog.BrowseResult
+import com.omnitome.app.catalog.Order
+import com.omnitome.app.catalog.Selection
 import com.omnitome.app.di.AppContainer
 import com.omnitome.app.ui.components.CoverImage
+import com.omnitome.app.ui.components.EmptyListMessage
+import com.omnitome.app.ui.components.PrimaryAction
+import com.omnitome.app.ui.components.SecondaryAction
+import com.omnitome.app.ui.components.ShelfTabs
+import com.omnitome.app.ui.formatDurationReadable
+import com.omnitome.app.ui.library.LibrarySearchField
 import com.omnitome.model.source.RemoteBrowseFilter
-import com.omnitome.model.source.RemoteLibraryKey
-
-internal fun remoteLibraryFilterLabel(
-    filter: RemoteBrowseFilter,
-    connectionNames: Map<String, String> = emptyMap(),
-    libraryNames: Map<RemoteLibraryKey, String> = emptyMap(),
-): String = when (filter) {
-    RemoteBrowseFilter.All -> "All libraries"
-    is RemoteBrowseFilter.Connection -> connectionNames[filter.connectionId] ?: filter.connectionId
-    is RemoteBrowseFilter.Library -> {
-        val connection = connectionNames[filter.key.account.connectionId] ?: filter.key.account.connectionId
-        val library = libraryNames[filter.key] ?: filter.key.libraryId
-        remoteLibraryOriginLabel(connection, library)
-    }
-}
-
-internal fun remoteLibraryOriginLabel(connectionName: String, libraryName: String): String =
-    "$connectionName · $libraryName"
-
-internal fun remoteLibraryStatusMessage(state: RemoteLibraryUiState): String? {
-    val selectedKeys = state.libraries.filter { library ->
-        library.enabled && when (val filter = state.filter) {
-            RemoteBrowseFilter.All -> true
-            is RemoteBrowseFilter.Connection -> library.key.account.connectionId == filter.connectionId
-            is RemoteBrowseFilter.Library -> library.key == filter.key
-        }
-    }.map { it.key }
-    val failed = selectedKeys.mapNotNull { key ->
-        (state.syncStatuses[key] as? RemoteLibrarySyncStatus.Failed)?.let { key to it }
-    }
-    return when {
-        failed.isNotEmpty() -> {
-            val names = failed.map { (key, _) -> state.libraries.firstOrNull { it.key == key }?.name ?: key.libraryId }
-            if (failed.size == 1) {
-                "${names.single()}: ${remoteLibraryFailureMessage(failed.single().second.error)}"
-            } else {
-                "${failed.size} of ${selectedKeys.size} libraries need attention: ${names.joinToString(", ")}"
-            }
-        }
-        state.syncErrorMessage != null -> state.syncErrorMessage
-        state.isSyncing -> "Updating library index…"
-        state.lastSyncedAtMs == null -> null
-        state.isStale -> "Offline — showing the saved library"
-        else -> "Library index up to date"
-    }
-}
-
-internal fun remoteLibraryFailureMessage(error: Throwable): String = when (error) {
-    is java.io.IOException -> "Could not reach the remote server."
-    else -> "Remote request failed. Try again."
-}
-
-internal fun remoteLibraryGridColumnCount(widthDp: Float): Int = when {
-    widthDp < 600f -> 2
-    else -> ((widthDp - 32f + 12f) / (180f + 12f)).toInt().coerceAtLeast(2)
-}
-
-internal fun remoteLibraryEmptyMessage(state: RemoteLibraryUiState, hasQuery: Boolean, query: String = ""): String? = when {
-    state.isLoading -> null
-    hasQuery -> if (query.isBlank()) "No books match your search." else "No books match “$query”. Clear search to see all books."
-    state.neverSynced && state.isSyncing -> "Building library index…"
-    state.neverSynced -> "Could not build the library index."
-    else -> "No books in this library."
-}
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -152,6 +103,7 @@ fun RemoteLibraryScreen(
         historyTab -> listOf(BookView.HISTORY, BookView.PLAYING, BookView.FINISHED)
         else -> listOf(
             BookView.TITLES, BookView.AUTHORS, BookView.SERIES, BookView.GENRE, BookView.NARRATORS,
+            BookView.SHELVES, BookView.SMART, BookView.TAGS, BookView.EDITIONS, BookView.HIDDEN, BookView.ABANDONED,
             BookView.COLLECTIONS, BookView.YEAR, BookView.DURATION, BookView.NEXT, BookView.ADDED, BookView.RELEASED,
         )
     }
@@ -166,6 +118,7 @@ fun RemoteLibraryScreen(
     val directoryGrid = rememberLazyGridState()
     val bookGrid = rememberLazyGridState()
     val grid = if (directory) directoryGrid else bookGrid
+    val showScrollToTop by remember(grid) { derivedStateOf { grid.firstVisibleItemIndex > 0 } }
     val sortKey = "sort.$view.$directory"
     val filterKey = "filter.$view"
     var order by rememberSaveable(sortKey) { mutableStateOf(library.preference(sortKey, Order.DEFAULT)) }
@@ -192,7 +145,7 @@ fun RemoteLibraryScreen(
     }
     BackHandler(enabled = selected != null) { back() }
     val openBook = rememberBookOpener(vm, onOpenBook)
-    val source = catalog.filter
+    val source = if (personal) RemoteBrowseFilter.All else catalog.filter
     val group = selected
     val request = BrowseRequest(books, source, view, group, search, filter, order)
     val result by key(view, group, source) {
@@ -226,7 +179,7 @@ fun RemoteLibraryScreen(
                             scope.launch { directoryGrid.scrollToItem(index + 2) }
                         }
                     }
-                    if (grid.firstVisibleItemIndex > 0) {
+                    if (showScrollToTop) {
                         TextButton(onClick = { scope.launch { grid.scrollToItem(0) } }) { Text("Top") }
                     }
                     if (catalog.libraries.isNotEmpty()) IconButton(onClick = vm::refresh, enabled = !catalog.isLoading) {
@@ -248,7 +201,7 @@ fun RemoteLibraryScreen(
                     connection.errorMessage ?: "Connect Plex or Audiobookshelf, or open Home to add local files.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(onClick = onOpenSettings, modifier = Modifier.padding(top = 16.dp)) {
+                PrimaryAction(onClick = onOpenSettings, modifier = Modifier.padding(top = 16.dp)) {
                     Text("Open Settings")
                 }
             }
@@ -273,11 +226,15 @@ fun RemoteLibraryScreen(
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (personal) {
+                                ShelfTabs(options, view, { if (it == BookView.HISTORY) "All" else it.label }, ::chooseMode)
+                            }
+                            FlowRow(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 if (!personal) Picker(view.label, options, { it.label }, ::chooseMode)
-                                else options.forEach { option ->
-                                    FilterChip(view == option, { chooseMode(option) }, { Text(option.label) })
-                                }
                                 Picker(if (order == Order.DEFAULT) "Sort" else order.label,
                                     if (directory) listOf(Order.DEFAULT, Order.TITLE, Order.COUNT) else Order.entries - Order.COUNT,
                                     { if (directory && it == Order.TITLE) "Name A–Z" else it.label }) {
@@ -291,13 +248,29 @@ fun RemoteLibraryScreen(
                                     library.persist(filterKey, it)
                                     grid.requestScrollToItem(0)
                                 }
+                                if (savedTab && view == BookView.LATER) QueueOptions(library)
+                                if (historyTab) Insights(container, books)
                             }
+                            if (view == BookView.LATER && (order != Order.DEFAULT || search.isNotBlank())) {
+                                Text("Clear search and use Default order to move books in the queue.")
+                            }
+                            if (directory && view == BookView.SMART) SmartOptions(library)
+                            if (view == BookView.EDITIONS) {
+                                Text(if (directory) "In Organize, give each edition the same group name."
+                                    else "Each edition keeps its own listening position. Chapter layouts may differ.")
+                            }
+                            if (directory && view in listOf(BookView.SHELVES, BookView.TAGS) && matches.isEmpty()) {
+                                Text("Open a book and tap Organize to add shelves and tags.")
+                            }
+                            if (view == BookView.SERIES && group != null) SeriesSummary(books.filter {
+                                it.listed && it.visible(source) && it.series?.trim().equals(group, true)
+                            })
                             if (!personal && catalog.libraries.isNotEmpty() &&
                                 (catalog.libraries.count { it.enabled } > 1 || books.any { it.device != null } || catalog.filter != RemoteBrowseFilter.All)
                             ) Box {
                                 val connectionNames = catalog.connections.associate { it.config.connectionId to it.config.displayName }
                                 val libraryNames = catalog.libraries.associate { it.key to it.name }
-                                androidx.compose.material3.OutlinedButton(
+                                SecondaryAction(
                                     onClick = { libraryMenuExpanded = true },
                                 ) {
                                     Text(remoteLibraryFilterLabel(catalog.filter, connectionNames, libraryNames))
@@ -342,18 +315,9 @@ fun RemoteLibraryScreen(
                                     grid.requestScrollToItem(0)
                                     if (directory) directorySearch = text else bookSearch = text
                                 }
-                                OutlinedTextField(
-                                    value = search,
-                                    onValueChange = ::updateSearch,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = { Text(if (directory) "Search ${view.label.lowercase()}" else "Search books") },
-                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                    trailingIcon = {
-                                        if (search.isNotEmpty()) IconButton(onClick = { updateSearch("") }) {
-                                            Icon(Icons.Filled.Clear, contentDescription = "Clear search")
-                                        }
-                                    },
-                                    singleLine = true,
+                                LibrarySearchField(
+                                    search, ::updateSearch,
+                                    if (directory) "Search ${view.label.lowercase()}" else "Search books",
                                 )
                             }
                             catalog.errorMessage?.let { message ->
@@ -391,14 +355,30 @@ fun RemoteLibraryScreen(
                     }
                     if (filtered.isEmpty() && !catalog.isSyncing && result != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            Text(when {
-                                search.isNotBlank() || filter != Selection.ALL -> "No matches. Clear the search or change the filter."
+                            val hint = when {
+                                search.isNotBlank() || filter != Selection.ALL -> "Clear the search or change the filter."
                                 view == BookView.LATER -> "Open a book and tap Listen Later to queue it here."
                                 view == BookView.FAVORITES -> "Tap Favorite on a book to save it here."
                                 view == BookView.NEXT -> "Finish a numbered book to see the next available book in its series."
+                                view == BookView.HIDDEN || view == BookView.ABANDONED -> "Change a book’s status in Organize."
                                 historyTab -> "Your listening activity will appear here."
                                 else -> remoteLibraryEmptyMessage(catalog, false) ?: "Loading…"
-                            })
+                            }
+                            val searching = search.isNotBlank() || filter != Selection.ALL
+                            EmptyListMessage(
+                                when {
+                                    searching -> Icons.Filled.Search
+                                    historyTab -> Icons.Filled.History
+                                    else -> Icons.Filled.Bookmark
+                                },
+                                when {
+                                    searching -> "No matches"
+                                    view == BookView.LATER -> "Your queue is empty"
+                                    view == BookView.FAVORITES -> "No favorites yet"
+                                    else -> "No books here yet"
+                                },
+                                hint,
+                            )
                         }
                     }
                     items(filtered, key = { it.item.id }, span = {
@@ -411,12 +391,27 @@ fun RemoteLibraryScreen(
                         val open = { if (summary != null) openBook(summary) else onOpenBook(id) }
                         if (personal) {
                             ListItem(
-                                modifier = Modifier.clickable(onClick = open),
+                                modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = open),
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                                 leadingContent = { CoverImage(cover, book.item.title, Modifier.size(64.dp)) },
                                 headlineContent = { Text(book.item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = {
                                     Column {
                                         book.author?.let { Text(it) }
+                                        if (view == BookView.LATER && order == Order.DEFAULT && search.isBlank()) {
+                                            val index = filtered.indexOf(book)
+                                            Row {
+                                                for (delta in listOf(-1, 1)) {
+                                                    val target = filtered.getOrNull(index + delta) ?: continue
+                                                    IconButton(onClick = { library.move(id, target.item.id) }) {
+                                                        Icon(
+                                                            if (delta < 0) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+                                                            if (delta < 0) "Move up" else "Move down",
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                         if (historyTab) {
                                             val date = book.state?.lastPlayedAtMs?.let { java.text.DateFormat.getDateInstance().format(java.util.Date(it)) }
                                             Text(listOfNotNull(if (book.finished) "Finished" else "In Progress", date).joinToString(" · "))
@@ -424,7 +419,9 @@ fun RemoteLibraryScreen(
                                     }
                                 },
                                 trailingContent = {
-                                    if (historyTab) TextButton(onClick = { onHistory(id) }) { Text("History") }
+                                    if (historyTab) IconButton(onClick = { onHistory(id) }) {
+                                        Icon(Icons.Filled.History, "Listening history for ${book.item.title}")
+                                    }
                                     else IconButton(onClick = { library.toggle(id, view == BookView.FAVORITES) }) {
                                         Icon(Icons.Filled.Clear, "Remove from ${view.label}")
                                     }
@@ -436,10 +433,12 @@ fun RemoteLibraryScreen(
                                 CoverImage(cover, book.item.title, Modifier.fillMaxWidth().aspectRatio(1f))
                                 Text(book.item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 book.author?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
-                                book.item.series?.let { series ->
-                                    val number = book.item.position?.toString()?.removeSuffix(".0")
+                                book.series?.let { series ->
+                                    val number = book.position?.toString()?.removeSuffix(".0")
                                     Text(if (number == null) series else "#$number · $series", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                 }
+                                if (view == BookView.EDITIONS) Text(book.percent?.let { "$it% complete" } ?: "Unknown progress")
+                                if (view == BookView.SERIES || view == BookView.EDITIONS) summary?.narrators?.takeIf { it.isNotEmpty() }?.let { Text(it.joinToString()) }
                                 val info = listOfNotNull(
                                     book.duration?.let(::formatDurationReadable),
                                     if (view == BookView.ADDED) summary?.sourceAddedAtSeconds?.let {
@@ -459,11 +458,13 @@ fun RemoteLibraryScreen(
 }
 
 @Composable
-private fun <T> Picker(label: String, options: List<T>, text: (T) -> String, select: (T) -> Unit) {
+internal fun <T> Picker(label: String, options: List<T>, text: (T) -> String, select: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        FilterChip(false, { expanded = true }, { Text(label) },
-            trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, null) })
+        SecondaryAction(onClick = { expanded = true }) {
+            Text(label, Modifier.weight(1f, fill = false))
+            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
+        }
         DropdownMenu(expanded, { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(text = { Text(text(option)) }, onClick = { expanded = false; select(option) })

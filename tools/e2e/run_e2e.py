@@ -147,12 +147,17 @@ def elapsed_from_nodes(nodes):
             match = clock_pattern.search(node["desc"])
             if match:
                 return parse_clock_seconds(match.group())
-    # The player renders elapsed and remaining clocks as separate text nodes;
-    # the latter is prefixed with '-'. The mini-player only renders elapsed.
-    candidates = [parse_clock_seconds(match.group())
-                  for node in nodes
-                  for match in clock_pattern.finditer(node["text"])]
-    return min(candidates) if candidates else None
+    # Player and mini-player show a standalone whole-book clock. Part,
+    # remaining, timer and finish clocks can all be numerically smaller.
+    for node in nodes:
+        elapsed = parse_clock_seconds(node["text"].strip())
+        if elapsed is not None:
+            return elapsed
+    for node in nodes:
+        match = re.fullmatch(r"((?:\d+:)?\d+:\d{2}) listened", node["text"].strip())
+        if match:
+            return parse_clock_seconds(match.group(1))
+    return None
 
 
 def elapsed_seconds():
@@ -306,6 +311,7 @@ def main(argv=None):
     time.sleep(6)
     check("Resume section after restart", wait_labels("Continue Listening", "Keep listening", timeout=20))
     restored_position = elapsed_seconds()
+    print(f"Whole-book seconds saved={saved_position}, restored={restored_position}")
     check(f"Resume restored within {args.resume_tolerance_seconds}s of saved position",
           resume_matches_saved_position(saved_position, restored_position,
                                          args.resume_tolerance_seconds))

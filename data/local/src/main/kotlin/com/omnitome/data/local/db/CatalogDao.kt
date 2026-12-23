@@ -24,14 +24,42 @@ data class ListeningState(
     val isComplete: Boolean,
     val started: Boolean,
     val downloaded: Boolean,
+    val positionMs: Long = 0L,
+    val addedAtMs: Long = 0L,
+    val connectionId: String? = null,
+)
+
+data class ListeningEvent(
+    val sessionId: String,
+    val catalogId: String?,
+    val recordId: String,
+    val title: String,
+    val author: String?,
+    val atMs: Long,
+    val kind: String,
+    val originMs: Long?,
+    val actualMs: Long?,
+    val status: String,
 )
 
 @Dao
 interface CatalogDao {
     @Query("""
+        SELECT e.sessionId, r.catalogBookId AS catalogId, r.id AS recordId, r.title, r.author,
+            e.atMs, e.kind, e.originWholeBookMs AS originMs, e.actualWholeBookMs AS actualMs, e.status
+        FROM history_events e JOIN history_sessions s ON e.sessionId = s.id
+        JOIN record_books r ON r.id = s.recordBookId
+        WHERE s.navigationOnly = 0 AND (s.endedAtMs IS NULL OR s.endedAtMs >= :since OR s.startedAtMs >= :since)
+        ORDER BY e.sessionId, e.sequence
+    """)
+    fun listeningEvents(since: Long): Flow<List<ListeningEvent>>
+
+
+    @Query("""
         SELECT b.id, b.lastPlayedAtMs, b.totalDurationMs AS durationMs, IFNULL(p.isComplete, 0) AS isComplete,
             IFNULL(p.positionMs > 0 OR p.partIndex > 0 OR p.partPositionMs > 0, 0) AS started,
-            IFNULL(d.state = 'DOWNLOADED', 0) AS downloaded
+            IFNULL(d.state = 'DOWNLOADED', 0) AS downloaded,
+            IFNULL(p.positionMs, 0) AS positionMs, b.addedAtMs, d.accountConnectionId AS connectionId
         FROM books b LEFT JOIN progress p ON b.id = p.bookId LEFT JOIN download_books d ON b.id = d.bookId
     """)
     fun listeningStates(): Flow<List<ListeningState>>
@@ -46,10 +74,20 @@ interface CatalogDao {
 
     @Transaction
     suspend fun replaceAggregate(book: BookEntity, parts: List<BookPartEntity>, chapters: List<ChapterEntity>) {
+        val keepEmbedded = chapters.isEmpty() && parts.size == 1 &&
+            bookWithRelations(book.id)?.parts?.singleOrNull() == parts.single()
         upsertBook(book)
         deletePartsForBook(book.id)
-        deleteChaptersForBook(book.id)
+        if (!keepEmbedded) deleteChaptersForBook(book.id)
         upsertParts(parts)
+        upsertChapters(chapters)
+    }
+
+    /** A late track callback must not overwrite catalog chapters or recreate a removed book. */
+    @Transaction
+    suspend fun cacheEmbeddedChapters(part: BookPartEntity, chapters: List<ChapterEntity>) {
+        val current = bookWithRelations(part.bookId) ?: return
+        if (current.parts.singleOrNull() != part || current.chapters.isNotEmpty()) return
         upsertChapters(chapters)
     }
 

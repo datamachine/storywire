@@ -1,9 +1,12 @@
 package com.omnitome.app.ui.records
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,20 +23,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,8 +44,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omnitome.app.backup.BackupWorker
+import com.omnitome.app.backup.ListeningBackup
 import com.omnitome.app.di.AppContainer
 import com.omnitome.app.di.appViewModelFactory
+import com.omnitome.app.ui.components.PrimaryAction
+import com.omnitome.app.ui.components.SecondaryAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,7 +65,7 @@ fun ArchiveScreen(
         factory = remember(context, container) {
             appViewModelFactory {
                 ArchiveViewModel(
-                    archive = container.archiveGateway,
+                    archive = ListeningBackup(container),
                     recordsRepository = container.recordsRepository,
                     fileAccess = ContentResolverArchiveFileAccess(context.contentResolver),
                 )
@@ -73,6 +79,16 @@ fun ArchiveScreen(
     val openDocument = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri -> vm.importArchive(uri) }
+    val backupFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), vm::exportBackup)
+    var schedule by remember { mutableStateOf(BackupWorker.status(context)) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            schedule = runCatching {
+                BackupWorker.schedule(context, uri)
+                BackupWorker.status(context)
+            }.getOrDefault("Cannot access folder. Choose a writable folder.")
+        }
+    }
     val isBusy = state.phase == ArchivePhase.EXPORTING ||
         state.phase == ArchivePhase.IMPORTING ||
         state.phase == ArchivePhase.COMMITTING
@@ -80,7 +96,7 @@ fun ArchiveScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (recordBookId == null) "Export bookmarks & history" else "Export record") },
+                title = { Text(if (recordBookId == null) "Backup and restore" else "Export record") },
                 navigationIcon = {
                     androidx.compose.material3.IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -99,28 +115,48 @@ fun ArchiveScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (recordBookId == null && state.stageId == null) {
+                Text("Full backup", style = MaterialTheme.typography.titleMedium)
+                Text("Save progress, lists, bookmarks, history and preferences. Audio and credentials are excluded. Choose a private folder on this device.")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryAction(modifier = Modifier.weight(1f), onClick = { backupFile.launch("Omnitome-backup.zip") }, enabled = !isBusy) { Text("Back up") }
+                    SecondaryAction(modifier = Modifier.weight(1f), onClick = { openDocument.launch(arrayOf("application/zip", "application/octet-stream")) },
+                        enabled = !isBusy) { Text("Restore") }
+                }
+                if (schedule.isEmpty()) {
+                    TextButton(onClick = { folder.launch(null) }) { Text("Choose folder for weekly backups") }
+                } else {
+                    Text(schedule)
+                    TextButton(onClick = {
+                        BackupWorker.schedule(context, null)
+                        schedule = ""
+                    }) { Text("Stop weekly backups") }
+                }
+                HorizontalDivider()
+                Text("Bookmarks and history", style = MaterialTheme.typography.titleMedium)
+            }
             Text(
                 archiveScopeCopy(recordBookId),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "Audio files are never included. Import merges records and never propagates deletions, overwrites resume progress, or moves playback.",
+                "Records-only JSON imports merge bookmarks and history without changing playback or progress.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                SecondaryAction(
                     onClick = { createDocument.launch(if (recordBookId == null) "omnitome-records.json" else "omnitome-record.json") },
-                    enabled = !isBusy,
+                    enabled = !isBusy && state.stageId == null,
                     modifier = Modifier.weight(1f).semantics { contentDescription = if (recordBookId == null) "Export bookmarks and listening history" else "Export this record" },
                 ) {
                     Icon(Icons.Filled.FileDownload, contentDescription = null)
                     Text("Export", Modifier.padding(start = 6.dp))
                 }
-                OutlinedButton(
+                SecondaryAction(
                     onClick = { openDocument.launch(arrayOf("application/json", "text/json")) },
-                    enabled = !isBusy && recordBookId == null,
+                    enabled = !isBusy && recordBookId == null && state.stageId == null,
                     modifier = Modifier.weight(1f).semantics { contentDescription = "Import records archive" },
                 ) {
                     Icon(Icons.Filled.FileUpload, contentDescription = null)
@@ -177,9 +213,25 @@ fun ArchiveScreen(
                 state.conflicts.forEach { conflict ->
                     BookmarkConflictCard(conflict, onKeepLocal = { vm.resolveBookmarkConflict(conflict.id, false) }, onUseImported = { vm.resolveBookmarkConflict(conflict.id, true) })
                 }
+                vm.backup?.let { backup ->
+                    backup.preview?.let { preview ->
+                        var replace by remember(state.stageId) { mutableStateOf(backup.replaceProgress) }
+                        var settings by remember(state.stageId) { mutableStateOf(backup.restoreSettings) }
+                        Text("${preview.matched} books matched · ${preview.unmatched} unmatched · ${preview.conflicts} existing positions")
+                        Text("Lists will merge. Import books or reconnect sources before restoring. Unmatched positions are skipped. Restoring the current book stops playback.")
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(replace, { replace = it; backup.replaceProgress = it }, enabled = !isBusy)
+                            Text("Replace existing listening positions")
+                        }
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(settings, { settings = it; backup.restoreSettings = it }, enabled = !isBusy)
+                            Text("Restore playback, Bluetooth, sleep and appearance settings")
+                        }
+                    }
+                }
                 if (state.phase == ArchivePhase.READY) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        PrimaryAction(
                             onClick = vm::commitImport,
                             enabled = state.conflicts.isEmpty() && state.summary.conflicting == 0L && !isBusy,
                             modifier = Modifier.weight(1f).semantics { contentDescription = "Apply imported records" },
@@ -219,7 +271,7 @@ private fun BookmarkConflictCard(
             Text("Bookmark conflict", style = MaterialTheme.typography.titleSmall)
             Text("Local: ${conflict.localTitle ?: "Untitled"}")
             Text("Imported: ${conflict.importedTitle ?: "Untitled"}")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onKeepLocal, modifier = Modifier.semantics { contentDescription = "Keep local bookmark" }) { Text("Keep local") }
                 TextButton(onClick = onUseImported, modifier = Modifier.semantics { contentDescription = "Use imported bookmark" }) { Text("Use imported") }
             }

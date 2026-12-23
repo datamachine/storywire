@@ -32,7 +32,7 @@ internal fun bookmarkPositionLabel(
             ?.takeIf { it >= 0 }
     val title = partIndex?.let { index ->
         catalogBook?.parts?.getOrNull(index)?.title?.trim()?.takeIf { it.isNotEmpty() }
-            ?.takeUnless { AUDIO_FILE_NAME_PATTERN.matches(it) }
+            ?.takeUnless { AUDIO_FILE_NAME_PATTERN.matches(it) || it.equals(catalogBook.title, ignoreCase = true) }
     }
     val location = partIndex?.let { index ->
         "Part ${index + 1}${title?.let { " · $it" }.orEmpty()}"

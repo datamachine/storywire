@@ -1,5 +1,9 @@
 package com.omnitome.app
 
+import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -23,6 +27,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) playSearch(intent)
 
         val container = (application as OmnitomeApplication).container
 
@@ -48,4 +53,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        playSearch(intent)
+    }
+
+    private fun playSearch(intent: Intent) {
+        if (intent.action != "android.media.action.MEDIA_PLAY_FROM_SEARCH") return
+        val app = application as OmnitomeApplication
+        val query = intent.getStringExtra(android.app.SearchManager.QUERY)?.trim().orEmpty()
+        lifecycleScope.launch {
+            runCatching {
+                app.container.restoreLastBook()
+                if (query.isEmpty()) {
+                    app.container.playbackController.play()
+                } else {
+                    val rows = app.container.listening.snapshots.first()
+                    val match = rows.singleOrNull { it.item.title.equals(query, ignoreCase = true) }
+                        ?: rows.singleOrNull { it.contains(query) } ?: return@launch
+                    app.carSelection(match.item.id)?.let { app.container.playBook(it.book) }
+                }
+            }
+        }
+    }
 }

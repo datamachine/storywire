@@ -1,0 +1,5 @@
+<gradient xmlns:android="http://schemas.android.com/apk/res/android"
+    android:startX="50" android:startY="17"
+    android:endX="50" android:endY="80"
+    android:startColor="@color/omni_teal"
+    android:endColor="@color/omni_cobalt" />

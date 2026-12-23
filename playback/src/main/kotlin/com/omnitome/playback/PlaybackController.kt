@@ -112,6 +112,11 @@ class PlaybackController private constructor(
     )
 
     private val recordDependencies = appContext as? PlaybackRecordDependencies
+    var onBookEnded: (String) -> Unit = {}
+
+    fun endedWithPlayIntent(id: String): Boolean = currentBookId() == id &&
+        controller?.playbackState == Player.STATE_ENDED && controller?.playWhenReady == true
+
     private var controller: MediaController? = null
     private val connectionMutex = Mutex()
     private var pollingJob: Job? = null
@@ -155,7 +160,12 @@ class PlaybackController private constructor(
         controller = connected
         connected.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = updateState()
-            override fun onPlaybackStateChanged(playbackState: Int) = updateState()
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                updateState()
+                if (playbackState == Player.STATE_ENDED) {
+                    currentBookId()?.takeIf(::endedWithPlayIntent)?.let(onBookEnded)
+                }
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) = updateState()
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = updateState()
             override fun onPlayerError(error: PlaybackException) = updateState()
@@ -393,6 +403,12 @@ class PlaybackController private constructor(
         return book.wholeBookPosition(partIndex, c.currentPosition.coerceAtLeast(0L))
     }
 
+    fun snapshot(bookId: String): PlaybackState? {
+        if (currentBookId() != bookId) return null
+        updateState()
+        return state.value.takeIf { it.isActive }
+    }
+
     fun currentBookId(): String? = controller?.currentMediaItem?.let(MediaItems::catalogBookId)
 
     private fun enqueueSeek(partIndex: Int, partOffsetMs: Long, cause: String) {
@@ -528,6 +544,13 @@ class PlaybackController private constructor(
         _state.value = PlaybackState.Idle
     }
 
+    fun applyEmbeddedChapters(book: Book, chapters: List<com.omnitome.model.Chapter>) {
+        val active = _currentBook.value ?: return
+        if (active.id != book.id || active.parts != book.parts || active.chapters.isNotEmpty()) return
+        _currentBook.value = active.copy(chapters = chapters)
+        updateState()
+    }
+
     private fun currentChapterIndex(book: Book, wholePositionMs: Long): Int? {
         if (book.chapters.isEmpty()) return null
         val index = book.chapters.indexOfLast { it.startMs <= wholePositionMs }
@@ -544,7 +567,7 @@ internal fun playbackCommandFailure(action: String, resultCode: Int): Throwable 
 
 private fun isEligibleNavigationCause(cause: String): Boolean =
     cause == "scrub" || cause == "skip" || cause == "chapter" || cause == "part" ||
-        cause == "bookmark" || cause == "context_rewind" || cause.startsWith("external_")
+        cause == "sleep_recovery" || cause == "bookmark" || cause == "context_rewind" || cause.startsWith("external_")
 
 internal fun navigationEventFromResponse(
     cause: String,

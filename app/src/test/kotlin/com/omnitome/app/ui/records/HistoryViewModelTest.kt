@@ -94,6 +94,24 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun collapsedSessionCanReopenWithoutFetchingAnotherPage() = runTest {
+        val repository = FakeRecordsRepository()
+        repository.sessionPages[null] = listOf(session("session", 1L))
+        repository.eventPages["session" to 0L] = listOf(event("pause", "session", 1L))
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
+        advanceUntilIdle()
+        vm.toggleSession("session")
+        advanceUntilIdle()
+        vm.toggleSession("session")
+        assertFalse(vm.uiState.value.sessions.single().expanded)
+        vm.toggleSession("session")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.sessions.single().expanded)
+        assertEquals("pause", vm.uiState.value.sessions.single().events.single().id)
+        assertEquals(1, repository.eventCalls.size)
+    }
+
+    @Test
     fun refreshKeepsExpansionForStableSessionIds() = runTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = listOf(session("session", 1L))

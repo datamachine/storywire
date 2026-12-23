@@ -1,0 +1,12 @@
+<resources>
+    <color name="omni_canvas">#FFFDF9</color>
+    <color name="omni_ink">#1D3557</color>
+    <color name="omni_cobalt">#3A86FF</color>
+    <color name="omni_teal">#06D6A0</color>
+    <color name="omni_fold">#1D3557</color>
+    <color name="omni_left_top">#326DAA</color>
+    <color name="omni_left_base">#214577</color>
+    <color name="omni_right_top">#398FCF</color>
+    <color name="omni_right_base">#2C6CEA</color>
+    <color name="omni_widget_label">#1854AC</color>
+</resources>

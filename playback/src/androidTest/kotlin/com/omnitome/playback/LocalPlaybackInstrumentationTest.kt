@@ -31,6 +31,55 @@ import org.junit.runner.RunWith
 class LocalPlaybackInstrumentationTest {
 
     @Test
+    fun completedDownloadKeepsPartPositionSpeedAndTransport() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val original = File(context.cacheDir, "original.wav").apply {
+            writeBytes(wavPcm(durationMs = 8_000L, frequencyHz = 440))
+        }
+        val downloaded = File(context.cacheDir, "verified.wav")
+        original.copyTo(downloaded, overwrite = true)
+        fun items(file: File) = (1..2).map { index ->
+            val extras = android.os.Bundle().apply { putString("com.omnitome.playback.catalog_book_id", "server-a/book") }
+            val metadata = androidx.media3.common.MediaMetadata.Builder().setExtras(extras).build()
+            MediaItem.Builder().setMediaId("part-$index").setMediaMetadata(metadata).setUri(Uri.fromFile(file)).build()
+        }
+        var player: ExoPlayer? = null
+        try {
+            runOnMain {
+                val active = ExoPlayer.Builder(context).build()
+                player = active
+                active.setMediaItems(items(original), 1, 1_200L)
+                active.setPlaybackSpeed(1.5f)
+                active.prepare()
+                assertTrue(!active.switchToVerifiedParts("server-b/book", items(downloaded)))
+                assertTrue(!active.switchToVerifiedParts("server-a/book", items(downloaded).reversed()))
+                assertTrue(active.switchToVerifiedParts("server-a/book", items(downloaded)))
+                assertEquals(false, active.playWhenReady)
+                assertEquals(1, active.currentMediaItemIndex)
+                assertEquals(1_200L, active.currentPosition)
+                assertEquals(1.5f, active.playbackParameters.speed)
+                assertEquals(Uri.fromFile(downloaded), active.currentMediaItem?.localConfiguration?.uri)
+                active.play()
+            }
+            assertTrue(waitForPosition(player, 1_500L, 5_000L))
+            var before = 0L
+            runOnMain {
+                val active = requireNotNull(player)
+                before = active.currentPosition
+                assertTrue(active.switchToVerifiedParts("server-a/book", items(original)))
+                assertEquals(true, active.playWhenReady)
+                assertEquals(1, active.currentMediaItemIndex)
+                assertTrue(kotlin.math.abs(before - active.currentPosition) < 100L)
+            }
+            assertTrue(waitForPosition(player, before + 300L, 5_000L))
+        } finally {
+            runOnMain { player?.release() }
+            original.delete()
+            downloaded.delete()
+        }
+    }
+
+    @Test
     fun localContentPlaylistDecodesAdvancesAndTransitions() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val first = File(context.cacheDir, "local-playback-first.wav").apply {

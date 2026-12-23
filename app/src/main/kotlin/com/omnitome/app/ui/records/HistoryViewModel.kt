@@ -55,7 +55,7 @@ data class HistorySessionRow(
 data class HistoryUiState(
     val sessions: List<HistorySessionRow> = emptyList(),
     val events: Map<String, List<HistoryEvent>> = emptyMap(),
-    val latestNavigation: HistoryEvent? = null,
+    val recentJumps: List<HistoryEvent> = emptyList(),
     val summaryEvents: Map<String, List<HistoryEvent>> = emptyMap(),
     val expandedSessionIds: Set<String> = emptySet(),
     val expandedCheckpointIds: Set<String> = emptySet(),
@@ -70,7 +70,9 @@ data class HistoryUiState(
     val error: String? = null,
     val actionError: String? = null,
     val restoreSucceeded: Boolean = false,
-)
+) {
+    val latestNavigation: HistoryEvent? get() = recentJumps.firstOrNull()
+}
 
 /**
  * Paginated history workflow. The repository owns ordering and generation; this class keeps only
@@ -113,9 +115,9 @@ class HistoryViewModel(
         _uiState.update { it.copy(isLoadingNavigation = true, navigationError = null) }
         scope.launch(backgroundDispatcher) {
             try {
-                val navigation = recordsRepository.latestNavigation(recordBookId)
+                val navigation = recordsRepository.recentJumps(recordBookId)
                 if (requestGeneration != generation) return@launch
-                _uiState.update { it.copy(latestNavigation = navigation, isLoadingNavigation = false, navigationError = null) }
+                _uiState.update { it.copy(recentJumps = navigation, isLoadingNavigation = false, navigationError = null) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -192,7 +194,7 @@ class HistoryViewModel(
         val before = if (hasDescendingCursor) descendingEventCursors[sessionId] else null
         _uiState.update { state ->
             state.copy(
-                expandedSessionIds = state.expandedSessionIds + sessionId,
+                expandedSessionIds = setOf(sessionId),
                 sessions = state.sessions.map { row ->
                     if (row.session.id == sessionId) row.copy(expanded = true)
                     else row.copy(expanded = false)
@@ -257,7 +259,7 @@ class HistoryViewModel(
                 sessions = emptyList(),
                 events = emptyMap(),
                 summaryEvents = emptyMap(),
-                latestNavigation = null,
+                recentJumps = emptyList(),
                 isLoadingSessions = false,
                 isLoadingNavigation = false,
                 hasMoreSessions = true,
@@ -267,6 +269,12 @@ class HistoryViewModel(
         }
         loadLatestNavigation()
         loadMoreSessions()
+    }
+
+    fun toggleSession(sessionId: String) {
+        val row = _uiState.value.sessions.firstOrNull { it.session.id == sessionId } ?: return
+        setSessionExpanded(sessionId, !row.expanded)
+        if (!row.expanded && !row.eventsLoaded) loadEvents(sessionId)
     }
 
     fun setSessionExpanded(sessionId: String, expanded: Boolean) {
@@ -335,7 +343,7 @@ class HistoryViewModel(
         descendingEventCursors.clear()
         eventHasMore.clear()
         synchronized(eventLoading) { eventLoading.clear() }
-        _uiState.update { it.copy(isClearing = true, latestNavigation = null) }
+        _uiState.update { it.copy(isClearing = true, recentJumps = emptyList()) }
         val result = try {
             if (playbackController.isLoaded(recordBookId, recordBook?.catalogBookId)) {
                 playbackController.clearHistory(recordBookId)
@@ -355,7 +363,7 @@ class HistoryViewModel(
                     sessions = emptyList(),
                     events = emptyMap(),
                     summaryEvents = emptyMap(),
-                    latestNavigation = null,
+                    recentJumps = emptyList(),
                     expandedSessionIds = emptySet(),
                     expandedCheckpointIds = emptySet(),
                     isLoadingSessions = false,

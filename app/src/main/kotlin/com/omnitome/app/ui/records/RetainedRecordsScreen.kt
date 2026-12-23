@@ -8,28 +8,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +43,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.components.BookTool
+import com.omnitome.app.ui.components.SecondaryAction
 import com.omnitome.model.records.RecordBook
 import kotlinx.coroutines.CancellationException
 
@@ -56,7 +61,7 @@ fun RetainedRecordsScreen(
 ) {
     var records by remember { mutableStateOf<List<RecordBook>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableStateOf(0) }
+    var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
         records = null
         error = null
@@ -86,7 +91,7 @@ fun RetainedRecordsScreen(
             }
             error != null -> Column(contentModifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(error!!)
-                OutlinedButton(onClick = { attempt += 1 }) {
+                SecondaryAction(onClick = { attempt += 1 }) {
                     Icon(Icons.Filled.Refresh, contentDescription = null)
                     Text("Try again", Modifier.padding(start = 8.dp))
                 }
@@ -94,7 +99,7 @@ fun RetainedRecordsScreen(
             records!!.isEmpty() -> Box(contentModifier.padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(savedRecordsEmptyCopy(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { onOpenArchive(null) }, modifier = Modifier.semantics { contentDescription = retainedArchiveActionLabel(false) }) {
+                    SecondaryAction(onClick = { onOpenArchive(null) }, modifier = Modifier.semantics { contentDescription = retainedArchiveActionLabel(false) }) {
                         Text(retainedArchiveActionLabel(false))
                     }
                 }
@@ -105,14 +110,14 @@ fun RetainedRecordsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
-                    OutlinedButton(onClick = { onOpenArchive(null) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = retainedArchiveActionLabel(true) }) {
+                    SecondaryAction(onClick = { onOpenArchive(null) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = retainedArchiveActionLabel(true) }) {
                         Text(retainedArchiveActionLabel(true))
                     }
                     Text(
                         savedRecordsScopeCopy(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(vertical = 12.dp),
                     )
                 }
                 items(records!!, key = { "retained-record:${it.id}" }) { record ->
@@ -142,23 +147,25 @@ private fun RetainedRecordRow(
     onOpenLink: (String) -> Unit,
     onOpenArchive: (String?) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(record.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         record.author?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
-            "Playback unavailable · records remain inspectable",
+            "Book unavailable · Saved records only",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { onOpenHistory(record.id) }, modifier = Modifier.semantics { contentDescription = "Inspect history for ${record.title}" }) { Text("History") }
-            TextButton(onClick = { onOpenBookmarks(record.id) }, modifier = Modifier.semantics { contentDescription = "Inspect bookmarks for ${record.title}" }) { Text("Bookmarks") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { onOpenLink(record.id) }, modifier = Modifier.semantics { contentDescription = "Relink ${record.title}" }) { Text("Relink") }
-            TextButton(onClick = { onOpenArchive(record.id) }, modifier = Modifier.semantics { contentDescription = "Export records for ${record.title}" }) { Text("Export") }
+        Row(Modifier.fillMaxWidth()) {
+            BookTool(Icons.Outlined.History, "History", { onOpenHistory(record.id) },
+                modifier = Modifier.semantics { contentDescription = "Inspect history for ${record.title}" })
+            BookTool(Icons.Outlined.Bookmarks, "Bookmarks", { onOpenBookmarks(record.id) },
+                modifier = Modifier.semantics { contentDescription = "Inspect bookmarks for ${record.title}" })
+            BookTool(Icons.Filled.Link, "Relink", { onOpenLink(record.id) },
+                modifier = Modifier.semantics { contentDescription = "Relink ${record.title}" })
+            BookTool(Icons.Filled.FileDownload, "Export", { onOpenArchive(record.id) },
+                modifier = Modifier.semantics { contentDescription = "Export records for ${record.title}" })
         }
     }
 }

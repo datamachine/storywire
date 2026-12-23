@@ -34,6 +34,17 @@ class DownloadCoordinatorTest {
     }
 
     @Test
+    fun managedTransferStopsAtBudgetAndCannotReplaceExistingManifest() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val coordinator = DownloadCoordinator(repository, { fakeBackend() }, { book }, managedLimit = { _, _ -> 4L })
+        coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED) {}.getOrThrow()
+        assertTrue(coordinator.runOnce(book.id).isFailure)
+        assertEquals("STORAGE_FULL", repository.current!!.errorCategory)
+        assertTrue(coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED) {}.isFailure)
+        assertTrue(repository.fileStore().publishedGenerations(book.id).isEmpty())
+    }
+
+    @Test
     fun coordinatorPublishesBookOnlyAfterAllPartsVerify() = runBlocking {
         val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
         val backend = fakeBackend()

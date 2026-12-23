@@ -1,5 +1,6 @@
 package com.omnitome.app.ui.details
 
+import com.omnitome.app.catalog.ListeningCatalog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +31,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.ui.platform.LocalDensity
+import com.omnitome.app.ui.components.BookTool
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -119,6 +131,14 @@ fun BookDetailsScreen(
                     }
                 },
                 actions = {
+                    book?.let { current ->
+                        val settings by container.listening.settings.collectAsStateWithLifecycle()
+                        com.omnitome.app.ui.remote.OrganizeBook(
+                            container.listening,
+                            current.id,
+                            settings.profiles[current.id] ?: com.omnitome.app.catalog.BookProfile(),
+                        )
+                    }
                     IconButton(onClick = { menu = true }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "Book options")
                     }
@@ -186,7 +206,7 @@ fun BookDetailsScreen(
 
 @Composable
 private fun BookDetailsContent(
-    library: com.omnitome.app.ui.remote.ListeningCatalog,
+    library: ListeningCatalog,
     book: Book,
     playbackAction: PlaybackAction,
     onPlaybackAction: () -> Unit,
@@ -203,6 +223,9 @@ private fun BookDetailsContent(
 ) {
     val progress = book.progress
     val saved by library.saved.collectAsStateWithLifecycle()
+    val settings by library.settings.collectAsStateWithLifecycle()
+    val profile = settings.profiles[book.id] ?: com.omnitome.app.catalog.BookProfile()
+    val display = book.copy(seriesName = profile.series.ifBlank { book.seriesName }, seriesPosition = profile.number ?: book.seriesPosition)
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         item {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -214,7 +237,7 @@ private fun BookDetailsContent(
                             modifier = Modifier.size(180.dp),
                         )
                         Spacer(Modifier.width(24.dp))
-                        BookIdentity(book, Alignment.Start, Modifier.weight(1f))
+                        BookIdentity(display, Alignment.Start, Modifier.weight(1f))
                     }
                 } else {
                     Column(
@@ -227,7 +250,7 @@ private fun BookDetailsContent(
                             title = book.title,
                             modifier = Modifier.size(180.dp),
                         )
-                        BookIdentity(book, Alignment.CenterHorizontally)
+                        BookIdentity(display, Alignment.CenterHorizontally)
                     }
                 }
             }
@@ -235,20 +258,23 @@ private fun BookDetailsContent(
 
         item {
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val queued = book.id in saved.later
-                val favorite = book.id in saved.favorites
-                androidx.compose.material3.FilterChip(queued, { library.toggle(book.id, false) },
-                    { Text(if (queued) "✓ Listen Later" else "Listen Later") })
-                androidx.compose.material3.FilterChip(favorite, { library.toggle(book.id, true) },
-                    { Text(if (favorite) "♥ Favorite" else "Favorite") })
+            val labels = listOf("★".repeat(profile.rating.coerceIn(0, 5))) + profile.shelves + profile.tags.map { "#$it" }
+            if (labels.any { it.isNotBlank() }) {
+                Text(
+                    labels.filter(String::isNotBlank).joinToString(" · "),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             if (progress != null && progress.hasStarted && !progress.isComplete) {
                 LinearProgressIndicator(
                     progress = { if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f },
                     modifier = Modifier.fillMaxWidth(),
+                    drawStopIndicator = {},
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     if (progress.durationMs > 0L) {
                         "${formatTime(progress.positionMs)} of ${formatTime(progress.durationMs)}"
@@ -260,83 +286,109 @@ private fun BookDetailsContent(
                 )
                 Spacer(Modifier.height(12.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
-                    onClick = onPlaybackAction,
-                    enabled = playbackAction != PlaybackAction.Loading,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        if (playbackAction == PlaybackAction.Pause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        when (playbackAction) {
-                            PlaybackAction.Play -> "Play"
-                            PlaybackAction.Resume -> "Resume listening"
-                            PlaybackAction.Pause -> "Pause"
-                            PlaybackAction.Loading -> "Loading…"
-                            PlaybackAction.Retry -> "Retry playback"
-                        },
-                    )
-                }
-            }
-            if (book.sourceRef != null) {
-                if (download == null) {
-                    OutlinedButton(onClick = onDownloadAction, modifier = Modifier.fillMaxWidth()) {
-                        Text(downloadAction(null))
-                    }
-                } else {
-                    val action = downloadAction(download.state)
-                    val totalBytes = download.totalBytes
-                    if (totalBytes != null || download.bytesDownloaded > 0L) {
-                        Spacer(Modifier.height(10.dp))
-                        if (totalBytes != null && totalBytes > 0L) {
-                            LinearProgressIndicator(
-                                progress = { (download.bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val width = maxWidth / LocalDensity.current.fontScale
+                val compact = width < 312.dp
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        maxItemsInEachRow = if (compact) 1 else 2,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onPlaybackAction,
+                            enabled = playbackAction != PlaybackAction.Loading,
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        ) {
+                            Icon(
+                                if (playbackAction == PlaybackAction.Pause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = null,
                             )
-                        } else if (download.state == OfflineDownloadState.DOWNLOADING) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.width(6.dp))
+                            Text(when (playbackAction) {
+                                PlaybackAction.Play -> "Play"
+                                PlaybackAction.Resume -> "Resume"
+                                PlaybackAction.Pause -> "Pause"
+                                PlaybackAction.Loading -> "Loading…"
+                                PlaybackAction.Retry -> "Retry playback"
+                            })
                         }
-                        Text(
-                            "${formatOfflineBytes(download.bytesDownloaded)} downloaded · ${downloadStatus(download.state, download.errorMessage)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    when (download.state) {
-                        OfflineDownloadState.DOWNLOADED -> {
-                            Text(
-                                "Available for offline playback",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                            OutlinedButton(onClick = onRemoveDownload, modifier = Modifier.fillMaxWidth()) {
-                                Text("Remove download")
+                        if (book.sourceRef != null && download == null) {
+                            FilledTonalButton(
+                                onClick = onDownloadAction,
+                                shape = MaterialTheme.shapes.small,
+                                contentPadding = PaddingValues(12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                            ) {
+                                Icon(Icons.Outlined.Download, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(downloadAction(null))
                             }
                         }
-                        OfflineDownloadState.REMOVING,
-                        OfflineDownloadState.VERIFYING,
-                        -> Text(action, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else -> OutlinedButton(onClick = onDownloadAction, modifier = Modifier.fillMaxWidth()) {
-                            Text(action)
+                    }
+                    if (book.sourceRef != null && download != null) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val action = downloadAction(download.state)
+                            val totalBytes = download.totalBytes
+                            if (totalBytes != null || download.bytesDownloaded > 0L) {
+                                if (totalBytes != null && totalBytes > 0L) {
+                                    LinearProgressIndicator(
+                                        progress = { (download.bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else if (download.state == OfflineDownloadState.DOWNLOADING) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                                Text(
+                                    "${formatOfflineBytes(download.bytesDownloaded)} downloaded · ${downloadStatus(download.state, download.errorMessage)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            when (download.state) {
+                                OfflineDownloadState.DOWNLOADED -> {
+                                    Text(
+                                        "Available for offline playback",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 8.dp),
+                                    )
+                                    TextButton(onClick = onRemoveDownload) {
+                                        Text("Remove download")
+                                    }
+                                }
+                                OfflineDownloadState.REMOVING,
+                                OfflineDownloadState.VERIFYING,
+                                -> Text(action, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                else -> FilledTonalButton(onClick = onDownloadAction, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
+                                    Text(action)
+                                }
+                            }
                         }
                     }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(onClick = onBookmarks, modifier = Modifier.weight(1f)) {
-                    Text("Bookmarks", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(onClick = onHistory, modifier = Modifier.weight(1f)) {
-                    Text("History", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (compact) 2 else 4) {
+                        val queued = book.id in saved.later
+                        val favorite = book.id in saved.favorites
+                        BookTool(
+                            if (queued) Icons.AutoMirrored.Filled.PlaylistAddCheck else Icons.AutoMirrored.Outlined.PlaylistAdd,
+                            "Listen Later",
+                            { library.toggle(book.id, false) },
+                            active = queued,
+                            toggle = true,
+                        )
+                        BookTool(
+                            if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            "Favorite",
+                            { library.toggle(book.id, true) },
+                            active = favorite,
+                            toggle = true,
+                        )
+                        BookTool(Icons.Outlined.Bookmarks, "Bookmarks", onBookmarks)
+                        BookTool(Icons.Outlined.History, "History", onHistory)
+                    }
                 }
             }
         }

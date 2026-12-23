@@ -13,7 +13,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.CommandButton
+import androidx.media3.common.MediaItem
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
@@ -34,6 +38,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,13 +47,21 @@ import kotlinx.coroutines.withContext
 
 /** Owns playable media, recording order, and authenticated source sessions. */
 @UnstableApi
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
+    private val catalog = MutableStateFlow<Map<String, List<CarEntry>>>(emptyMap())
+    private lateinit var catalogPlayer: CatalogPlayer
+    private val carBookmark = SessionCommand("com.omnitome.CAR_BOOKMARK", Bundle.EMPTY)
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
+    private var disconnectRouteMonitor: (() -> Unit)? = null
     private var exoPlayer: ExoPlayer? = null
     private var recordingPlayer: RecordingPlayer? = null
-    @Volatile
-    private var remotePlayback: RemoteSessionIdentity? = null
+    private class Stream(val owner: RemoteSessionIdentity)
+    @Volatile private var completedSource: DirectPlaySource? = null
+    private val streaming = MutableStateFlow<Stream?>(null)
+    private var remotePlayback: RemoteSessionIdentity?
+        get() = streaming.value?.owner
+        set(value) { streaming.value = value?.let(::Stream) }
     @Volatile
     private var remoteRecoveryUsed = false
     @Volatile
@@ -69,15 +83,73 @@ class PlaybackService : MediaSessionService() {
             ?: error("Application must provide playback dependencies")
         val dataSourceFactory = DefaultDataSource.Factory(
             this,
-            DynamicRemoteDataSourceFactory { remotePlayback?.session?.dataSourceFactory },
+            DynamicRemoteDataSourceFactory { remotePlayback?.directSource ?: completedSource },
         )
-        val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory))
-            .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ true)
+        val renderers = NarrationRenderers(this)
+        val player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory)
+                .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(5)))
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
+                /* handleAudioFocus = */ true,
+            )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         exoPlayer = player
+        var audioJob: kotlinx.coroutines.Job? = null
+        var audioBook: String? = null
+        player.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                val item = player.currentMediaItem ?: return
+                val book = recordingPlayer?.currentBook() ?: return
+                if (book.parts.singleOrNull()?.id != item.mediaId || book.chapters.isNotEmpty()) return
+                // The prepared stream already contains the chapter table, including on offline playback.
+                val chapters = embeddedChapters(book.id, book.totalDurationMs, tracks.chapterMarkers())
+                if (chapters.isNotEmpty()) serviceScope.launch {
+                    dependencies.onEmbeddedChapters(book, chapters)
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val id = mediaItem?.let(MediaItems::catalogBookId)
+                if (id == audioBook) return
+                audioBook = id
+                audioJob?.cancel()
+                if (id == null) {
+                    renderers.settings = com.omnitome.model.ListeningAudio()
+                    player.skipSilenceEnabled = false
+                    return
+                }
+                audioJob = serviceScope.launch {
+                    dependencies.listeningAudio(id).collect { audio ->
+                        renderers.settings = audio
+                        player.skipSilenceEnabled = audio.shortenSilence
+                    }
+                }
+            }
+        })
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val monitor = BluetoothResume(this, player) { dependencies.transport().resumeBluetooth }
+            monitor.start()
+            disconnectRouteMonitor = monitor::close
+        }
+        var bedtimeGain = 1f
+        var fadeGain = player.volume
+        serviceScope.launch {
+            dependencies.bedtimeVolume().collect { gain ->
+                bedtimeGain = gain
+                player.volume = fadeGain * bedtimeGain
+            }
+        }
+        serviceScope.launch {
+            applySleepFade(
+                remainingMs = dependencies.sleepRemainingMs(),
+                readVolume = { fadeGain },
+                setVolume = { fadeGain = it; player.volume = it * bedtimeGain },
+                isPlaying = { player.isPlaying },
+            )
+        }
 
         val coordinator = RecordingCoordinator(
             repository = dependencies.recordsRepository(),
@@ -90,13 +162,58 @@ class PlaybackService : MediaSessionService() {
             onExternalStop = ::requestExternalStop,
             onNavigationCompleted = ::broadcastNavigationCompleted,
             contextRewindEnabled = { dependencies.contextRewindEnabled() },
+            transport = dependencies::transport,
         )
         recordingPlayer = recording
+        dependencies.offlinePlaybackResolver()?.let { offline ->
+            serviceScope.launch(Dispatchers.IO) {
+                streaming.collectLatest { stream ->
+                    val owner = stream?.owner ?: return@collectLatest
+                    val id = owner.catalogBookId ?: return@collectLatest
+                    offline.completedGeneration(id).collect { generation ->
+                        if (generation == null) return@collect
+                        try {
+                            val book = dependencies.recordingBook(id) ?: return@collect
+                            val files = offline.localParts(book) ?: return@collect
+                            val parts = owner.session.parts
+                            val expected = book.parts.map { (it.resource as? com.omnitome.model.PlaybackResource.Source)?.ref }
+                            if (parts.map { it.ref } != expected) return@collect
+                            transitionGuard.withTransitionIfActive {
+                                if (!owner.matchesCurrent(remotePlayback) ||
+                                    offline.completedGeneration(id).first() != generation
+                                ) return@withTransitionIfActive
+                                val direct = owner.directSource.takeIf { it.publish(parts.map { part -> part.uri }, files) }
+                                if (direct != null || recording.switchToDownload(book, MediaItems.forLocalBook(book, files))) {
+                                    completedSource = direct
+                                    withContext(kotlinx.coroutines.NonCancellable) {
+                                        remotePlayback = null
+                                        owner.resolver.closeSession(owner.session)
+                                    }
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            android.util.Log.w("Omnitome", "Could not switch to the completed download")
+                        }
+                    }
+                }
+            }
+        }
 
-        val sessionBuilder = MediaSession.Builder(this, recording)
-            .setCallback(SessionCallback())
+        catalogPlayer = CatalogPlayer(recording)
+        val sessionBuilder = MediaLibrarySession.Builder(this, catalogPlayer, SessionCallback())
         launchPendingIntent()?.let(sessionBuilder::setSessionActivity)
         mediaSession = sessionBuilder.build()
+        serviceScope.launch {
+            dependencies.carCatalog().collect { next ->
+                val old = catalog.value
+                catalog.value = next
+                (old.keys + next.keys).filter { old[it] != next[it] }.forEach { id ->
+                    mediaSession?.notifyChildrenChanged(id, next[id].orEmpty().size, null)
+                }
+            }
+        }
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -122,21 +239,28 @@ class PlaybackService : MediaSessionService() {
                 .setChannelId("playback")
                 .setChannelName(R.string.playback_channel_name)
                 .setNotificationId(1001)
-                .build(),
+                .build().apply { setSmallIcon(R.drawable.ic_stat_omnitome) },
         )
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    // The platform browser binds with a legacy placeholder. Check individual callers in onConnect.
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
-    /** Relays service-owned external navigation completion to the app's MediaController. */
     private fun broadcastNavigationCompleted(event: PlaybackNavigationEvent) {
-        mediaSession?.broadcastCustomCommand(
-            SessionCommand(RecordingCommands.NAVIGATION_COMPLETED, Bundle.EMPTY),
-            RecordingCommands.navigationCompleted(event),
-        )
+        serviceScope.launch {
+            val session = mediaSession ?: return@launch
+            session.connectedControllers.filter { it.uid == applicationInfo.uid }.forEach { controller ->
+                session.sendCustomCommand(
+                    controller,
+                    SessionCommand(RecordingCommands.NAVIGATION_COMPLETED, Bundle.EMPTY),
+                    RecordingCommands.navigationCompleted(event),
+                )
+            }
+        }
     }
 
     override fun onDestroy() {
+        disconnectRouteMonitor?.invoke()
         if (::dependencies.isInitialized) dependencies.onPlaybackStopped()
         // Invalidate queued transitions before waiting for the boundary. A transition that is
         // already in flight may finish, but it cannot start a new player operation after this
@@ -184,19 +308,133 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private inner class SessionCallback : MediaSession.Callback {
+    private inner class SessionCallback : MediaLibrarySession.Callback {
+        private fun canBrowse(session: MediaSession, controller: MediaSession.ControllerInfo): Boolean =
+            controller.uid == applicationInfo.uid || session.isAutoCompanionController(controller) ||
+                session.isAutomotiveController(controller)
+
+        @Suppress("DEPRECATION")
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean {
+            val event = intent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            if (event?.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_NEXT &&
+                event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                dependencies.extendFromHeadset()
+            ) return true
+            return super.onMediaButtonEvent(session, controllerInfo, intent)
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ) = Futures.immediateFuture(
+            if (canBrowse(session, browser)) LibraryResult.ofItem(carRoot.mediaItem(), params)
+            else LibraryResult.ofError<MediaItem>(SessionError.ERROR_PERMISSION_DENIED),
+        )
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> {
+            if (!canBrowse(session, browser) || page < 0 || pageSize <= 0) {
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            }
+            val result = SettableFuture.create<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>>()
+            serviceScope.launch {
+                val rows = if (parentId == carRoot.id) carFolders else {
+                    val ready = withTimeoutOrNull(5_000L) { catalog.first { it.isNotEmpty() } }
+                    ready?.get(parentId).orEmpty()
+                }
+                val start = (page.toLong() * pageSize).coerceAtMost(rows.size.toLong()).toInt()
+                val end = (start.toLong() + pageSize).coerceAtMost(rows.size.toLong()).toInt()
+                result.set(LibraryResult.ofItemList(rows.subList(start, end).map { it.mediaItem() }, params))
+            }
+            return result
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val row = if (!canBrowse(session, browser)) null else
+                (sequenceOf(carRoot) + carFolders.asSequence() + catalog.value.values.asSequence().flatten())
+                    .firstOrNull { it.id == mediaId }
+            return Futures.immediateFuture(
+                if (row == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+                else LibraryResult.ofItem(row.mediaItem(), null),
+            )
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val id = mediaItems.singleOrNull()?.mediaId
+            if (!canBrowse(mediaSession, controller) || id == null || !id.startsWith("book/")) {
+                return Futures.immediateFailedFuture(IllegalArgumentException("Select one catalog book"))
+            }
+            val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            serviceScope.launch(Dispatchers.IO) {
+                try {
+                    val selection = requireNotNull(dependencies.carSelection(id.removePrefix("book/")))
+                    val book = selection.book
+                    require(id == "book/${book.id}")
+                    val progress = book.progress?.takeUnless { it.isComplete }
+                    val position = progress?.positionMs ?: 0L
+                    transitionGuard.withTransition {
+                        if (recordingPlayer?.currentBook()?.id != book.id || book.progress?.isComplete == true) {
+                            loadBook(
+                                requireNotNull(recordingPlayer), book,
+                                progress?.partIndex ?: book.partIndexForPosition(position),
+                                progress?.partPositionMs ?: book.offsetInPart(position),
+                                selection.speed, startPlaying = false,
+                            )
+                            dependencies.onPlaybackStopped()
+                        }
+                    }
+                    result.set(MediaSession.MediaItemsWithStartPosition(listOf(catalogPlayer.handledSelection), 0, 0L))
+                } catch (error: Exception) {
+                    result.setException(error)
+                }
+            }
+            return result
+        }
+
+
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
+            if (!canBrowse(session, controller) && !controller.isTrusted) {
+                return MediaSession.ConnectionResult.reject()
+            }
             val defaults = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
             val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
             builder.setAvailablePlayerCommands(
                 PlaybackCommandPolicy.withoutPlaylistMutation(defaults.availablePlayerCommands),
             )
-            if (controller.packageName == packageName) {
+            if (canBrowse(session, controller)) {
+                builder.setAvailablePlayerCommands(defaults.availablePlayerCommands.buildUpon()
+                    .add(Player.COMMAND_SET_MEDIA_ITEM).remove(Player.COMMAND_CHANGE_MEDIA_ITEMS).build())
+                builder.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(carBookmark).build())
+                builder.setMediaButtonPreferences(listOf(CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
+                    .setDisplayName("Bookmark").setSessionCommand(carBookmark).build()))
+            }
+            if (controller.uid == applicationInfo.uid) {
                 builder.setAvailableSessionCommands(
-                    defaults.availableSessionCommands.buildUpon()
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                         .addSessionCommands(RecordingCommands.commands)
                         .build(),
                 )
@@ -209,7 +447,9 @@ class PlaybackService : MediaSessionService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
             playerCommand: Int,
-        ): Int = if (PlaybackCommandPolicy.isPlaylistMutation(playerCommand)) {
+        ): Int = if (PlaybackCommandPolicy.isPlaylistMutation(playerCommand) &&
+            !(playerCommand == Player.COMMAND_SET_MEDIA_ITEM && canBrowse(session, controller))
+        ) {
             SessionError.ERROR_PERMISSION_DENIED
         } else {
             SessionResult.RESULT_SUCCESS
@@ -221,7 +461,18 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (controller.packageName != packageName) {
+            if (customCommand == carBookmark && canBrowse(session, controller)) {
+                val response = SettableFuture.create<SessionResult>()
+                serviceScope.launch {
+                    val code = runCatching {
+                        handleRecordingCommand(RecordingCommands.CAPTURE_BOOKMARK,
+                            RecordingCommands.captureBookmark(java.util.UUID.randomUUID().toString())).resultCode
+                    }.getOrDefault(SessionError.ERROR_IO)
+                    response.set(SessionResult(code))
+                }
+                return response
+            }
+            if (controller.uid != applicationInfo.uid) {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
             }
             if (RecordingCommands.commands.none { it.customAction == customCommand.customAction }) {
@@ -439,6 +690,7 @@ class PlaybackService : MediaSessionService() {
             throw failure
         }
 
+        completedSource = null
         if (oldPlayback != null && !oldPlayback.matchesCurrent(remotePlayback)) {
             runCatching { oldPlayback.resolver.closeSession(oldPlayback.session) }
         }
@@ -483,6 +735,12 @@ class PlaybackService : MediaSessionService() {
                         transitionGuard.checkActive()
                         val book = dependencies.recordingBook(expectedCatalogBookId)
                             ?: error("Remote book is no longer in the catalog")
+                        val files = dependencies.offlinePlaybackResolver()?.localParts(book)
+                        if (files != null && recording.switchToDownload(book, MediaItems.forLocalBook(book, files))) {
+                            remotePlayback = null
+                            runCatching { resolver.closeSession(expected.session) }
+                            return@withTransitionIfActive
+                        }
                         val resolved = resolver.openBook(requireNotNull(book.sourceRef))
                         require(resolved.book == book.sourceRef) { "Remote playback returned a different book" }
                         require(resolved.parts.isNotEmpty()) { "Remote playback returned no parts" }
@@ -535,6 +793,7 @@ class PlaybackService : MediaSessionService() {
         stoppingPlayback = true
         try {
             recording.stopAndFlush()
+            completedSource = null
             closeRemoteSessionAndWait()
         } finally {
             stoppingPlayback = false

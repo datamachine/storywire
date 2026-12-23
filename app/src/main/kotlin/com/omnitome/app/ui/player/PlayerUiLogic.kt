@@ -4,6 +4,8 @@ package com.omnitome.app.ui.player
 enum class PlayerOverflowAction(val label: String) {
     BOOKMARKS("Bookmarks"),
     HISTORY("Listening history"),
+    AUDIO("Listening profile"),
+    NOTES("Story notebook"),
 }
 
 fun playerOverflowActions(hasBook: Boolean): List<PlayerOverflowAction> =

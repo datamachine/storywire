@@ -5,15 +5,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,16 +41,19 @@ fun BookmarkEditor(
         title = { Text("Edit bookmark") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     positionLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { contentDescription = "Bookmark position, cannot be edited" },
                 )
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
+                    shape = MaterialTheme.shapes.small,
                     label = { Text("Title") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -54,6 +61,7 @@ fun BookmarkEditor(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
+                    shape = MaterialTheme.shapes.small,
                     label = { Text("Note") },
                     minLines = 3,
                     maxLines = 5,
@@ -62,7 +70,7 @@ fun BookmarkEditor(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(editedBookmark(bookmark, title, note)) }) {
+            Button(shape = MaterialTheme.shapes.small, onClick = { onSave(editedBookmark(bookmark, title, note)) }) {
                 Text("Save")
             }
         },

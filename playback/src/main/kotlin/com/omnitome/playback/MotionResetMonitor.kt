@@ -14,7 +14,8 @@ interface MotionResetMonitor {
 
 class AccelerometerMotionResetMonitor(context: Context) : MotionResetMonitor {
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val detector = LinearAccelerationDetector()
+    var thresholdMs2 = 5f
+    private var detector = LinearAccelerationDetector()
     private var onMovement: (() -> Unit)? = null
 
     private val listener = object : SensorEventListener {
@@ -32,7 +33,7 @@ class AccelerometerMotionResetMonitor(context: Context) : MotionResetMonitor {
 
     override fun start(onMovement: () -> Unit) {
         stop()
-        detector.reset()
+        detector = LinearAccelerationDetector(thresholdMs2, cooldownMs = 2_500L, requireReversal = true)
         this.onMovement = onMovement
 
         val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: run {
@@ -40,7 +41,7 @@ class AccelerometerMotionResetMonitor(context: Context) : MotionResetMonitor {
             return
         }
         val registered = try {
-            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_NORMAL)
+            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
         } catch (_: Exception) {
             false
         }

@@ -1,5 +1,11 @@
 package com.omnitome.app.ui.remote
 
+import com.omnitome.app.catalog.BookView
+import com.omnitome.app.catalog.LibraryTitle
+import com.omnitome.app.catalog.ListeningBook
+import com.omnitome.app.catalog.Order
+import com.omnitome.app.catalog.Selection
+import com.omnitome.app.catalog.browse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

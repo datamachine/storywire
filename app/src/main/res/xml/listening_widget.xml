@@ -1,0 +1,5 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp" android:minHeight="86dp"
+    android:minResizeHeight="86dp" android:resizeMode="horizontal|vertical"
+    android:initialLayout="@layout/listening_widget" android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

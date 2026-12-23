@@ -9,6 +9,7 @@ import com.omnitome.model.source.SourceBookRef
 import com.omnitome.model.source.SourcePartRef
 import com.omnitome.model.records.EventKind
 import com.omnitome.model.records.HistoryEvent
+import com.omnitome.model.records.HistorySession
 import com.omnitome.model.records.LayoutPart
 import com.omnitome.model.records.MediaLayout
 import com.omnitome.model.records.OperationStatus
@@ -19,6 +20,57 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HistoryUiLogicTest {
+    private fun placesFor(vararg events: HistoryEvent, jump: HistoryEvent? = null): List<HistoryPlace> {
+        val session = HistorySession("session", "book", 0, null, interrupted = true, navigationOnly = false)
+        return historyPlaces(
+            HistoryUiState(
+                sessions = listOf(HistorySessionRow(session)),
+                summaryEvents = mapOf(session.id to events.toList()),
+                recentJumps = listOfNotNull(jump),
+            ),
+        )
+    }
+
+    @Test
+    fun newestPauseComesFirstEvenWhenAJumpWentBackwards() {
+        val start = event("start", 1, EventKind.START)
+        val jump = event("jump", 2, EventKind.SEEK).copy(origin = position(122_000), actual = position(0))
+        val pause = event("pause", 3, EventKind.PAUSE).copy(actual = position(98_913))
+        val places = placesFor(pause, start, jump = jump)
+        assertTrue(jump.isUndoableJump())
+        assertEquals(listOf(position(98_913), position(1_000)), places.map { it.position })
+    }
+
+    @Test
+    fun placesDoNotDuplicateOneDisplayedSecondOrUseUnconfirmedDestinations() {
+        val start = event("start", 1, EventKind.START)
+        val pending = event("jump", 2, EventKind.SEEK).copy(
+            origin = position(1_230),
+            requested = position(30_000),
+            status = OperationStatus.PENDING,
+        )
+        assertTrue(!pending.isUndoableJump())
+        assertTrue(!start.copy(kind = EventKind.SEEK, actual = position(1_230)).isUndoableJump())
+        assertTrue(!start.copy(kind = EventKind.SEEK, actual = position(9_000), reason = "context_rewind").isUndoableJump())
+        assertEquals(position(1_230), placesFor(start, pending, jump = pending).single().position)
+        val pause = event("pause", 3, EventKind.PAUSE).copy(actual = position(1_000).copy(partId = "second"))
+        assertEquals(2, placesFor(start, pause).size)
+    }
+
+    @Test
+    fun beforeNavigationUsesOriginEvenWhenJumpCompleted() {
+        for (kind in listOf(EventKind.SEEK, EventKind.RECOVERY)) {
+            val jump = event("jump", 3L, kind).copy(actual = position(25_000L), status = OperationStatus.COMPLETED)
+            assertEquals(position(3_000L), positionBeforeNavigation(jump))
+        }
+        assertEquals(null, positionBeforeNavigation(event("pause", 2L, EventKind.PAUSE)))
+    }
+
+    @Test
+    fun sessionSummarySharesLocationOnlyWithinTheSamePart() {
+        assertEquals("Part 1 · 0:05 → 1:38", historySessionPositionSummary("Part 1 · 0:05", "Part 1 · 1:38"))
+    }
+
     @Test
     fun completedSeekUsesActualAndPendingSeekUsesOrigin() {
         val seek = event("seek", 3L, EventKind.SEEK).copy(

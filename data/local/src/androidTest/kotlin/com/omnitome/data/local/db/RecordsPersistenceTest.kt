@@ -313,6 +313,30 @@ class RecordsPersistenceTest {
         assertTrue(records.sessions(personal.id, null, 50).isEmpty())
     }
 
+    @Test
+    fun embeddedChaptersFollowOnlyTheSameSingleAudioPart() = runBlocking {
+        val book = fixtureBook().let { it.copy(parts = it.parts.take(1)) }
+        val part = book.parts.single().toPartEntity(book.id)
+        val marker = ChapterEntity("chapter", book.id, "Opening", 0L, 60000L, 0)
+        val dao = database.catalogDao()
+        saveCatalog(book)
+        dao.cacheEmbeddedChapters(part, listOf(marker))
+        dao.replaceAggregate(book.toBookEntity(), listOf(part), emptyList())
+        assertEquals(listOf(marker), dao.bookWithRelations(book.id)?.chapters)
+
+        val supplied = marker.copy(title = "From server")
+        dao.replaceAggregate(book.toBookEntity(), listOf(part), listOf(supplied))
+        dao.cacheEmbeddedChapters(part, listOf(marker))
+        assertEquals(listOf(supplied), dao.bookWithRelations(book.id)?.chapters)
+
+        dao.replaceAggregate(book.toBookEntity(), listOf(part.copy(id = "replacement")), emptyList())
+        dao.cacheEmbeddedChapters(part, listOf(marker))
+        assertTrue(requireNotNull(dao.bookWithRelations(book.id)).chapters.isEmpty())
+        dao.deleteBook(book.id)
+        dao.cacheEmbeddedChapters(part, listOf(marker))
+        assertNull(dao.bookWithRelations(book.id))
+    }
+
     private suspend fun attachFixture() = fixtureBook().let { book ->
         saveCatalog(book)
         records.attach(book)

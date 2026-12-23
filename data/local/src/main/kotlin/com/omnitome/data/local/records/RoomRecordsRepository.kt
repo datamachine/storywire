@@ -105,6 +105,9 @@ class RoomRecordsRepository(
     override suspend fun latestNavigation(recordBookId: String): HistoryEvent? =
         records.latestNavigation(recordBookId)?.toDomain()
 
+    override suspend fun recentJumps(recordBookId: String): List<HistoryEvent> =
+        records.recentJumps(recordBookId).map(HistoryEventEntity::toDomain)
+
     override suspend fun sessionSummaryEvents(sessionIds: List<String>): Map<String, List<HistoryEvent>> {
         if (sessionIds.isEmpty()) return emptyMap()
         return records.sessionSummaryEvents(sessionIds.distinct()).map(HistoryEventEntity::toDomain).groupBy { it.sessionId }

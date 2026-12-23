@@ -1,5 +1,6 @@
 package com.omnitome.app.ui.downloads
 
+import com.omnitome.data.local.damagedPartNumbers
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -32,7 +34,54 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
     val storage: StateFlow<DownloadStorageState> = container.offlineDownloadRepository
         .observeDownloads()
         .map { DownloadStorageState(container.offlineDownloadRepository.offlineBytes(), container.offlineDownloadRepository.availableBytes()) }
+        .flowOn(kotlinx.coroutines.Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadStorageState(0L, 0L))
+
+    private val check = kotlinx.coroutines.flow.MutableStateFlow<TravelStatus>(TravelStatus.Idle)
+    internal val verification: StateFlow<TravelStatus> = check
+
+    fun verifyDownloads() {
+        if (check.value == TravelStatus.Checking) return
+        val snapshot = items.value
+        check.value = TravelStatus.Checking
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val checks = snapshot.map { item ->
+                val book = item.book
+                val row = item.download
+                val title = book?.title ?: "Unlisted book"
+                try {
+                    val repository = container.offlineDownloadRepository
+                    when {
+                        book == null -> TravelCheck(title, "Book information missing")
+                        row.state != OfflineDownloadState.DOWNLOADED && row.errorCategory != "MISSING_FILE" ->
+                            TravelCheck(title, "Incomplete · ${row.completedParts} of ${row.totalParts} parts")
+                        !container.downloadCoordinator.verify(book) -> {
+                            val damaged = repository.damagedPartNumbers(book, row.generation)
+                            TravelCheck(title, if (damaged.isEmpty()) "Check download status"
+                                else "Missing or damaged parts · " + damaged.joinToString())
+                        }
+                        repository.find(book.id)?.generation != row.generation -> TravelCheck(title, "Download changed")
+                        else -> {
+                            val cover = book.cover?.takeIf { it.scheme == "file" || it.scheme == "content" }
+                            val available = try {
+                                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                if (cover != null) container.appContext.contentResolver.openInputStream(cover)?.use {
+                                    android.graphics.BitmapFactory.decodeStream(it, null, options)
+                                }
+                                options.outWidth > 0 && options.outHeight > 0
+                            } catch (_: java.io.IOException) { false } catch (_: SecurityException) { false }
+                            TravelCheck(title, null, book.totalDurationMs, row.bytesDownloaded, book.chapters.size, available)
+                        }
+                    }
+                } catch (_: SecurityException) {
+                    TravelCheck(title, "Audio access denied")
+                } catch (_: java.io.IOException) {
+                    TravelCheck(title, "Could not read audio")
+                }
+            }
+            check.value = TravelStatus.Report(checks)
+        }
+    }
 
     fun pause(item: DownloadListItem) {
         viewModelScope.launch { container.downloadCoordinator.pause(item.download.bookId) }

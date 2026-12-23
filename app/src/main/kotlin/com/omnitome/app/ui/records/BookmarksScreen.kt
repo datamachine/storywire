@@ -10,21 +10,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,10 +30,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -208,9 +206,9 @@ private fun BookmarksContent(
             )
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(bookmarks, key = { it.id }) { bookmark ->
                     BookmarkRow(
@@ -228,7 +226,6 @@ private fun BookmarksContent(
                         onEdit = { editing = bookmark },
                         onDelete = { scope.launch { vm.delete(bookmark.id) } },
                     )
-                    HorizontalDivider()
                 }
             }
         }
@@ -275,32 +272,49 @@ internal fun BookmarkRow(
     onDelete: () -> Unit,
 ) {
     val context = bookmarkPositionLabel(bookmark, catalogBook, recordBook)
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(
-            bookmarkDisplayTitle(bookmark),
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(context, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        bookmark.note?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = onJump,
-                enabled = playbackEnabled,
-                modifier = Modifier.semantics { contentDescription = "Go to bookmark position at $context" },
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text(bookmarkPositionActionLabel(playbackEnabled))
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Outlined.BookmarkBorder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val hasTitle = !bookmark.title.isNullOrBlank()
+                    Text(
+                        if (hasTitle) bookmarkDisplayTitle(bookmark) else context,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (hasTitle) Text(context, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            IconButton(onClick = onEdit, modifier = Modifier.semantics { contentDescription = "Edit bookmark" }) {
-                Icon(Icons.Filled.Edit, contentDescription = null)
+            bookmark.note?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onDelete, modifier = Modifier.semantics { contentDescription = "Delete bookmark" }) {
-                Icon(Icons.Filled.Delete, contentDescription = null)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    onClick = onJump,
+                    enabled = playbackEnabled,
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "Go to bookmark position at $context" },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Restore, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(bookmarkPositionActionLabel(playbackEnabled), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Filled.Edit, "Edit bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, "Delete bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

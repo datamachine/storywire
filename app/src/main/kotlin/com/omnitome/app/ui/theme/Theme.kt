@@ -9,72 +9,82 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Typography
 import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private val Ink = Color(0xFF1A1C1A)
-private val InkSoft = Color(0xFF4A4E4A)
-private val Paper = Color(0xFFF7F5F0)
-private val PaperSoft = Color(0xFFFFFFFF)
-private val Forest = Color(0xFF2E5A43)
-private val ForestDark = Color(0xFF9BCBAE)
-private val Amber = Color(0xFFC89A4B)
-private val AmberDark = Color(0xFFE4BE7A)
+private val DeepBlue = Color(0xFF1D3557)
+private val Cream = Color(0xFFFFFDF9)
+private val Midnight = Color(0xFF0D1121)
+private val Navy = Color(0xFF151A2E)
+private val Cobalt = Color(0xFF3A86FF)
+private val Teal = Color(0xFF06D6A0)
 
 private val LightColors = lightColorScheme(
-    primary = Forest,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE8DC),
-    onPrimaryContainer = Color(0xFF173C29),
-    secondary = Amber,
-    onSecondary = Ink,
-    background = Paper,
-    onBackground = Ink,
-    surface = PaperSoft,
-    onSurface = Ink,
-    surfaceVariant = Color(0xFFEDEAE2),
-    onSurfaceVariant = InkSoft,
-    secondaryContainer = Color(0xFFEFE8DA),
-    onSecondaryContainer = Ink,
-    tertiary = Forest,
-    tertiaryContainer = Color(0xFFEFE8DA),
-    onTertiaryContainer = Ink,
-    surfaceTint = Forest,
-    outline = Color(0xFF777C71),
-    outlineVariant = Color(0xFFD5D7CB),
-    surfaceContainerLowest = Color(0xFFFFFDF7),
-    surfaceContainerLow = Color(0xFFF2F0E8),
-    surfaceContainer = Color(0xFFEDECE3),
-    surfaceContainerHigh = Color(0xFFE7E7DC),
-    surfaceContainerHighest = Color(0xFFE1E2D7),
+    primary = DeepBlue,
+    onPrimary = Cream,
+    primaryContainer = Color(0xFFD9E8FF),
+    onPrimaryContainer = Color(0xFF12386E),
+    secondary = Color(0xFF1854AC),
+    onSecondary = Cream,
+    secondaryContainer = Color(0xFFD6E7FF),
+    onSecondaryContainer = DeepBlue,
+    tertiary = Color(0xFF00674D),
+    onTertiary = Cream,
+    tertiaryContainer = Color(0xFFC0F7E9),
+    onTertiaryContainer = Color(0xFF003C30),
+    background = Cream,
+    onBackground = DeepBlue,
+    surface = Cream,
+    onSurface = DeepBlue,
+    surfaceVariant = Color(0xFFE9EFF5),
+    onSurfaceVariant = Color(0xFF2B2D42),
+    surfaceTint = DeepBlue,
+    outline = Color(0xFF707C8F),
+    outlineVariant = Color(0xFFC9D0DA),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF6F8FB),
+    surfaceContainer = Color(0xFFEEF3F9),
+    surfaceContainerHigh = Color(0xFFE5ECF6),
+    surfaceContainerHighest = Color(0xFFD8E2EF),
+    surfaceDim = Color(0xFFD7E0ED),
+    surfaceBright = Cream,
+    inverseSurface = DeepBlue,
+    inverseOnSurface = Cream,
+    inversePrimary = Color(0xFFACCDFF),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = ForestDark,
-    onPrimary = Color(0xFF0E2A1B),
-    primaryContainer = Color(0xFF284A36),
-    onPrimaryContainer = Color(0xFFDCE8DC),
-    secondary = AmberDark,
-    onSecondary = Ink,
-    background = Color(0xFF111311),
-    onBackground = Color(0xFFE4E6E2),
-    surface = Color(0xFF181B18),
-    onSurface = Color(0xFFE4E6E2),
-    surfaceVariant = Color(0xFF232723),
-    onSurfaceVariant = Color(0xFFB9BDB7),
-    secondaryContainer = Color(0xFF2B2E2B),
-    onSecondaryContainer = Color(0xFFE4E6E2),
-    tertiary = AmberDark,
-    tertiaryContainer = Color(0xFF413822),
-    onTertiaryContainer = Color(0xFFEFE8DA),
-    surfaceTint = ForestDark,
-    outline = Color(0xFF92988B),
-    outlineVariant = Color(0xFF42483D),
-    surfaceContainerLowest = Color(0xFF10130F),
-    surfaceContainerLow = Color(0xFF191D17),
-    surfaceContainer = Color(0xFF20241D),
-    surfaceContainerHigh = Color(0xFF292D26),
-    surfaceContainerHighest = Color(0xFF34382F),
+    primary = Teal,
+    onPrimary = Midnight,
+    primaryContainer = Color(0xFF173C79),
+    onPrimaryContainer = Color(0xFFD6E7FF),
+    secondary = Color(0xFF96BDFF),
+    onSecondary = Midnight,
+    secondaryContainer = Color(0xFF1C395C),
+    onSecondaryContainer = Color(0xFFCFE6FF),
+    tertiary = Color(0xFF89E6D0),
+    onTertiary = Midnight,
+    tertiaryContainer = Color(0xFF004D42),
+    onTertiaryContainer = Color(0xFFC0F7E9),
+    background = Midnight,
+    onBackground = Cream,
+    surface = Midnight,
+    onSurface = Cream,
+    surfaceVariant = Color(0xFF242C44),
+    onSurfaceVariant = Color(0xFFC4C8D6),
+    surfaceTint = Cobalt,
+    outline = Color(0xFF959CAF),
+    outlineVariant = Color(0xFF3A435B),
+    surfaceContainerLowest = Color(0xFF090D1A),
+    surfaceContainerLow = Navy,
+    surfaceContainer = Color(0xFF192137),
+    surfaceContainerHigh = Color(0xFF20273D),
+    surfaceContainerHighest = Color(0xFF2B3249),
+    surfaceDim = Midnight,
+    surfaceBright = Color(0xFF30384F),
+    inverseSurface = Cream,
+    inverseOnSurface = DeepBlue,
+    inversePrimary = Color(0xFF1854AC),
 )
 
 @Composable
@@ -85,10 +95,10 @@ fun OmnitomeTheme(
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
         typography = Typography().let { base -> base.copy(
-            headlineLarge = base.headlineLarge.copy(fontFamily = FontFamily.Serif),
-            headlineMedium = base.headlineMedium.copy(fontFamily = FontFamily.Serif),
-            headlineSmall = base.headlineSmall.copy(fontFamily = FontFamily.Serif),
-            titleLarge = base.titleLarge.copy(fontFamily = FontFamily.Serif),
+            headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold),
+            headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold),
         ) },
         shapes = Shapes(
             small = RoundedCornerShape(12.dp),

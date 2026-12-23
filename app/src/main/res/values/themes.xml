@@ -1,3 +1,6 @@
 <resources>
-    <style name="Theme.Omnitome" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Omnitome" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/omni_canvas</item>
+        <item name="android:colorAccent">@color/omni_cobalt</item>
+    </style>
 </resources>

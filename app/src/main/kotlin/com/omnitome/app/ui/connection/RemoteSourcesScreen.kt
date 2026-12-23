@@ -1,25 +1,28 @@
 package com.omnitome.app.ui.connection
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -27,18 +30,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omnitome.app.di.AppContainer
+import com.omnitome.app.ui.components.BookTool
+import com.omnitome.app.ui.components.PrimaryAction
+import com.omnitome.app.ui.components.SecondaryAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,7 +61,7 @@ fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLib
     var removeId by remember { mutableStateOf<String?>(null) }
     var renameRow by remember { mutableStateOf<RemoteSourceRow?>(null) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Remote sources") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Remote sources") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }) }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -70,11 +76,10 @@ fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLib
                     onRemove = { removeId = row.connectionId },
                     onSetLibraryEnabled = { libraryId, enabled -> vm.setLibraryEnabled(row.connectionId, libraryId, enabled) },
                 )
-                HorizontalDivider()
             }
             if (state.rows.isEmpty()) Text("No remote sources yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = vm::showAudiobookshelfForm, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Audiobookshelf") }
-            Button(onClick = vm::startPlex, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Plex") }
+            SecondaryAction(onClick = vm::showAudiobookshelfForm, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Audiobookshelf") }
+            SecondaryAction(onClick = vm::startPlex, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Plex") }
             state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.isBusy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(end = 8.dp)); Text("Updating sources…") }
         }
@@ -106,7 +111,7 @@ private fun SourceRow(
     onRemove: () -> Unit,
     onSetLibraryEnabled: (String, Boolean) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium).padding(16.dp)) {
         Text(row.label, style = MaterialTheme.typography.titleMedium)
         Text("${row.providerLabel} · ${row.enabledLibraryDescription} · ${row.statusLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         row.status.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -126,14 +131,14 @@ private fun SourceRow(
             }
         }
         if (row.status.config.enabledLibraryIds.isNotEmpty()) {
-            Button(onClick = onBrowse, modifier = Modifier.fillMaxWidth()) { Text("Open library") }
+            PrimaryAction(onClick = onBrowse, modifier = Modifier.fillMaxWidth()) { Text("Open library") }
         } else if (row.status.discoveredLibraries.isEmpty()) {
             Text("No libraries listed. Tap Reconnect to check again.")
         }
-        androidx.compose.foundation.layout.FlowRow {
-            TextButton(onClick = onRename) { Text("Rename") }
-            TextButton(onClick = onReconnect) { Text(if (row.statusLabel == "Needs sign-in") "Sign in" else "Reconnect") }
-            TextButton(onClick = onRemove) { Text("Remove") }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            BookTool(Icons.Filled.Edit, "Rename", onRename)
+            BookTool(Icons.Filled.Refresh, if (row.statusLabel == "Needs sign-in") "Sign in" else "Reconnect", onReconnect)
+            BookTool(Icons.Filled.Delete, "Remove", onRemove)
         }
     }
 }
@@ -150,15 +155,15 @@ private fun AudiobookshelfAddDialog(onDismiss: () -> Unit, onAdd: (String, Strin
         onDismissRequest = onDismiss,
         title = { Text("Add Audiobookshelf") },
         text = {
-            Column {
-                OutlinedTextField(server, { server = it }, label = { Text("Server URL") }, singleLine = true)
-                OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, singleLine = true)
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(server, { server = it }, shape = MaterialTheme.shapes.small, label = { Text("Server URL") }, singleLine = true)
+                OutlinedTextField(username, { username = it }, shape = MaterialTheme.shapes.small, label = { Text("Username") }, singleLine = true)
+                OutlinedTextField(password, { password = it }, shape = MaterialTheme.shapes.small, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                OutlinedTextField(displayName, { displayName = it }, shape = MaterialTheme.shapes.small, label = { Text("Display name") }, singleLine = true)
                 if (isHttp) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(cleartext, { cleartext = it }); Text("I understand this sends credentials over HTTP.") }
             }
         },
-        confirmButton = { TextButton(onClick = { onAdd(server, username, password, displayName, cleartext) }, enabled = server.isNotBlank() && username.isNotBlank() && password.isNotBlank() && (!isHttp || cleartext)) { Text("Connect") } },
+        confirmButton = { PrimaryAction(onClick = { onAdd(server, username, password, displayName, cleartext) }, enabled = server.isNotBlank() && username.isNotBlank() && password.isNotBlank() && (!isHttp || cleartext)) { Text("Connect") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -182,7 +187,7 @@ private fun PlexServerDialog(
                 } else {
                     Text("Tap a server to connect and see its libraries.")
                     servers.forEach { server ->
-                        Button(
+                        PrimaryAction(
                             onClick = { onSelect(server) },
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth(),
@@ -200,5 +205,5 @@ private fun PlexServerDialog(
 @Composable
 private fun RenameDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var value by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Rename source") }, text = { OutlinedTextField(value, { value = it }, label = { Text("Display name") }) }, confirmButton = { TextButton(onClick = { onSave(value) }, enabled = value.isNotBlank()) { Text("Save") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Rename source") }, text = { OutlinedTextField(value, { value = it }, shape = MaterialTheme.shapes.small, label = { Text("Display name") }) }, confirmButton = { PrimaryAction(onClick = { onSave(value) }, enabled = value.isNotBlank()) { Text("Save") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }

@@ -43,6 +43,13 @@ class PlaybackComparisonTests(unittest.TestCase):
         ]
         self.assertEqual(7, elapsed_from_nodes(nodes))
 
+    def test_resume_ignores_smaller_remaining_part_and_timer_clocks(self):
+        labels = ["Part 0:06 left", "0:20 left at 1.5×", "Timer 0:04", "Moved to 0:02"]
+        nodes = [{"text": text, "desc": ""} for text in labels]
+        self.assertIsNone(elapsed_from_nodes(nodes))
+        self.assertEqual(30, elapsed_from_nodes(nodes + [{"text": "0:30", "desc": ""}]))
+        self.assertEqual(30, elapsed_from_nodes([{"text": "0:30 listened", "desc": ""}]))
+
     def test_part_label_requires_part_number_and_file_name(self):
         self.assertTrue(part_label_matches("Part 2 · 02.mp3", 2))
         self.assertTrue(part_label_matches("Part 2 · 02.mp3", 2, "02.mp3"))

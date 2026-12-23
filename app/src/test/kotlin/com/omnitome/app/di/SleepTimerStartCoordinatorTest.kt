@@ -18,7 +18,7 @@ class SleepTimerStartCoordinatorTest {
         var starts = 0
         val coordinator = SleepTimerStartCoordinator(
             scope = this,
-            readResetOnMovement = { preference.await() },
+            readSettings = { preference.await() },
             startTimer = { _, _ -> starts += 1 },
         )
 
@@ -39,7 +39,7 @@ class SleepTimerStartCoordinatorTest {
         var starts = 0
         val coordinator = SleepTimerStartCoordinator(
             scope = this,
-            readResetOnMovement = { preference.await() },
+            readSettings = { preference.await() },
             startTimer = { _, _ -> starts += 1 },
         )
 
@@ -59,7 +59,7 @@ class SleepTimerStartCoordinatorTest {
         val startedDurations = mutableListOf<Long>()
         val coordinator = SleepTimerStartCoordinator(
             scope = this,
-            readResetOnMovement = {
+            readSettings = {
                 if (reads++ == 0) false else replacementPreference.await()
             },
             startTimer = { durationMs, _ -> startedDurations += durationMs },

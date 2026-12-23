@@ -188,4 +188,4 @@ fun expirePlayerFeedback(state: PlayerFeedbackState, nowElapsedMs: Long): Player
 
 private fun isEligiblePlayerFeedbackCause(cause: String): Boolean =
     cause == "scrub" || cause == "skip" || cause == "chapter" || cause == "part" ||
-        cause == "bookmark" || cause == "context_rewind" || cause.startsWith("external_")
+        cause == "sleep_recovery" || cause == "bookmark" || cause == "context_rewind" || cause.startsWith("external_")

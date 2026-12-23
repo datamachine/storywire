@@ -5,11 +5,16 @@ import kotlin.math.sqrt
 internal class LinearAccelerationDetector(
     private val thresholdMs2: Float = 2.5f,
     private val cooldownMs: Long = 1_000L,
+    private val requireReversal: Boolean = false,
 ) {
     private var gravityX = 0f
     private var gravityY = 0f
     private var gravityZ = 0f
     private var initialized = false
+    private var peakAt: Long? = null
+    private var peakX = 0f
+    private var peakY = 0f
+    private var peakZ = 0f
     private var lastReportTimestampMs: Long? = null
 
     fun onSample(timestampMs: Long, x: Float, y: Float, z: Float): Boolean {
@@ -36,6 +41,19 @@ internal class LinearAccelerationDetector(
 
         if (linearMagnitude < thresholdMs2 || !cooldownElapsed) return false
 
+        if (requireReversal) {
+            val age = peakAt?.let { timestampMs - it }
+            if (age == null || age > 600L) {
+                peakAt = timestampMs
+                peakX = linearX
+                peakY = linearY
+                peakZ = linearZ
+                return false
+            }
+            val dot = peakX * linearX + peakY * linearY + peakZ * linearZ
+            if (age < 40L || dot > -0.5f * thresholdMs2 * thresholdMs2) return false
+            peakAt = null
+        }
         lastReportTimestampMs = timestampMs
         return true
     }
@@ -45,6 +63,7 @@ internal class LinearAccelerationDetector(
         gravityY = 0f
         gravityZ = 0f
         initialized = false
+        peakAt = null
         lastReportTimestampMs = null
     }
 

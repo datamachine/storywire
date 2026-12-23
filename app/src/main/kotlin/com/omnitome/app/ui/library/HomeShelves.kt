@@ -30,9 +30,9 @@ import com.omnitome.app.ui.components.CoverImage
 import com.omnitome.app.ui.remote.RemoteLibraryViewModel
 import com.omnitome.app.ui.remote.rememberBookOpener
 import com.omnitome.app.di.AppContainer
-import com.omnitome.app.ui.remote.BookView
-import com.omnitome.app.ui.remote.ListeningBook
-import com.omnitome.app.ui.remote.shelfBooks
+import com.omnitome.app.catalog.BookView
+import com.omnitome.app.catalog.ListeningBook
+import com.omnitome.app.catalog.shelfBooks
 
 @Composable
 internal fun HomeShelves(
@@ -103,7 +103,7 @@ private fun CoverRow(
             ) {
                 CoverImage((book.device?.coverUri ?: covers[id])?.let(Uri::parse), book.item.title, Modifier.width(108.dp).aspectRatio(1f))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${book.item.series} · Book ${book.item.position.toString().removeSuffix(".0")}",
+                    Text("${book.series} · Book ${book.position.toString().removeSuffix(".0")}",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Text(book.item.title, style = MaterialTheme.typography.titleMedium)
                     book.author?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -126,7 +126,7 @@ private fun CoverRow(
                             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         if (shelf == BookView.NEXT) {
-                            Text("${book.item.series} #${book.item.position.toString().removeSuffix(".0")}",
+                            Text("${book.series} #${book.position.toString().removeSuffix(".0")}",
                                 style = MaterialTheme.typography.labelSmall, maxLines = 2)
                         }
                         Text(

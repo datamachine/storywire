@@ -5,6 +5,14 @@ import org.junit.Test
 
 class FormatTest {
     @Test
+    fun listeningEstimatesScaleWithSpeedAndClampAtCompletion() {
+        assertEquals(90_000L, listeningTimeMs(135_000L, 1.5f))
+        assertEquals(0L, listeningTimeMs(-1L, 0.75f))
+        assertEquals(30_000L, listeningTimeMs(30_000L, Float.NaN))
+        assertEquals(30_000L, listeningTimeMs(30_000L, 0f))
+    }
+
+    @Test
     fun remainingTimeUsesAnExplicitLeftLabel() {
         assertEquals("17:35 left", formatTimeLeft(0L, 17 * 60_000L + 35_000L))
         assertEquals("0:00 left", formatTimeLeft(20_000L, 10_000L))

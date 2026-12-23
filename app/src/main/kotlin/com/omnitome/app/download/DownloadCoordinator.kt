@@ -35,18 +35,30 @@ class DownloadCoordinator(
     private val onScheduled: (String, Boolean) -> Unit = { _, _ -> },
     private val networkAllowed: (OfflineNetworkPolicy) -> Boolean = { true },
     private val onCancelled: (String) -> Unit = {},
+    private val onRemoved: (String) -> Unit = {},
+    private val managedLimit: (String, String) -> Long? = { _, _ -> null },
 ) {
     private val transferLock = Mutex()
+    private val manifestLock = Mutex()
     private val runningJobs = ConcurrentHashMap<String, Job>()
 
-    suspend fun enqueue(book: Book, networkPolicy: OfflineNetworkPolicy): Result<OfflineDownload> = try {
+    suspend fun enqueue(
+        book: Book,
+        networkPolicy: OfflineNetworkPolicy,
+        manage: ((String) -> Unit)? = null,
+    ): Result<OfflineDownload> = try {
         val sourceRef = book.sourceRef ?: error("Only source-backed books can be downloaded")
         val backend = backendProvider(sourceRef.account) ?: error("${sourceLabel(sourceRef.account)} is not connected")
         require(sourceRef.account == backend.account) { "Source account does not match the selected connection" }
         val fresh = backend.refreshBook(sourceRef)
         require(fresh.id == book.id) { "The remote source returned a different book identity" }
         require(fresh.sourceRef?.account == sourceRef.account) { "The remote source returned a book from another account" }
-        val manifest = downloads.createManifest(fresh, networkPolicy = networkPolicy)
+        val manifest = manifestLock.withLock {
+            if (manage != null) {
+                check(networkAllowed(networkPolicy) && downloads.find(book.id) == null)
+            }
+            downloads.createManifest(fresh, networkPolicy = networkPolicy).also { manage?.invoke(it.generation) }
+        }
         downloads.updateState(book.id, manifest.generation, OfflineDownloadState.QUEUED)
         onScheduled(book.id, networkPolicy == OfflineNetworkPolicy.UNMETERED)
         Result.success(checkNotNull(downloads.find(book.id)))
@@ -98,6 +110,7 @@ class DownloadCoordinator(
 
             try {
                 downloads.updateState(bookId, download.generation, OfflineDownloadState.DOWNLOADING)
+                var allowance = managedLimit(bookId, download.generation)?.let { it - downloads.offlineBytes() }
                 for (part in manifest.parts.sortedBy { it.order }) {
                     if (part.complete && publishedFile(bookId, download.generation, part.order).isFile) continue
                     val sourcePart = book.parts.firstOrNull { it.id == part.sourcePartId }?.resource
@@ -113,6 +126,9 @@ class DownloadCoordinator(
                         lastModified = part.lastModified,
                         ref = sourcePart.ref,
                         backend = backend,
+                        reserve = { size ->
+                            allowance = allowance?.let { if (it < size) throw BudgetExceeded() else it - size }
+                        },
                     )
                 }
                 downloads.updateState(bookId, download.generation, OfflineDownloadState.VERIFYING)
@@ -150,14 +166,44 @@ class DownloadCoordinator(
         onScheduled(bookId, download.networkPolicy == OfflineNetworkPolicy.UNMETERED)
     }
 
-    suspend fun retry(bookId: String) = resume(bookId)
+    suspend fun retry(bookId: String) {
+        val row = downloads.find(bookId) ?: return
+        if (row.errorCategory == "MISSING_FILE") {
+            val book = bookProvider(bookId) ?: return
+            enqueue(book, row.networkPolicy).onFailure {
+                downloads.updateState(bookId, row.generation, OfflineDownloadState.FAILED,
+                    "MISSING_FILE", "Reconnect to the source to repair this download.")
+            }
+        } else resume(bookId)
+    }
+
+    suspend fun verify(book: Book): Boolean = withContext(Dispatchers.IO) {
+        val row = downloads.find(book.id) ?: return@withContext false
+        if (row.state != OfflineDownloadState.DOWNLOADED) return@withContext false
+        if (CatalogOfflinePlaybackResolver(downloads).localParts(book) != null) return@withContext true
+        downloads.updateState(book.id, row.generation, OfflineDownloadState.FAILED,
+            "MISSING_FILE", "Audio is missing or damaged. Repair the download before travelling.")
+        false
+    }
 
     suspend fun cancel(bookId: String) = remove(bookId)
 
-    suspend fun remove(bookId: String) {
+    suspend fun remove(bookId: String) = manifestLock.withLock {
+        onRemoved(bookId)
+        deleteDownload(bookId)
+    }
+
+    private suspend fun deleteDownload(bookId: String) {
         onCancelled(bookId)
         runningJobs[bookId]?.cancel()
         downloads.remove(bookId)
+    }
+
+    suspend fun removeManaged(bookId: String, eligible: suspend (OfflineDownload) -> Boolean) = transferLock.withLock {
+        manifestLock.withLock {
+            val row = downloads.find(bookId)
+            if (row?.state == OfflineDownloadState.DOWNLOADED && eligible(row)) deleteDownload(bookId)
+        }
     }
 
     suspend fun reconcile() = withContext(Dispatchers.IO) { downloads.reconcileFiles() }
@@ -200,6 +246,7 @@ class DownloadCoordinator(
         lastModified: String?,
         ref: com.omnitome.model.source.SourcePartRef,
         backend: RemoteDownloadBackend,
+        reserve: (Int) -> Unit,
     ) {
         val partial = downloads.fileStore().partialFile(bookId, generation, partIndex)
         var currentOffset = partial.length().coerceAtLeast(0L)
@@ -226,6 +273,7 @@ class DownloadCoordinator(
                         }
                     },
                     sink = { bytes ->
+                        reserve(bytes.size)
                         downloads.fileStore().writeAt(partial, writeOffset, bytes)
                         writeOffset += bytes.size
                         downloads.fileStore().sync(partial)
@@ -310,6 +358,7 @@ class DownloadCoordinator(
     }
 
     private fun Throwable.downloadFailure(sourceLabel: String): Triple<String, String, OfflineDownloadState> = when (this) {
+        is BudgetExceeded -> Triple("STORAGE_FULL", "Automatic download budget reached. Increase it and resume.", OfflineDownloadState.FAILED)
         is AuthenticationDownloadException -> Triple("NEEDS_SIGN_IN", "Reconnect $sourceLabel to continue.", OfflineDownloadState.NEEDS_SIGN_IN)
         is DownloadPermissionException -> Triple("DOWNLOAD_NOT_ALLOWED", "$sourceLabel does not allow this account to download audio.", OfflineDownloadState.FAILED)
         is NetworkDownloadException -> Triple("NETWORK_RETRY_EXHAUSTED", "The connection to $sourceLabel failed while downloading audio.", OfflineDownloadState.FAILED)
@@ -319,6 +368,7 @@ class DownloadCoordinator(
 
     private fun sourceLabel(account: SourceAccount): String = sourceLabelProvider(account).trim().ifBlank { DEFAULT_SOURCE_LABEL }
 
+    private class BudgetExceeded : Exception()
     private class AuthenticationDownloadException : IOException("Remote source authentication is required")
     private class DownloadPermissionException : IOException("Remote source download permission was denied")
     private class NetworkDownloadException(cause: Throwable) : IOException("Remote source download connection failed", cause)

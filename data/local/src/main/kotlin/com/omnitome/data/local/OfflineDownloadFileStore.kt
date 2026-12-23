@@ -73,6 +73,8 @@ class OfflineDownloadFileStore(private val root: File) {
 
     fun availableBytes(): Long {
         root.mkdirs()
+        // Budget only space available now. Counting reclaimable caches would overstate
+        // what this transfer can use without asking Android to evict other data.
         return root.usableSpace
     }
 

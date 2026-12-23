@@ -20,6 +20,9 @@ interface RecordsRepository {
     /** Returns the newest navigation/recovery operation for this personal record, if any. */
     suspend fun latestNavigation(recordBookId: String): HistoryEvent? = null
 
+    /** Newest completed jumps for quick recovery, independent of session paging. */
+    suspend fun recentJumps(recordBookId: String): List<HistoryEvent> = listOfNotNull(latestNavigation(recordBookId))
+
     /** Returns at most the first event and newest recovery candidate for each supplied session. */
     suspend fun sessionSummaryEvents(sessionIds: List<String>): Map<String, List<HistoryEvent>> = emptyMap()
 

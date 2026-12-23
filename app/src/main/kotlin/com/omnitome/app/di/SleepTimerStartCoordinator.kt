@@ -8,10 +8,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-internal class SleepTimerStartCoordinator(
+internal class SleepTimerStartCoordinator<T>(
     private val scope: CoroutineScope,
-    private val readResetOnMovement: suspend () -> Boolean,
-    private val startTimer: (durationMs: Long, resetOnMovement: Boolean) -> Unit,
+    private val readSettings: suspend () -> T,
+    private val startTimer: (durationMs: Long, settings: T) -> Unit,
 ) {
     private val stateLock = Any()
     private var pendingStart: Job? = null
@@ -26,7 +26,7 @@ internal class SleepTimerStartCoordinator(
             val previousStart = pendingStart
             val newStart = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val resetOnMovement = readResetOnMovement()
+                    val settings = readSettings()
                     synchronized(stateLock) {
                         if (generation != requestGeneration) return@launch
                         pendingStart = null
@@ -35,7 +35,7 @@ internal class SleepTimerStartCoordinator(
                         // Keep the ownership boundary serialized with cancellation. A cancel
                         // racing this block either wins before the timer starts or cancels the
                         // active timer after it has been installed.
-                        startTimer(durationMs, resetOnMovement)
+                        startTimer(durationMs, settings)
                     }
                 } finally {
                     synchronized(stateLock) {

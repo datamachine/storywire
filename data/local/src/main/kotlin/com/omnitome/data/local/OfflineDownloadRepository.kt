@@ -315,20 +315,32 @@ class RoomOfflineDownloadRepository(
         sha256 = sha256,
     )
 
-    private fun sha256(file: File): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
-    }
-
     private companion object {
         const val MAX_ERROR_MESSAGE_LENGTH = 180
+    }
+}
+
+private fun sha256(file: File): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+}
+
+/** Only used for diagnostics after a download fails whole-book verification. */
+suspend fun OfflineDownloadRepository.damagedPartNumbers(book: Book, generation: String): List<Int> {
+    val rows = parts(book.id).associateBy { it.order }
+    return book.parts.mapIndexedNotNull { index, part ->
+        val row = rows[index]
+        val file = fileStore().publishedFile(book.id, generation, index)
+        if (row != null && row.generation == generation && row.sourcePartId == part.id && row.complete &&
+            file.isFile && file.length() > 0 && row.sha256 == sha256(file)
+        ) null else index + 1
     }
 }

@@ -67,8 +67,22 @@ fun historyCandidate(event: HistoryEvent): HistoryCandidate? {
     }
 }
 
+/** The shortcut reverses a jump even when the operation completed successfully. */
+internal fun positionBeforeNavigation(event: HistoryEvent): SavedPosition? = when (event.kind) {
+    EventKind.SEEK, EventKind.RECOVERY -> event.origin
+    else -> null
+}
+
 /** Formats a saved coordinate for people; persisted IDs remain an implementation detail. */
 fun historyPositionLabel(
+    position: SavedPosition,
+    catalogBook: Book?,
+    layout: MediaLayout,
+): String {
+    return "${historyLocationLabel(position, catalogBook, layout)} · ${formatTime(position.offsetMs)}"
+}
+
+internal fun historyLocationLabel(
     position: SavedPosition,
     catalogBook: Book?,
     layout: MediaLayout,
@@ -91,9 +105,10 @@ fun historyPositionLabel(
         "Chapter ${index + 1}${value.title.trim().takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()}"
     } ?: partIndex?.let { index ->
         val title = catalogBook?.parts?.getOrNull(index)?.title?.let(::historyPartTitle)
+            ?.takeUnless { it.equals(catalogBook.title, ignoreCase = true) }
         "Part ${index + 1}${title?.let { " · $it" }.orEmpty()}"
     } ?: "Saved position"
-    return "$location · ${formatTime(position.offsetMs)}"
+    return location
 }
 
 /** File names do not add useful context when the ordinal already identifies the part. */
@@ -114,6 +129,8 @@ fun historySessionPositionSummary(start: String?, last: String?): String = when 
     start == null -> last.orEmpty()
     last == null -> start
     start == last -> start
+    " · " in start && start.substringBeforeLast(" · ") == last.substringBeforeLast(" · ") ->
+        "$start → ${last.substringAfterLast(" · ")}"
     else -> "$start → $last"
 }
 

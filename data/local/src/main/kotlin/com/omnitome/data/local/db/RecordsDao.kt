@@ -229,6 +229,20 @@ interface RecordsDao {
 
     @Query(
         """
+        SELECT e.* FROM history_events e
+        JOIN history_sessions s ON s.id = e.sessionId
+        WHERE s.recordBookId = :recordBookId
+          AND e.kind IN ('SEEK', 'RECOVERY') AND e.status = 'COMPLETED'
+          AND COALESCE(e.reason, '') != 'context_rewind'
+          AND (e.actualPartId != e.originPartId OR e.actualOffsetMs / 1000 != e.originOffsetMs / 1000)
+        ORDER BY s.sessionOrdinal DESC, e.sequence DESC
+        LIMIT 5
+        """,
+    )
+    suspend fun recentJumps(recordBookId: String): List<HistoryEventEntity>
+
+    @Query(
+        """
         SELECT candidate.* FROM history_events candidate
         WHERE candidate.sessionId IN (:sessionIds)
           AND (

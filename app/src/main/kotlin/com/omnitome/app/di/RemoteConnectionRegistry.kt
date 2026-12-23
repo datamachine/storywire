@@ -1,6 +1,7 @@
 package com.omnitome.app.di
 
 import android.content.Context
+import androidx.core.content.edit
 import com.omnitome.data.local.LocalLibraryRepository
 import com.omnitome.data.remote.AudiobookshelfClient
 import com.omnitome.data.remote.AudiobookshelfDownloadTransport
@@ -8,23 +9,20 @@ import com.omnitome.data.remote.AudiobookshelfPlaybackResolver
 import com.omnitome.data.remote.AudiobookshelfServicePlaybackResolver
 import com.omnitome.data.remote.AudiobookshelfSource
 import com.omnitome.data.remote.AudiobookshelfSourceAdapter
-import com.omnitome.data.remote.AudioDownloadRequest
-import com.omnitome.data.remote.AudioDownloadResponse
 import com.omnitome.data.remote.ConnectionStore
+import com.omnitome.data.remote.CredentialAvailability
 import com.omnitome.data.remote.KeystoreTokenStore
-import com.omnitome.data.remote.createPlexAdapterEntry
 import com.omnitome.data.remote.PlexAuthClient
 import com.omnitome.data.remote.PlexAuthorizationResult
 import com.omnitome.data.remote.PlexServerResource
-import com.omnitome.data.remote.savePlexAccessToken
-import com.omnitome.data.remote.CredentialAvailability
 import com.omnitome.data.remote.ProviderCredential
 import com.omnitome.data.remote.RemoteConnectionConfig
-import com.omnitome.data.remote.RemoteDownloadBackend
 import com.omnitome.data.remote.RemoteSourceAdapter
 import com.omnitome.data.remote.ServerAddress
 import com.omnitome.data.remote.TokenCoordinator
+import com.omnitome.data.remote.createPlexAdapterEntry
 import com.omnitome.data.remote.credentialAvailability
+import com.omnitome.data.remote.savePlexAccessToken
 import com.omnitome.model.Book
 import com.omnitome.model.records.RecordsRepository
 import com.omnitome.model.source.RemoteLibraryKey
@@ -37,13 +35,11 @@ import com.omnitome.playback.PlaybackController
 import com.omnitome.playback.RemotePlaybackResolver
 import com.omnitome.playback.ResolvedPlaybackSession
 import java.util.UUID
-import java.util.IdentityHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,238 +47,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-enum class RemoteConnectionAuthState { CONNECTED, NEEDS_SIGN_IN, ERROR }
-
-/** Missing credentials make one source ineligible without hiding its cached state. */
-internal fun restoreAuthState(hasCredential: Boolean): RemoteConnectionAuthState =
-    if (hasCredential) RemoteConnectionAuthState.CONNECTED else RemoteConnectionAuthState.NEEDS_SIGN_IN
-
-data class RemoteConnectionStatus(
-    val config: RemoteConnectionConfig,
-    val authState: RemoteConnectionAuthState,
-    val lastError: String? = null,
-    val discoveredLibraries: List<SourceLibrary> = emptyList(),
-)
-
-data class RemoteConnectionState(
-    val connections: List<RemoteConnectionStatus> = emptyList(),
-    val isBusy: Boolean = false,
-    val errorMessage: String? = null,
-) {
-    val isConnected: Boolean get() = connections.any { it.authState == RemoteConnectionAuthState.CONNECTED }
-}
-
-/** Safe to show in offline-transfer recovery errors; it is never endpoint or credential data. */
-internal fun RemoteConnectionConfig?.downloadSourceLabel(): String = when (val config = this) {
-    null -> "Remote source"
-    else -> config.displayName.takeIf(String::isNotBlank) ?: when (config.provider) {
-        RemoteProvider.AUDIOBOOKSHELF -> "Audiobookshelf"
-        RemoteProvider.PLEX -> "Plex"
-    }
-}
-
-/**
- * Account-keyed adapter lookup with a generation check at every publication boundary.
- * It deliberately contains no Android persistence so its routing contract stays testable.
- */
-internal class ConnectionEntryRouter {
-    private val lock = Mutex()
-    private val entries = mutableMapOf<String, RoutedEntry>()
-
-    suspend fun install(adapter: RemoteSourceAdapter, lifecycleJob: Job = Job()) {
-        lock.withLock {
-            entries[adapter.account.connectionId] = RoutedEntry(
-                adapter,
-                (entries[adapter.account.connectionId]?.generation ?: 0L) + 1,
-                lifecycleJob,
-            )
-        }
-    }
-
-    suspend fun remove(connectionId: String) {
-        lock.withLock { entries.remove(connectionId)?.lifecycleJob?.cancel() }
-    }
-
-    suspend fun adapterFor(account: SourceAccount): RemoteSourceAdapter? = lock.withLock {
-        entries[account.connectionId]?.adapter?.takeIf { it.account == account }
-    }
-
-    suspend fun resolverFor(account: SourceAccount): RemotePlaybackResolver? =
-        adapterFor(account)?.playbackResolver
-
-    suspend fun downloadBackendFor(account: SourceAccount): RemoteDownloadBackend? {
-        val snapshot = lock.withLock {
-            entries[account.connectionId]?.takeIf { it.adapter.account == account }
-        } ?: return null
-        val backend = snapshot.adapter.downloadBackend
-        return object : RemoteDownloadBackend {
-            override val account: SourceAccount = backend.account
-
-            override suspend fun refreshBook(ref: SourceBookRef): Book =
-                runOwned(snapshot) { backend.refreshBook(ref) }
-
-            override suspend fun stream(
-                request: AudioDownloadRequest,
-                onResponse: suspend (AudioDownloadResponse) -> Unit,
-                sink: suspend (ByteArray) -> Unit,
-            ): AudioDownloadResponse = runWithLifecycle(snapshot.lifecycleJob) {
-                backend.stream(request, onResponse, sink)
-            }
-        }
-    }
-
-    suspend fun <T> withAdapter(
-        account: SourceAccount,
-        block: suspend (RemoteSourceAdapter) -> T,
-    ): T {
-        val snapshot = lock.withLock {
-            entries[account.connectionId]?.takeIf { it.adapter.account == account }
-        } ?: error("Remote connection is not active")
-        return runOwned(snapshot, block)
-    }
-
-    suspend fun books(account: SourceAccount, libraryId: String, page: Int): Result<SourcePage> =
-        request(account, "books") { it.books(libraryId, page) }
-
-    suspend fun libraries(connectionId: String): Result<List<SourceLibrary>> {
-        val snapshot = lock.withLock { entries[connectionId] } ?: return inactive()
-        return try {
-            val result = runOwned(snapshot) { it.libraries() }
-            if (isCurrent(snapshot)) Result.success(result) else changed("libraries")
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Result.failure(error)
-        }
-    }
-
-    suspend fun book(ref: SourceBookRef): Result<Book> = request(ref.account, "book") { it.book(ref) }
-    suspend fun cover(ref: SourceBookRef): Result<String?> = request(ref.account, "cover") { it.cover(ref)?.toString() }
-
-    private suspend fun <T> request(
-        account: SourceAccount,
-        operation: String,
-        block: suspend (RemoteSourceAdapter) -> T,
-    ): Result<T> {
-        val snapshot = lock.withLock {
-            entries[account.connectionId]?.takeIf { it.adapter.account == account }
-        } ?: return inactive()
-        return try {
-            val value = runOwned(snapshot, block)
-            if (isCurrent(snapshot)) Result.success(value) else changed(operation)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Result.failure(error)
-        }
-    }
-
-    private suspend fun isCurrent(snapshot: RoutedEntry): Boolean = lock.withLock {
-        entries[snapshot.adapter.account.connectionId] == snapshot
-    }
-    private suspend fun <T> runOwned(
-        snapshot: RoutedEntry,
-        block: suspend (RemoteSourceAdapter) -> T,
-    ): T = runWithLifecycle(snapshot.lifecycleJob) { block(snapshot.adapter) }
-
-    private suspend fun <T> runWithLifecycle(lifecycleJob: Job, block: suspend () -> T): T {
-        val parentContext = currentCoroutineContext()
-        val requestJob = Job(parentContext[Job])
-        val cancellation = lifecycleJob.invokeOnCompletion { cause ->
-            requestJob.cancel(
-                cause as? CancellationException
-                    ?: CancellationException("Remote connection was removed", cause),
-            )
-        }
-        return try {
-            withContext(parentContext + requestJob) { block() }
-        } finally {
-            cancellation.dispose()
-            requestJob.cancel()
-        }
-    }
-    private fun <T> inactive(): Result<T> = Result.failure(IllegalStateException("Remote connection is not active"))
-    private fun <T> changed(operation: String): Result<T> = Result.failure(IllegalStateException("Remote connection changed while loading $operation"))
-    private data class RoutedEntry(val adapter: RemoteSourceAdapter, val generation: Long, val lifecycleJob: Job)
-}
-
-/** Session ids are provider data and may collide; ownership is object-identity based. */
-internal class IdentitySessionOwners<T> {
-    private val lock = Any()
-    private val owners = IdentityHashMap<ResolvedPlaybackSession, T>()
-    fun put(session: ResolvedPlaybackSession, owner: T) = synchronized(lock) { owners[session] = owner }
-    fun remove(session: ResolvedPlaybackSession): T? = synchronized(lock) { owners.remove(session) }
-    fun entriesMatching(predicate: (T) -> Boolean): List<Pair<ResolvedPlaybackSession, T>> = synchronized(lock) {
-        owners.entries.filter { predicate(it.value) }.map { it.key to it.value }
-    }
-}
-
-/**
- * Runs the destructive half of connection removal in one explicit, testable order.
- *
- * The callbacks are deliberately account/entry scoped.  In particular, preserving
- * completed transfers must happen after the entry has stopped producing work and its
- * playback sessions have been drained, but before remote catalog rows are deleted.
- */
-internal class RemoteRemovalLifecycle(
-    private val cancelEntryWork: suspend () -> Unit,
-    private val closeSessions: suspend () -> Unit,
-    private val preserveCompletedForAccount: suspend () -> Set<String>,
-    private val detachRecords: suspend () -> Unit,
-    private val deleteCatalog: suspend (preservedBookIds: Set<String>) -> Unit,
-    private val invalidateRefreshes: suspend () -> Unit,
-    private val deleteIndex: suspend () -> Unit,
-    private val clearArtwork: suspend (preservedRefs: Set<SourceBookRef>) -> Unit,
-    private val deleteCredentials: suspend () -> Unit,
-    private val deleteConfiguration: suspend () -> Unit,
-    private val removeRouting: suspend () -> Unit,
-    private val preservedArtworkRefs: suspend (preservedBookIds: Set<String>) -> Set<SourceBookRef> = { emptySet() },
-) {
-    suspend fun run(): Set<String> {
-        var firstFailure: Throwable? = null
-        suspend fun step(action: suspend () -> Unit) {
-            try {
-                action()
-            } catch (error: Throwable) {
-                if (firstFailure == null) firstFailure = error
-            }
-        }
-
-        step(cancelEntryWork)
-        step(closeSessions)
-        val preserved = try {
-            preserveCompletedForAccount()
-        } catch (error: Throwable) {
-            // Preservation is the one preparation step that cannot be safely continued after a
-            // failure: deleting the catalog with an unknown preserved set could lose offline data.
-            throw RemoteRemovalPreparationException(error)
-        }
-        val preservedRefs = try {
-            preservedArtworkRefs(preserved)
-        } catch (error: Throwable) {
-            throw RemoteRemovalPreparationException(error)
-        }
-        step(detachRecords)
-        step { deleteCatalog(preserved) }
-        step(invalidateRefreshes)
-        step(deleteIndex)
-        step { clearArtwork(preservedRefs) }
-        step(deleteCredentials)
-        step(deleteConfiguration)
-        // Routing/state teardown is deliberately last but must run even when an earlier local
-        // cleanup callback failed, otherwise a cancelled entry can remain visibly active.
-        step(removeRouting)
-        firstFailure?.let { throw it }
-        return preserved
-    }
-}
-
-/** Signals that removal must be rolled back before any durable source data is deleted. */
-internal class RemoteRemovalPreparationException(cause: Throwable) : IllegalStateException(
-    "Remote connection removal could not prepare preserved offline state",
-    cause,
-)
 
 /** Owns all configured remote accounts; no catalog operation selects an implicit connection. */
 class RemoteConnectionRegistry(
@@ -763,9 +527,12 @@ class RemoteConnectionRegistry(
         }
     }
 
-    private fun plexClientIdentifier(): String = appContext.getSharedPreferences("remote_connection", Context.MODE_PRIVATE)
-        .getString("plex_client_identifier", null)
-        ?: UUID.randomUUID().toString().also { appContext.getSharedPreferences("remote_connection", Context.MODE_PRIVATE).edit().putString("plex_client_identifier", it).apply() }
+    private fun plexClientIdentifier(): String {
+        val preferences = appContext.getSharedPreferences("remote_connection", Context.MODE_PRIVATE)
+        return preferences.getString("plex_client_identifier", null) ?: UUID.randomUUID().toString().also { id ->
+            preferences.edit { putString("plex_client_identifier", id) }
+        }
+    }
 
     private fun updateStatus(connectionId: String, transform: (RemoteConnectionStatus) -> RemoteConnectionStatus) {
         publish(_state.value.connections.map { if (it.config.connectionId == connectionId) transform(it) else it })
@@ -803,10 +570,3 @@ class RemoteConnectionRegistry(
     private data class Removal(val entry: RegistryEntry?, val status: RemoteConnectionStatus, val stopPlayback: Boolean, val expectedCatalogBookId: String?)
     private data class PendingPlexAuthorization(val client: PlexAuthClient, val pinId: String, val servers: List<PlexServerResource> = emptyList())
 }
-
-
-/** Only preselect an unambiguous audiobook library on the first connection. */
-internal fun initialPlexLibrary(existing: Boolean, libraries: List<SourceLibrary>): SourceLibrary? =
-    if (existing) null else libraries.singleOrNull {
-        it.name.replace(" ", "").equals("audiobooks", ignoreCase = true)
-    }

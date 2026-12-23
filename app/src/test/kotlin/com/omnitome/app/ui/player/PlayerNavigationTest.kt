@@ -8,7 +8,8 @@ class PlayerNavigationTest {
     @Test
     fun overflowOffersBookmarksBeforeHistoryWhenABookIsLoaded() {
         assertEquals(
-            listOf(PlayerOverflowAction.BOOKMARKS, PlayerOverflowAction.HISTORY),
+            listOf(PlayerOverflowAction.BOOKMARKS, PlayerOverflowAction.HISTORY,
+                PlayerOverflowAction.AUDIO, PlayerOverflowAction.NOTES),
             playerOverflowActions(hasBook = true),
         )
     }

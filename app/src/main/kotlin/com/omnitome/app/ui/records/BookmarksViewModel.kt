@@ -201,6 +201,10 @@ class BookmarksViewModel(
         }
     }
 
+    fun dismissSavedMessage() {
+        _uiState.update { it.copy(bookmarkSaved = false) }
+    }
+
     /** Updates only editable fields; the durable identity and coordinate always come from storage. */
     suspend fun edit(bookmark: Bookmark) {
         val existing = bookmarks.value.firstOrNull { it.id == bookmark.id }

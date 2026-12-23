@@ -2,7 +2,7 @@ package com.omnitome.app.ui.connection
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import kotlinx.coroutines.delay
 
 /** Keeps browser ownership out of the Plex setup state machine. */
@@ -21,7 +21,7 @@ class AndroidPlexAuthorizationLauncher(context: Context) : PlexAuthorizationLaun
             putBinder("android.support.customtabs.extra.SESSION", null)
         }
         appContext.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            Intent(Intent.ACTION_VIEW, url.toUri())
                 .putExtras(extras)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )

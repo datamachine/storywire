@@ -44,11 +44,16 @@ fun formatTimeRemaining(ms: Long, durationMs: Long): String {
 
 /** Formats remaining time with explicit meaning for readers who do not infer a leading minus. */
 fun formatTimeLeft(ms: Long, durationMs: Long, playbackSpeed: Float = 1f): String {
-    val remaining = (durationMs - ms).coerceAtLeast(0L)
-    val safeSpeed = playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f
-    val wallClockRemaining = (remaining.toDouble() / safeSpeed).roundToLong()
+    val safeSpeed = playbackSpeed.validSpeed()
+    val wallClockRemaining = listeningTimeMs(durationMs - ms, playbackSpeed)
     val speedSuffix = if (kotlin.math.abs(safeSpeed - 1f) < 0.001f) "" else " at ${formatSpeed(safeSpeed)}"
     return "${formatTime(wallClockRemaining)} left$speedSuffix"
 }
 
 private fun Long.pad(): String = toString().padStart(2, '0')
+
+internal fun listeningTimeMs(remainingMs: Long, speed: Float): Long {
+    return (remainingMs.coerceAtLeast(0L).toDouble() / speed.validSpeed()).roundToLong()
+}
+
+private fun Float.validSpeed(): Float = takeIf { it.isFinite() && it > 0f } ?: 1f

@@ -89,7 +89,7 @@ class UndoPolicy {
 
     private fun isEligibleCause(cause: String): Boolean =
         cause == "scrub" || cause == "skip" || cause == "chapter" ||
-            cause == "part" || cause == "bookmark" || cause.startsWith("external_")
+            cause == "part" || cause == "sleep_recovery" || cause == "bookmark" || cause.startsWith("external_")
 }
 
 data class UndoTarget(

@@ -8,6 +8,13 @@ import org.junit.Test
 
 class PlayerFeedbackTest {
     @Test
+    fun sleepRecoveryOffersUndo() {
+        val feedback = PlayerNavigationFeedback("book", "sleep_recovery", "Moved to 1:00", "event")
+        val state = reducePlayerFeedback(PlayerFeedbackState(), feedback, nowElapsedMs = 100L)
+        assertTrue(state.canUndo)
+    }
+
+    @Test
     fun feedbackSlotDoesNotReserveSpaceWhenHidden() {
         assertEquals(0, playerFeedbackSlotHeightDp(false))
         assertEquals(64, playerFeedbackSlotHeightDp(true))

@@ -17,3 +17,17 @@ __pycache__/
 *.py[cod]
 tools/e2e/screenshots/
 .worktrees/
+
+# Compiler state, signing files, and private environment overrides.
+.kotlin/
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+
+# Local design sessions and generated verification output.
+/.superpowers/
+/artifacts/
+/docs/superpowers/
+/handoff.md

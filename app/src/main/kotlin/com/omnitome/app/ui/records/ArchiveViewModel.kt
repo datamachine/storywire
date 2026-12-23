@@ -1,6 +1,7 @@
 package com.omnitome.app.ui.records
 
 import android.content.ContentResolver
+import com.omnitome.app.backup.ListeningBackup
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -99,6 +100,12 @@ class ArchiveViewModel(
     private val operationGuard = Any()
     private var operationInFlight = false
 
+    internal val backup get() = archive as? ListeningBackup
+
+    fun exportBackup(uri: Uri?) {
+        if (uri != null) exportArchiveOutput({ fileAccess.openOutput(uri) }, null, full = true)
+    }
+
     fun exportArchive(uri: Uri?, recordBookId: String? = null) {
         if (uri == null) return
         exportArchiveOutput({ fileAccess.openOutput(uri) }, recordBookId)
@@ -109,17 +116,19 @@ class ArchiveViewModel(
         exportArchiveOutput({ output }, recordBookId)
     }
 
-    private fun exportArchiveOutput(openOutput: suspend () -> OutputStream, recordBookId: String?) {
+    private fun exportArchiveOutput(openOutput: suspend () -> OutputStream, recordBookId: String?, full: Boolean = false) {
         if (!beginOperation()) return
         _uiState.value = ArchiveUiState(phase = ArchivePhase.EXPORTING)
         scope.launch(ioDispatcher) {
             try {
-                openOutput().use { output -> archive.export(recordBookId, output) }
+                openOutput().use { output ->
+                    if (full) requireNotNull(backup).write(output) else archive.export(recordBookId, output)
+                }
                 _uiState.update {
                     it.copy(
                         phase = ArchivePhase.COMPLETED,
                         completed = true,
-                        message = if (recordBookId == null) "All records exported" else "Record exported",
+                        message = if (full) "Backup saved" else if (recordBookId == null) "All records exported" else "Record exported",
                         error = null,
                     )
                 }

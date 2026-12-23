@@ -56,6 +56,8 @@ internal data class RemoteSessionIdentity(
     val session: ResolvedPlaybackSession,
     val catalogBookId: String?,
 ) {
+    val directSource by lazy { DirectPlaySource(session.dataSourceFactory) }
+
     /** Uses resolver and exact session object identity, not a provider-local session id alone. */
     fun matchesCurrent(current: RemoteSessionIdentity?): Boolean =
         current != null &&
