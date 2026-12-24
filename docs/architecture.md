@@ -25,6 +25,11 @@ The media browser resolves opaque catalog IDs. The service checks controllers
 at connection and library callbacks. Only same-UID clients have access to
 internal recording commands. The car bookmark command generates its own ID.
 
+`DownloadCoordinator` keeps each partial file open while streaming. It syncs
+the file before recording progress in Room after 2 MiB or 500 ms of incoming
+data, whichever comes first. It saves any remaining bytes before a pause,
+retry or final verification.
+
 For a direct stream, the service observes completion of the matching download
 generation. It verifies files and ordered part identity, then checks the session
 owner again under the transition lock. `DirectPlaySource` keeps buffered audio

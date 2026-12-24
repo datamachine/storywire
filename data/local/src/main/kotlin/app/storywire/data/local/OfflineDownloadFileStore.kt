@@ -24,10 +24,14 @@ class OfflineDownloadFileStore(private val root: File) {
         return File(generationDirectory(bookId, generation), "$partIndex.audio")
     }
 
+    fun openPartial(file: File): RandomAccessFile {
+        file.parentFile?.mkdirs()
+        return RandomAccessFile(file, "rw")
+    }
+
     fun writeAt(file: File, offset: Long, bytes: ByteArray) {
         require(offset >= 0L) { "File offset must not be negative" }
-        file.parentFile?.mkdirs()
-        RandomAccessFile(file, "rw").use { output ->
+        openPartial(file).use { output ->
             output.seek(offset)
             output.write(bytes)
         }

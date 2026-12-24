@@ -2,7 +2,6 @@ package app.storywire.player.download
 
 import app.storywire.data.local.OfflineDownloadRepository
 import app.storywire.data.remote.AudioDownloadRequest
-import app.storywire.data.remote.AudioDownloadResponse
 import app.storywire.data.remote.RemoteDownloadBackend
 import app.storywire.data.remote.RemoteHttpException
 import app.storywire.model.Book
@@ -253,44 +252,63 @@ class DownloadCoordinator(
         if (currentOffset != offset) {
             downloads.updatePartProgress(bookId, partId, generation, currentOffset, etag, lastModified)
         }
+        var currentEtag = etag
+        var currentModified = lastModified
         var attempt = 0
         while (true) {
             try {
-                var writeOffset = currentOffset
-                val requestedOffset = writeOffset
-                var restartFromBeginning = false
-                var responseBeforeBytes: AudioDownloadResponse? = null
-                val response = backend.stream(
-                    request = AudioDownloadRequest(ref, writeOffset, etag ?: lastModified),
-                    onResponse = { responseInfo ->
-                        responseBeforeBytes = responseInfo
-                        if (writeOffset > 0L && responseInfo.statusCode == 200) {
-                            partial.delete()
-                            writeOffset = 0L
-                            currentOffset = 0L
-                            restartFromBeginning = true
-                            downloads.updatePartProgress(bookId, partId, generation, 0L, null, null)
-                        }
-                    },
-                    sink = { bytes ->
-                        reserve(bytes.size)
-                        downloads.fileStore().writeAt(partial, writeOffset, bytes)
-                        writeOffset += bytes.size
-                        downloads.fileStore().sync(partial)
-                        val checkpoint = responseBeforeBytes
-                        downloads.updatePartProgress(
-                            bookId,
-                            partId,
-                            generation,
-                            writeOffset,
-                            checkpoint?.etag ?: etag,
-                            checkpoint?.lastModified ?: lastModified,
+                val requestedOffset = currentOffset
+                val response = downloads.fileStore().openPartial(partial).use { output ->
+                    output.seek(requestedOffset)
+                    var written = requestedOffset
+                    var synced = requestedOffset
+                    var lastSync = System.nanoTime()
+
+                    suspend fun checkpoint() {
+                        if (written == synced) return
+                        output.fd.sync()
+                        downloads.updatePartProgress(bookId, partId, generation, written, currentEtag, currentModified)
+                        synced = written
+                        lastSync = System.nanoTime()
+                    }
+
+                    try {
+                        backend.stream(
+                            request = AudioDownloadRequest(ref, requestedOffset, currentEtag ?: currentModified),
+                            onResponse = { info ->
+                                if (requestedOffset > 0L && info.statusCode == 200) {
+                                    // The server ignored Range or the remote file changed.
+                                    output.setLength(0L)
+                                    written = 0L
+                                    synced = 0L
+                                    currentEtag = null
+                                    currentModified = null
+                                    downloads.updatePartProgress(bookId, partId, generation, 0L, null, null)
+                                }
+                                if (info.statusCode in 200..299) {
+                                    currentEtag = info.etag ?: currentEtag
+                                    currentModified = info.lastModified ?: currentModified
+                                }
+                            },
+                            sink = { bytes ->
+                                reserve(bytes.size)
+                                output.write(bytes)
+                                written += bytes.size
+                                if (written - synced >= CHECKPOINT_BYTES || System.nanoTime() - lastSync >= CHECKPOINT_NS) {
+                                    checkpoint()
+                                }
+                            },
                         )
-                    },
-                )
+                    } finally {
+                        // Persist the tail before publishing, retrying or pausing.
+                        if (written != synced) withContext(NonCancellable) { checkpoint() }
+                    }
+                }
                 if (response.statusCode == 416 && attempt == 0) {
-                    partial.delete()
+                    check(partial.delete() || !partial.exists()) { "Cannot reset partial download" }
                     currentOffset = 0L
+                    currentEtag = null
+                    currentModified = null
                     downloads.updatePartProgress(bookId, partId, generation, 0L, null, null)
                     attempt++
                     continue
@@ -298,8 +316,6 @@ class DownloadCoordinator(
                 if (response.statusCode == 401) throw AuthenticationDownloadException()
                 if (response.statusCode == 403) throw DownloadPermissionException()
                 if (response.statusCode !in 200..299) throw RemoteHttpException(response.statusCode, "audio download")
-                if (restartFromBeginning) currentOffset = 0L
-                currentOffset = partial.length()
                 val contentLength = response.contentLength
                 val totalLength = response.totalLength ?: contentLength?.let {
                     if (response.statusCode == 206) requestedOffset + it else it
@@ -310,8 +326,8 @@ class DownloadCoordinator(
                         partId,
                         generation,
                         it,
-                        response.etag ?: etag,
-                        response.lastModified ?: lastModified,
+                        response.etag ?: currentEtag,
+                        response.lastModified ?: currentModified,
                     )
                 }
                 if (totalLength != null && partial.length() != totalLength) {
@@ -375,6 +391,8 @@ class DownloadCoordinator(
 
     private companion object {
         const val MIN_FREE_STORAGE_BYTES = 256L * 1024L * 1024L
+        const val CHECKPOINT_BYTES = 2L * 1024 * 1024
+        const val CHECKPOINT_NS = 500_000_000L
         const val MAX_TRANSFER_RETRIES = 3
         const val RETRY_DELAY_MS = 250L
         const val DEFAULT_SOURCE_LABEL = "this source"

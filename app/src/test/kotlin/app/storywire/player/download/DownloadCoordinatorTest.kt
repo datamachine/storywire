@@ -16,6 +16,11 @@ import app.storywire.model.PlaybackResource
 import app.storywire.model.source.SourceAccount
 import app.storywire.model.source.SourceBookRef
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -42,6 +47,79 @@ class DownloadCoordinatorTest {
         assertEquals("STORAGE_FULL", repository.current!!.errorCategory)
         assertTrue(coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED) {}.isFailure)
         assertTrue(repository.fileStore().publishedGenerations(book.id).isEmpty())
+    }
+
+    @Test
+    fun pausingBeforeFirstCheckpointPreservesTheTailAndResumesAtTheNextByte() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val received = CompletableDeferred<Unit>()
+        val requests = mutableListOf<AudioDownloadRequest>()
+        val backend = object : RemoteDownloadBackend by fakeBackend() {
+            override suspend fun stream(
+                request: AudioDownloadRequest,
+                onResponse: suspend (AudioDownloadResponse) -> Unit,
+                sink: suspend (ByteArray) -> Unit,
+            ): AudioDownloadResponse {
+                requests.add(request)
+                if (requests.size == 1) {
+                    onResponse(AudioDownloadResponse(200, 5L, 5L, "etag", null, null))
+                    sink("au".encodeToByteArray())
+                    received.complete(Unit)
+                    awaitCancellation()
+                }
+                val response = AudioDownloadResponse(206, 3L, 5L, "etag", null, "bytes 2-4/5")
+                onResponse(response)
+                sink("dio".encodeToByteArray())
+                return response
+            }
+        }
+        val coordinator = DownloadCoordinator(repository, { backend }, { book })
+        val row = coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED).getOrThrow()
+        val transfer = launch { coordinator.runOnce(book.id) }
+        withTimeout(5_000L) { received.await() }
+        transfer.cancelAndJoin()
+        assertEquals(OfflineDownloadState.PAUSED, repository.current?.state)
+        assertEquals(listOf(2L), repository.checkpoints)
+
+        coordinator.resume(book.id)
+        coordinator.runOnce(book.id).getOrThrow()
+        assertEquals(2L, requests.last().offsetBytes)
+        assertEquals("etag", requests.last().ifRange)
+        assertEquals("audio", repository.fileStore().publishedFile(book.id, row.generation, 0).readText())
+    }
+
+    @Test
+    fun fullResponseToRangeRequestReplacesTheEntirePartialFile() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val coordinator = DownloadCoordinator(repository, { fakeBackend() }, { book })
+        val row = coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED).getOrThrow()
+        val store = repository.fileStore()
+        store.writeAt(store.partialFile(book.id, row.generation, 0), 0L, "stale bytes".encodeToByteArray())
+
+        coordinator.runOnce(book.id).getOrThrow()
+
+        assertEquals("audio", store.publishedFile(book.id, row.generation, 0).readText())
+        assertEquals(listOf(11L, 0L, 5L), repository.checkpoints)
+    }
+
+    @Test
+    fun smallNetworkReadsShareCheckpointsAndPublishTheFinalTail() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val chunk = ByteArray(8192) { it.toByte() }
+        val size = 257L * chunk.size
+        val backend = fakeBackend(
+            response = AudioDownloadResponse(200, size, size, "etag", null, null),
+            send = { sink -> repeat(257) { sink(chunk) } },
+        )
+        val coordinator = DownloadCoordinator(repository, { backend }, { book })
+        val row = coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED).getOrThrow()
+        coordinator.runOnce(book.id).getOrThrow()
+
+        assertEquals(size, repository.checkpoints.last())
+        assertTrue("Checkpoints: ${repository.checkpoints.size}", repository.checkpoints.size in 2..8)
+        val file = repository.fileStore().publishedFile(book.id, row.generation, 0)
+        assertEquals(size, file.length())
+        assertTrue(file.readBytes().withIndex().all { (index, byte) -> byte == index.toByte() })
     }
 
     @Test
@@ -111,6 +189,7 @@ class DownloadCoordinatorTest {
 
     private fun fakeBackend(
         response: AudioDownloadResponse = AudioDownloadResponse(200, 5L, 5L, "\"etag\"", null, null),
+        send: suspend (suspend (ByteArray) -> Unit) -> Unit = { it("audio".encodeToByteArray()) },
     ) = object : RemoteDownloadBackend {
         override val account = DownloadCoordinatorTest.account
 
@@ -122,7 +201,7 @@ class DownloadCoordinatorTest {
             sink: suspend (ByteArray) -> Unit,
         ): AudioDownloadResponse {
             onResponse(response)
-            if (response.statusCode in 200..299) sink("audio".encodeToByteArray())
+            if (response.statusCode in 200..299) send(sink)
             return response
         }
     }
@@ -134,12 +213,13 @@ class DownloadCoordinatorTest {
         private val flow = MutableStateFlow<OfflineDownload?>(null)
         private var manifestValue: OfflineDownloadManifest? = null
         private val partValues = mutableListOf<OfflineDownloadPart>()
+        val checkpoints = mutableListOf<Long>()
         val current: OfflineDownload? get() = flow.value
 
         override fun observeDownloads(): Flow<List<OfflineDownload>> = flow.map { listOfNotNull(it) }
         override fun observeDownload(bookId: String): Flow<OfflineDownload?> = flow
         override suspend fun find(bookId: String): OfflineDownload? = flow.value
-        override suspend fun manifest(bookId: String): OfflineDownloadManifest? = manifestValue
+        override suspend fun manifest(bookId: String): OfflineDownloadManifest? = manifestValue?.copy(parts = partValues.toList())
 
         override suspend fun createManifest(
             book: Book,
@@ -177,6 +257,7 @@ class DownloadCoordinatorTest {
         }
 
         override suspend fun updatePartProgress(bookId: String, partId: String, generation: String, bytes: Long, etag: String?, lastModified: String?) {
+            checkpoints.add(bytes)
             partValues.replacePart(partId) { it.copy(bytesDownloaded = bytes, etag = etag, lastModified = lastModified) }
         }
 
@@ -187,8 +268,8 @@ class DownloadCoordinatorTest {
 
         override suspend fun publishPart(bookId: String, partId: String, generation: String, sha256: String) {
             val part = partValues.first { it.sourcePartId == partId }
-            files.publishPart(bookId, generation, part.order)
-            partValues.replacePart(partId) { it.copy(complete = true, sha256 = sha256, bytesDownloaded = 5L) }
+            val published = files.publishPart(bookId, generation, part.order)
+            partValues.replacePart(partId) { it.copy(complete = true, sha256 = sha256, bytesDownloaded = published.length()) }
             manifestValue = manifestValue!!.copy(parts = partValues.toList())
         }
 
