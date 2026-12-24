@@ -204,12 +204,25 @@ Timer positions are separate from exported bookmarks and history.
 ## Switch books and listen offline
 
 Choose **Play** or **Resume listening** in book details. Use the mini-player to
-return to the active book. **History** lets you inspect listening sessions.
+return to the active book. Its progress bar on book details follows live playback.
+Tap the bar or elapsed time to open the player without changing playback.
+Tapping another book’s saved progress resumes that book in the player.
+**History** lets you inspect listening sessions.
 Context rewind can move the resume point back slightly.
 
-Open a remote book while connected and choose **Download**. The default policy
-waits for an unmetered connection. Wait for completion before going offline.
-Interrupted transfers can resume. The player uses verified local audio first.
+In Now listening, tap the title or choose **Now Playing options → Book details**
+to open the active book without interrupting playback. For remote books, tap
+**Download** in the player or on book details. Once queued, tap the download
+icon in the player to check progress or manage the transfer. The default policy
+waits for an unmetered connection. Wait for **Available offline** before
+going offline. Book details shows the size of the offline copy beside the
+checkmark. Tap the trash icon and confirm to remove just the downloaded audio.
+In Downloads or book details, choose **Delete partial download** to discard an
+unfinished transfer and keep your listening progress. Deleting local audio
+works while signed out. If a transfer needs fresh credentials, **Sign in to
+continue download** opens the provider’s sign-in flow. After signing in,
+choose **Resume download**. For a queued download
+or one waiting for Wi-Fi, choose **Cancel download**. The player uses verified local audio first.
 Cached titles and covers alone do not provide offline audio. When a download
 finishes during direct playback, the player switches to the verified files
 at the current read position. This works while the network is still available.
