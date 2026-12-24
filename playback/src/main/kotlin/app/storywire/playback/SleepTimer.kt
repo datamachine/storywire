@@ -34,6 +34,7 @@ class SleepTimer(
     private var activeGeneration: Long? = null
     private var monitorGeneration: Long? = null
     private var chapterRemaining: (() -> Long)? = null
+    private var extensionListener: ((Boolean) -> Unit)? = null
     private var deadlineMs = 0L
     private var originalDurationMs = 0L
 
@@ -52,6 +53,7 @@ class SleepTimer(
             cancelLocked()
             val generation = ++timerGeneration
             activeGeneration = generation
+            extensionListener = onExtended
             chapterRemaining = chapterRemainingMs
             originalDurationMs = durationMs
             deadlineMs = nowMs() + durationMs
@@ -74,15 +76,19 @@ class SleepTimer(
     }
 
     /** An explicit extension switches a chapter stop to a timed countdown. */
-    fun extendActive(extraMs: Long): Boolean = synchronized(stateLock) {
-        if (!isActive || extraMs <= 0L) return false
-        val now = nowMs()
-        val remaining = chapterRemaining?.invoke() ?: (deadlineMs - now)
-        if (remaining <= 0L) return false
-        chapterRemaining = null
-        deadlineMs = now + remaining + extraMs
-        _remainingMs.value = deadlineMs - now
-        true
+    fun extendActive(extraMs: Long): Boolean {
+        val notify = synchronized(stateLock) {
+            if (!isActive || extraMs <= 0L) return false
+            val now = nowMs()
+            val remaining = chapterRemaining?.invoke() ?: (deadlineMs - now)
+            if (remaining <= 0L) return false
+            chapterRemaining = null
+            deadlineMs = now + remaining + extraMs
+            _remainingMs.value = deadlineMs - now
+            extensionListener
+        }
+        notify?.invoke(false)
+        return true
     }
 
     fun cancel() {
@@ -122,6 +128,7 @@ class SleepTimer(
                     chapterRemaining = null
                     if (monitorGeneration != generation || !allowGrace()) {
                         activeGeneration = null
+                        extensionListener = null
                         job = null
                         stopMonitorLocked(generation)
                         return
@@ -153,6 +160,7 @@ class SleepTimer(
     private fun cancelLocked() {
         ++timerGeneration
         activeGeneration = null
+        extensionListener = null
         _inGrace.value = false
         job?.cancel()
         job = null

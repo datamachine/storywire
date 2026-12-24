@@ -124,7 +124,7 @@ class AppContainer(context: Context) {
                         saveSleepPoint(id, SleepRecovery(start))
                         playbackController.play()
                     }
-                    if (settings.vibrate) confirmShake()
+                    if (settings.vibrate) confirmTimerExtension(appContext)
                 },
             ) {
                 invalidatePendingSleepTimerStart()
@@ -317,16 +317,6 @@ class AppContainer(context: Context) {
             return
         }
         updateBookPreferences { preferencesStore.setShakeSettings(settings) }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun confirmShake() {
-        val vibrator = appContext.getSystemService(android.os.Vibrator::class.java) ?: return
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            vibrator.vibrate(android.os.VibrationEffect.createOneShot(35L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
-        } else {
-            vibrator.vibrate(35L)
-        }
     }
 
     /** Starts the sleep timer to pause playback after [durationMs]. */

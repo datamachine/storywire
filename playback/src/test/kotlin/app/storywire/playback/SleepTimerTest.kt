@@ -12,6 +12,19 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SleepTimerTest {
     @Test
+    fun onlyAcceptedHeadsetExtensionsNotifyTheCurrentTimer() = runTest {
+        val timer = SleepTimer(backgroundScope, FakeMotionResetMonitor()) { testScheduler.currentTime }
+        val extensions = mutableListOf<Boolean>()
+        timer.start(10_000L, onExtended = { error("Replaced timer") }) {}
+        timer.start(10_000L, onExtended = { extensions.add(it) }) {}
+        assertEquals(false, timer.extendActive(0L))
+        assertTrue(timer.extendActive(5_000L))
+        timer.cancel()
+        assertEquals(false, timer.extendActive(5_000L))
+        assertEquals(listOf(false), extensions)
+    }
+
+    @Test
     fun chapterStopTracksPlaybackAndExtensionChangesToWallClockTime() = runTest {
         val timer = SleepTimer(backgroundScope, FakeMotionResetMonitor()) { testScheduler.currentTime }
         var left = 3000L

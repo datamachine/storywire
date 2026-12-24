@@ -169,7 +169,9 @@ replaces its saved timer positions.
 Before starting a timer, enable **Shake to extend** to restart the countdown
 or add 5, 10 or 15 minutes to the time left. Give the phone a quick back-and-forth
 shake. Choose Low sensitivity for a firmer shake or High for a lighter one.
-You can enable a short vibration to confirm each extension. These choices are
+Enable **Vibrate on extension** for a short pulse when a shake or headset
+button extends the timer. Android notification vibration settings and Do Not
+Disturb can silence it. These choices are
 saved for future timers. Changes made during a countdown apply to the next timer.
 
 **Shake to resume within 30 seconds** is optional. If the timer paused playback,
