@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -199,22 +198,12 @@ internal fun SavedPositionSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    historyLocationLabel(selection.position, catalogBook, layout),
-                    style = MaterialTheme.typography.titleMedium,
+                    "${historyLocationLabel(selection.position, catalogBook, layout)} · ${formatTime(selection.position.offsetMs)}",
+                    style = MaterialTheme.typography.titleLarge,
                 )
                 Text(
-                    formatTime(selection.position.offsetMs),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "${selection.phrase} · ${historyDateTime(selection.event.atMs)}",
+                    "${selection.phrase} · ${historyDateTimeShort(selection.event.atMs)}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Session: ${historySessionLabel(selection.session)} · ${historySessionTimeRange(selection.session)}",
-                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -281,11 +270,6 @@ internal fun SavedPositionSheet(
                         Text("Go to this position")
                     }
                 }
-                Text(
-                    "Opens the player paused here.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             if (onViewSession != null && !isRestoring) {
@@ -317,7 +301,7 @@ private fun PreviewBlock(
     ) {
         if (playbackIsPlaying) {
             Text(
-                "Pause current playback to preview this position.",
+                "Pause playback to preview.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -333,11 +317,6 @@ private fun PreviewBlock(
                     Spacer(Modifier.width(8.dp))
                     Text("Preview 12 seconds")
                 }
-                Text(
-                    "Plays a sample without changing your saved position.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             PositionPreviewState.Preparing -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,11 +344,6 @@ private fun PreviewBlock(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                Text(
-                    "Saved position unchanged.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             PositionPreviewState.Finished -> {

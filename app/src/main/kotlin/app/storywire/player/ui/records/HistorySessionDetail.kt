@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -128,19 +127,16 @@ private fun SessionDetailContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
+            val summary = historySessionPositionSummary(start, last)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     historySessionTimeRange(session),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    historySessionLabel(session),
+                    if (summary == "No saved position") historySessionLabel(session) else "${historySessionLabel(session)} · $summary",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    historySessionPositionSummary(start, last),
-                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
@@ -248,7 +244,6 @@ private fun HistoryTimelineItemRow(
                 if (candidate != null) {
                     PositionPreviewLink(
                         label = "At",
-                        position = candidate.position,
                         location = formatPosition(candidate.position),
                         onClick = {
                             onOpenPosition(selection(candidate.event, candidate.position, label))
@@ -261,14 +256,16 @@ private fun HistoryTimelineItemRow(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         item.events.forEach { event ->
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(historyDateTime(event.atMs), style = MaterialTheme.typography.bodySmall)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(historyDateTimeShort(event.atMs), style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     historyEventPhrase(event),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                historyEventStatusLabel(event.status)?.let { HistoryCaption(it) }
                             }
                         }
                     }
@@ -298,16 +295,20 @@ private fun HistoryTimelineItemRow(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         item.events.forEach { event ->
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(historyDateTime(event.atMs), style = MaterialTheme.typography.bodySmall)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(historyDateTimeShort(event.atMs), style = MaterialTheme.typography.bodySmall)
                                 historyCandidate(event)?.let { candidate ->
                                     PositionPreviewLink(
                                         label = "At",
-                                        position = candidate.position,
                                         location = formatPosition(candidate.position),
                                         onClick = {
                                             onOpenPosition(selection(event, candidate.position, "Auto-saved"))
                                         },
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
@@ -375,10 +376,20 @@ private fun HistoryEventRow(
                 .size(8.dp)
                 .background(MaterialTheme.colorScheme.primary, CircleShape),
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(historyEventPhrase(event), style = MaterialTheme.typography.titleSmall)
-                HistoryCaption(historyDateTime(event.atMs))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        historyEventPhrase(event),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HistoryCaption(historyDateTimeShort(event.atMs))
+                }
                 historyEventReasonLabel(event.reason)?.let { HistoryCaption(it) }
                 historyEventStatusLabel(event.status)?.let { HistoryCaption(it) }
             }
@@ -393,7 +404,6 @@ private fun HistoryEventRow(
                 if (origin != null) {
                     PositionPreviewLink(
                         label = "From",
-                        position = origin,
                         location = formatPosition(origin),
                         onClick = { onOpenPosition(selection(event, origin, originPhrase)) },
                     )
@@ -402,7 +412,6 @@ private fun HistoryEventRow(
                     if (origin == null || !sameDisplayedPosition(origin, destination)) {
                         PositionPreviewLink(
                             label = "To",
-                            position = destination,
                             location = formatPosition(destination),
                             onClick = { onOpenPosition(selection(event, destination, historyEventPhrase(event))) },
                         )
@@ -414,7 +423,6 @@ private fun HistoryEventRow(
                 historyCandidate(event)?.let { candidate ->
                     PositionPreviewLink(
                         label = "At",
-                        position = candidate.position,
                         location = formatPosition(candidate.position),
                         onClick = {
                             onOpenPosition(selection(event, candidate.position, historyEventPhrase(event)))
@@ -429,38 +437,30 @@ private fun HistoryEventRow(
 @Composable
 private fun PositionPreviewLink(
     label: String,
-    position: SavedPosition,
     location: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        onClick = onClick,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.small,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .clickable(onClickLabel = "Preview $label", onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "$label · $location",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                "Preview",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Icon(
-                Icons.Filled.ChevronRight,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
+        Text(
+            "$label · $location",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

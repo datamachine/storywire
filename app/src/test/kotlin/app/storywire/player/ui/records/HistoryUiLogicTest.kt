@@ -115,7 +115,7 @@ class HistoryUiLogicTest {
 
         assertEquals(listOf(position(11_000), position(2_000), position(0)), places.map { it.position })
         assertEquals(
-            listOf("Moved here", "Before a position change", "Start of session"),
+            listOf("Moved here", "Before the move", "Start of session"),
             places.map { it.phrase },
         )
         assertTrue(places.first().isLatestForSession)
@@ -140,7 +140,7 @@ class HistoryUiLogicTest {
         val places = historySavedPositions(state)
 
         assertEquals(listOf(position(1_230)), places.map { it.position })
-        assertEquals(listOf("Before an attempted position change"), places.map { it.phrase })
+        assertEquals(listOf("Before an attempt"), places.map { it.phrase })
         assertEquals(null, historyQuickPosition(state))
     }
 

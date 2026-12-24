@@ -103,9 +103,9 @@ internal fun historySavedPositions(state: HistoryUiState): List<HistorySavedPosi
                             event = event,
                             session = session,
                             phrase = if (event.status == OperationStatus.COMPLETED) {
-                                "Before a position change"
+                                "Before the move"
                             } else {
-                                "Before an attempted position change"
+                                "Before an attempt"
                             },
                             isNavigationOrigin = true,
                         ),
@@ -137,7 +137,7 @@ internal fun historySavedPositions(state: HistoryUiState): List<HistorySavedPosi
 
 private fun historyLatestPhrase(event: HistoryEvent, endpoint: HistoryPositionEndpoint): String =
     if (event.kind == EventKind.SEEK || event.kind == EventKind.RECOVERY) {
-        if (endpoint == HistoryPositionEndpoint.DESTINATION) "Moved here" else "Before an attempted position change"
+        if (endpoint == HistoryPositionEndpoint.DESTINATION) "Moved here" else "Before an attempt"
     } else {
         historyEventPhrase(event)
     }

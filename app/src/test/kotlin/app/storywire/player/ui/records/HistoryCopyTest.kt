@@ -50,7 +50,8 @@ class HistoryCopyTest {
         assertNull(historyEventReasonLabel("context_rewind"))
         assertNull(historyEventReasonLabel("undo"))
         assertNull(historyEventReasonLabel("restore"))
-        assertEquals("Used the progress bar", historyEventReasonLabel("scrub"))
+        assertNull(historyEventReasonLabel("scrub"))
+        assertNull(historyEventReasonLabel("skip"))
         assertEquals("Opened a bookmark", historyEventReasonLabel("bookmark"))
         assertEquals("Returned from a sleep timer", historyEventReasonLabel("sleep_recovery"))
         assertEquals("Changed with an external control", historyEventReasonLabel("external_seek"))
@@ -72,17 +73,17 @@ class HistoryCopyTest {
 
         val normal = historyClearParagraphs("East of Eden", bookIsPlaying = false)
         assertEquals(
-            "This deletes all listening sessions, saved positions, and position changes for this book. It can't be undone.",
+            "This removes all saved positions and sessions for this book, including its Listening insights.",
             normal[0],
         )
-        assertEquals(
-            "Listening insights will no longer include this book's sessions. Bookmarks and your current listening position stay.",
-            normal[1],
-        )
+        assertEquals("Bookmarks and your current listening position stay.", normal[1])
         assertEquals(2, normal.size)
 
         val playing = historyClearParagraphs("East of Eden", bookIsPlaying = true)
-        assertEquals("If this book is playing, a new session starts from your current position.", playing.last())
+        assertEquals(
+            "While this book is playing, a new session starts from your current position.",
+            playing.last(),
+        )
 
         val longTitle = historyClearParagraphs(
             "A very long audiobook title that will not fit in the title",
@@ -90,8 +91,8 @@ class HistoryCopyTest {
         )
         assertEquals("Clear history?", historyClearTitle("A very long audiobook title that will not fit in the title"))
         assertEquals(
-            "This deletes all listening sessions, saved positions, and position changes for " +
-                "A very long audiobook title that will not fit in the title. It can't be undone.",
+            "This removes all saved positions and sessions for " +
+                "A very long audiobook title that will not fit in the title, including its Listening insights.",
             longTitle[0],
         )
     }
@@ -107,11 +108,11 @@ class HistoryCopyTest {
     @Test
     fun bannerBodiesDescribeRetainedAndUnavailableStates() {
         assertEquals(
-            "You can review this history, but saved positions can't be previewed or opened until the book is relinked.",
+            "Saved positions can't be opened until you relink this book.",
             historyRetainedBannerBody(),
         )
         assertEquals(
-            "History is still available to review. Reconnect this book's source to preview or open a saved position.",
+            "Reconnect this book's source to use saved positions.",
             historyUnavailableBannerBody(),
         )
     }

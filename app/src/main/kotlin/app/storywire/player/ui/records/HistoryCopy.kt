@@ -40,9 +40,7 @@ internal fun historyEventReasonLabel(reason: String?): String? {
     val value = reason?.trim().orEmpty()
     return when {
         value.isEmpty() || value == "user" -> null
-        value in setOf("part", "chapter", "context_rewind", "undo", "restore") -> null
-        value == "scrub" -> "Used the progress bar"
-        value == "skip" -> "Used skip controls"
+        value in setOf("part", "chapter", "scrub", "skip", "context_rewind", "undo", "restore") -> null
         value == "bookmark" -> "Opened a bookmark"
         value == "sleep_recovery" -> "Returned from a sleep timer"
         value == "queue" -> "Continued from the queue"
@@ -68,22 +66,22 @@ internal fun historyClearParagraphs(bookTitle: String?, bookIsPlaying: Boolean):
     val title = bookTitle?.trim().orEmpty()
     val subject = if (title.isNotEmpty() && title.length > MAX_TITLE_IN_DIALOG_TITLE) title else null
     val scope = if (subject != null) {
-        "This deletes all listening sessions, saved positions, and position changes for $subject. It can't be undone."
+        "This removes all saved positions and sessions for $subject, including its Listening insights."
     } else {
-        "This deletes all listening sessions, saved positions, and position changes for this book. It can't be undone."
+        "This removes all saved positions and sessions for this book, including its Listening insights."
     }
     return buildList {
         add(scope)
-        add("Listening insights will no longer include this book's sessions. Bookmarks and your current listening position stay.")
-        if (bookIsPlaying) add("If this book is playing, a new session starts from your current position.")
+        add("Bookmarks and your current listening position stay.")
+        if (bookIsPlaying) add("While this book is playing, a new session starts from your current position.")
     }
 }
 
 internal fun historyRetainedBannerBody(): String =
-    "You can review this history, but saved positions can't be previewed or opened until the book is relinked."
+    "Saved positions can't be opened until you relink this book."
 
 internal fun historyUnavailableBannerBody(): String =
-    "History is still available to review. Reconnect this book's source to preview or open a saved position."
+    "Reconnect this book's source to use saved positions."
 
 internal fun historyPreviewRemainingLabel(remainingMs: Long): String {
     val seconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1000L

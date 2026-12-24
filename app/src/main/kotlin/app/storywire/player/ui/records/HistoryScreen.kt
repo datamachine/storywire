@@ -565,16 +565,6 @@ private fun SavedPositionsTab(
             }
         }
         if (savedPositions.isNotEmpty()) {
-            item(key = "saved-positions-heading") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Saved positions", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Tap a position to preview it or go there.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             items(
                 items = savedPositions,
                 key = { item ->
@@ -582,16 +572,10 @@ private fun SavedPositionsTab(
                         "${item.position.partId}:${item.position.offsetMs / 1000L}"
                 },
             ) { item ->
-                val context = buildString {
-                    append(item.phrase)
-                    append(" · ")
-                    append(historyDateTime(item.atMs))
-                    if (item.session.interrupted && item.isLatestForSession) append(" · Interrupted session")
-                }
                 SavedPositionRow(
                     location = location(item.position),
                     time = formatTime(item.position.offsetMs),
-                    context = context,
+                    context = "${item.phrase} · ${historyDateTimeShort(item.atMs)}",
                     onClick = {
                         onOpenPosition(
                             HistoryPositionSelection(
@@ -609,7 +593,7 @@ private fun SavedPositionsTab(
             item(key = "saved-positions-empty") {
                 HistoryEmptyState(
                     title = "No saved positions yet",
-                    hint = "Positions are saved automatically while you listen.",
+                    hint = "Saved automatically while you listen.",
                 )
             }
         }
@@ -665,7 +649,7 @@ private fun SessionsTab(
                 item(key = "sessions-empty") {
                     HistoryEmptyState(
                         title = "No sessions recorded",
-                        hint = "Listening sessions and position changes appear here.",
+                        hint = "Sessions appear here as you listen.",
                     )
                 }
             }
@@ -713,18 +697,27 @@ private fun PreviousPositionCard(
             Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Previous position", style = MaterialTheme.typography.titleMedium)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    historyDateTime(quick.event.atMs),
+                    "Previous position",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    historyDateTimeShort(quick.event.atMs),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    "You moved from ${formatPosition(quick.origin)} to ${formatPosition(quick.destination)}.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
             }
+            Text(
+                "${formatPosition(quick.origin)} → ${formatPosition(quick.destination)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             PrimaryAction(
                 onClick = onGoBack,
                 enabled = enabled,
@@ -744,11 +737,13 @@ private fun PreviousPositionCard(
                     Text("Go back to ${formatTime(quick.origin.offsetMs)}")
                 }
             }
-            Text(
-                unavailableReason ?: "Opens the player paused.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (unavailableReason != null) {
+                Text(
+                    unavailableReason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (error != null) {
                 HistoryInlineError(error, "Try again", onGoBack)
             }
@@ -823,11 +818,10 @@ private fun SessionRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(historySessionTimeRange(row.session), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    row.label,
-                    style = MaterialTheme.typography.bodySmall,
+                    if (positionSummary == "No saved position") row.label else "${row.label} · $positionSummary",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(positionSummary, style = MaterialTheme.typography.bodyMedium)
             }
             Icon(
                 Icons.Filled.ChevronRight,
