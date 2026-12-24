@@ -35,7 +35,7 @@ class AudiobookshelfLiveTest {
             val book = source.book(page.items.first().ref)
             assertTrue(book.parts.isNotEmpty())
             assertTrue(book.totalDurationMs > 0)
-            val resolver = AudiobookshelfPlaybackResolver(coordinator, address, account)
+            val resolver = AudiobookshelfPlaybackResolver(coordinator, address, account, clientVersion = "live-test")
             val session = resolver.openBook(checkNotNull(book.sourceRef))
             try {
                 assertEquals(book.parts.size, session.parts.size)

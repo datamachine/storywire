@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -48,6 +49,7 @@ class AudiobookshelfPlaybackResolverTest {
 
         assertEquals("/abs/api/items/item-1/play", request.path)
         assertEquals("Bearer access", request.getHeader("Authorization"))
+        assertTrue(request.body.readUtf8().contains("\"clientVersion\":\"test\""))
         assertEquals(listOf("audio-1", "audio-2"), session.parts.map { it.ref.audioFileId })
         assertEquals(listOf(60_000L, 61_250L), session.parts.map { it.durationMs })
         assertEquals("http://${server.hostName}:${server.port}/abs/api/items/item-1/file/audio-1", session.parts[0].uri)
@@ -108,6 +110,7 @@ class AudiobookshelfPlaybackResolverTest {
             coordinator = TokenCoordinator(client, Store()),
             address = address,
             account = account,
+            clientVersion = "test",
         )
     }
 

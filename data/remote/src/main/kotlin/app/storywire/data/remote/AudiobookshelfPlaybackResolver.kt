@@ -42,6 +42,7 @@ class AudiobookshelfPlaybackResolver(
     private val coordinator: TokenCoordinator,
     private val address: ServerAddress,
     private val account: SourceAccount,
+    private val clientVersion: String,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
     private val mediaHttpClient = OkHttpClient.Builder()
@@ -74,7 +75,7 @@ class AudiobookshelfPlaybackResolver(
                 deviceInfo = DeviceInfoDto(
                     deviceId = "storywire-android",
                     clientName = "Storywire",
-                    clientVersion = "0.1.0",
+                    clientVersion = clientVersion,
                     deviceType = "mobile",
                 ),
                 forceDirectPlay = true,

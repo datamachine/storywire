@@ -5,13 +5,22 @@ import androidx.lifecycle.viewModelScope
 import app.storywire.player.di.AppContainer
 import app.storywire.player.di.appViewModelFactory
 import app.storywire.data.local.ThemeMode
+import app.storywire.model.OfflineDownloadState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class SettingsViewModel(private val container: AppContainer) : ViewModel() {
+data class OfflineStorageSummary(
+    val offlineBytes: Long = 0L,
+    val partialDownloads: Int = 0,
+    val offlineBooks: Int = 0,
+)
 
+class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private val prefs = container.preferencesStore
 
     val showFinishTimes = prefs.showFinishTimes
@@ -24,9 +33,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val defaultSpeed: StateFlow<Float> = prefs.defaultSpeed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1.0f)
 
-    val skipIntervalMs: StateFlow<Long> = prefs.skipIntervalMs
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 30_000L)
-
     val theme: StateFlow<ThemeMode> = prefs.theme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)
 
@@ -36,12 +42,22 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val contextRewindEnabled: StateFlow<Boolean> = prefs.contextRewindEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    val storageSummary: StateFlow<OfflineStorageSummary> = container.offlineDownloadRepository
+        .observeDownloads()
+        .map { downloads ->
+            OfflineStorageSummary(
+                offlineBytes = container.offlineDownloadRepository.offlineBytes(),
+                partialDownloads = downloads.count {
+                    it.state != OfflineDownloadState.DOWNLOADED && it.state != OfflineDownloadState.REMOVING
+                },
+                offlineBooks = downloads.count { it.state == OfflineDownloadState.DOWNLOADED },
+            )
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OfflineStorageSummary())
+
     fun setDefaultSpeed(speed: Float) {
         viewModelScope.launch { prefs.setDefaultSpeed(speed) }
-    }
-
-    fun setSkipIntervalMs(ms: Long) {
-        viewModelScope.launch { prefs.setSkipIntervalMs(ms) }
     }
 
     fun setTheme(mode: ThemeMode) {

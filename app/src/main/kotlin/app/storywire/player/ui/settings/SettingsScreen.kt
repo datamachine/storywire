@@ -39,12 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.storywire.player.BuildConfig
 import app.storywire.player.di.AppContainer
 import app.storywire.player.ui.components.SwitchSetting
 import app.storywire.player.ui.downloads.formatOfflineBytes
 import app.storywire.player.ui.formatSpeed
 import app.storywire.data.local.ThemeMode
-import app.storywire.model.OfflineDownloadState
 import kotlinx.coroutines.launch
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
@@ -62,6 +62,14 @@ internal fun contextRewindLabel(): String = "Context rewind"
 
 internal fun contextRewindDescription(): String =
     "Replay a little audio when you return after a break"
+
+internal fun storageSummaryText(summary: OfflineStorageSummary): String {
+    val partialLabel = if (summary.partialDownloads == 1) "1 partial download"
+    else "${summary.partialDownloads} partial downloads"
+    return "${formatOfflineBytes(summary.offlineBytes)} stored · " +
+        "$partialLabel · " +
+        "${summary.offlineBooks} books available offline"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +94,7 @@ fun SettingsScreen(
     val theme by vm.theme.collectAsStateWithLifecycle()
     val resetSleepTimerOnMovement by vm.resetSleepTimerOnMovement.collectAsStateWithLifecycle()
     val contextRewindEnabled by vm.contextRewindEnabled.collectAsStateWithLifecycle()
-    val downloads by container.offlineDownloadRepository.observeDownloads().collectAsStateWithLifecycle(emptyList())
+    val storageSummary by vm.storageSummary.collectAsStateWithLifecycle()
 
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -191,14 +199,8 @@ fun SettingsScreen(
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
             SectionHeader("Downloads & storage")
-            val partialDownloads = downloads.count {
-                it.state != OfflineDownloadState.DOWNLOADED && it.state != OfflineDownloadState.REMOVING
-            }
-            val partialLabel = if (partialDownloads == 1) "1 partial download" else "$partialDownloads partial downloads"
             Text(
-                "${formatOfflineBytes(container.offlineDownloadRepository.offlineBytes())} stored · " +
-                    "$partialLabel · " +
-                    "${downloads.count { it.state == OfflineDownloadState.DOWNLOADED }} books available offline",
+                storageSummaryText(storageSummary),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -251,7 +253,7 @@ fun SettingsScreen(
 
             SectionHeader("About")
             Text(
-                "Storywire 0.1.0",
+                "Storywire ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

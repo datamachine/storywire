@@ -2,6 +2,7 @@ package app.storywire.player.di
 
 import android.content.Context
 import androidx.core.content.edit
+import app.storywire.player.BuildConfig
 import app.storywire.data.local.LocalLibraryRepository
 import app.storywire.data.remote.AudiobookshelfClient
 import app.storywire.data.remote.AudiobookshelfDownloadTransport
@@ -516,7 +517,9 @@ class RemoteConnectionRegistry(
             val account = SourceAccount(config.connectionId, config.userId)
             val source = AudiobookshelfSource(coordinator, account)
             val artwork = app.storywire.data.remote.RemoteArtworkCache(appContext, coordinator, account)
-            val resolver = AudiobookshelfServicePlaybackResolver(AudiobookshelfPlaybackResolver(coordinator, address, account))
+            val resolver = AudiobookshelfServicePlaybackResolver(
+                AudiobookshelfPlaybackResolver(coordinator, address, account, BuildConfig.VERSION_NAME),
+            )
             val backend = AudiobookshelfDownloadTransport(coordinator, address, account, source::book)
             BuiltAdapter(
                 AudiobookshelfSourceAdapter(source, artwork::cover, resolver, backend),

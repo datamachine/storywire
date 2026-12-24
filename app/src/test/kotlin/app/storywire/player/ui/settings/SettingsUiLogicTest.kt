@@ -20,4 +20,16 @@ class SettingsUiLogicTest {
             contextRewindDescription(),
         )
     }
+
+    @Test
+    fun storageSummaryPluralizesPartialDownloadsAndFormatsBytes() {
+        assertEquals(
+            "0 B stored · 1 partial download · 2 books available offline",
+            storageSummaryText(OfflineStorageSummary(offlineBytes = 0L, partialDownloads = 1, offlineBooks = 2)),
+        )
+        assertEquals(
+            "2.0 KB stored · 2 partial downloads · 0 books available offline",
+            storageSummaryText(OfflineStorageSummary(offlineBytes = 2048L, partialDownloads = 2, offlineBooks = 0)),
+        )
+    }
 }
