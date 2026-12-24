@@ -17,6 +17,14 @@ class PlexClientTest {
 
     private fun auth() = PlexAuthClient("storywire-test", accountEndpoint = ServerAddress.parse(server.url("/").toString()), cleartextAcknowledged = true)
 
+    @Test fun playbackIdentifiesStorywireToPlex() {
+        val headers = plexClient(server).mediaHeaders(server.url("/library/parts/11/file.m4b").toString())
+        assertEquals("Storywire", headers["X-Plex-Product"])
+        assertEquals("Storywire", headers["X-Plex-Device-Name"])
+        assertEquals("Android", headers["X-Plex-Platform"])
+        assertEquals("server-secret", headers["X-Plex-Token"])
+    }
+
     @Test fun `creates strong pin and polls completed token with client identity`() = runBlocking {
         server.enqueue(MockResponse().setBody(plexFixture("pin-created.json")))
         server.enqueue(MockResponse().setBody(plexFixture("pin-complete.json")))
@@ -25,12 +33,16 @@ class PlexClientTest {
         assertEquals("12345", pin.id)
         assertTrue(pin.linkUrl.startsWith("https://app.plex.tv/auth#?"))
         assertTrue(pin.linkUrl.contains("code=sanitized-strong-pin"))
-        assertTrue(pin.linkUrl.contains("forwardUrl=storywire%3A%2F%2Fplex%2Freturn"))
+        assertFalse(pin.linkUrl.contains("forwardUrl"))
+        assertTrue(pin.linkUrl.contains("clientID=storywire-test"))
         val created = server.takeRequest()
         assertEquals("POST", created.method)
         assertEquals("true", created.requestUrl?.queryParameter("strong"))
         assertEquals("application/json", created.getHeader("Accept"))
         assertEquals("storywire-test", created.getHeader("X-Plex-Client-Identifier"))
+        assertEquals("Storywire", created.getHeader("X-Plex-Product"))
+        assertEquals("Storywire", created.getHeader("X-Plex-Device-Name"))
+        assertEquals("Android", created.getHeader("X-Plex-Platform"))
         val result = client.pollPin(pin.id) as PlexAuthorizationResult.Authorized
         assertEquals("SANITIZED-ACCOUNT-TOKEN", result.accountToken)
         assertFalse(result.toString().contains(result.accountToken))

@@ -12,7 +12,7 @@ import kotlin.coroutines.resumeWithException
 class PlexServerClient(
     internal val address: ServerAddress,
     private val serverAccessToken: String,
-    private val clientIdentifier: String,
+    clientIdentifier: String,
     cleartextAcknowledged: Boolean = false,
     httpClient: OkHttpClient = OkHttpClient(),
 ) {
@@ -40,19 +40,27 @@ class PlexServerClient(
 
     internal fun mediaHeaders(url: String): Map<String, String> {
         http.route(url)
-        return mapOf("X-Plex-Token" to serverAccessToken, "X-Plex-Client-Identifier" to clientIdentifier)
+        return http.identityHeaders + ("X-Plex-Token" to serverAccessToken)
     }
 }
 
 /** Shared fixed-origin request engine. Automatic redirects are disabled even for injected clients. */
 internal class PlexHttpClient(
     private val address: ServerAddress,
-    private val clientIdentifier: String,
+    clientIdentifier: String,
     private val token: String?,
     cleartextAcknowledged: Boolean,
     client: OkHttpClient,
-    private val product: String = "Storywire",
+    product: String = "Storywire",
 ) {
+    internal val identityHeaders = mapOf(
+        "X-Plex-Client-Identifier" to clientIdentifier,
+        "X-Plex-Product" to product,
+        "X-Plex-Device-Name" to product,
+        "X-Plex-Device" to "Android",
+        "X-Plex-Platform" to "Android",
+    )
+
     // Whole originals may take hours. Bound stalled reads, not the total transfer lifetime.
     internal val client = client.newBuilder().followRedirects(false).followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
@@ -108,8 +116,8 @@ internal class PlexHttpClient(
                 query.forEach { (key, value) -> addQueryParameter(key, value) }
             }.build()
             val request = Request.Builder().url(requestUrl).header("Accept", "application/json")
-                .header("X-Plex-Client-Identifier", clientIdentifier).header("X-Plex-Product", product)
                 .apply {
+                    identityHeaders.forEach { (key, value) -> header(key, value) }
                     accessToken?.let { header("X-Plex-Token", it) }
                     headers.forEach { (key, value) -> header(key, value) }
                     if (method == RemoteMethod.POST) post(ByteArray(0).toRequestBody())

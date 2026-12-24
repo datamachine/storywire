@@ -3,6 +3,12 @@ package app.storywire.player.ui.connection
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -177,6 +183,8 @@ private fun PlexServerDialog(
     onSelect: (PlexSourceServer) -> Unit,
 ) {
     val connecting = busy && servers.isNotEmpty()
+    var selected by remember { mutableStateOf<PlexSourceServer?>(null) }
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = { if (!connecting) onDismiss() },
         title = { Text(if (servers.isEmpty()) "Sign in to Plex" else "Choose a Plex server") },
@@ -185,16 +193,40 @@ private fun PlexServerDialog(
                 if (servers.isEmpty()) {
                     Text("Finish signing in to Plex. If the browser stays open, close it to return here.")
                 } else {
-                    Text("Tap a server to connect and see its libraries.")
-                    servers.forEach { server ->
-                        PrimaryAction(
-                            onClick = { onSelect(server) },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(server.name) }
+                    Column(
+                        Modifier.clip(MaterialTheme.shapes.medium).background(colors.surface),
+                    ) {
+                        servers.forEachIndexed { index, server ->
+                            if (index > 0) {
+                                HorizontalDivider(Modifier.padding(start = 48.dp), color = colors.outlineVariant)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable(enabled = !busy, role = Role.Button) {
+                                        selected = server
+                                        onSelect(server)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.Dns, null, Modifier.size(22.dp), tint = colors.primary)
+                                Text(
+                                    text = server.name,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.onSurface,
+                                )
+                                if (connecting && selected == server) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
                     }
                 }
-                if (busy) CircularProgressIndicator(Modifier.padding(top = 12.dp))
+                if (busy && servers.isEmpty()) CircularProgressIndicator(Modifier.padding(top = 12.dp))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },

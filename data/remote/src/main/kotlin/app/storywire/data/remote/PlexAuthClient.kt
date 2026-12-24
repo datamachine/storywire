@@ -57,11 +57,10 @@ class PlexAuthClient internal constructor(
         val dto = decodePin(response.body)
         val id = dto.id?.takeIf(String::isNotBlank) ?: throw RemoteProtocolException("Plex PIN has no id")
         val code = dto.code?.takeIf(String::isNotBlank) ?: throw RemoteProtocolException("Plex PIN has no code")
+        // Use Plex polling without forwardUrl. Custom schemes can redirect to watch.plex.tv before sign-in.
         val parameters = "https://app.plex.tv/".toHttpUrl().newBuilder()
             .addQueryParameter("clientID", clientIdentifier)
             .addQueryParameter("code", code)
-            // Navigation only. Credentials are obtained exclusively through the PIN poll.
-            .addQueryParameter("forwardUrl", "storywire://plex/return")
             .addQueryParameter("context[device][product]", product).build().encodedQuery
         return PlexPin(id, code, "https://app.plex.tv/auth#?$parameters", dto.expiresIn)
     }
