@@ -47,6 +47,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.storywire.data.remote.RemoteConnectionConfig
+import app.storywire.model.source.RemoteProvider
 import app.storywire.player.di.AppContainer
 import app.storywire.player.ui.components.BookTool
 import app.storywire.player.ui.components.PrimaryAction
@@ -54,14 +56,23 @@ import app.storywire.player.ui.components.SecondaryAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLibrary: () -> Unit, startPlex: Boolean = false) {
+fun RemoteSourcesScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onBrowseLibrary: () -> Unit,
+    startPlex: Boolean = false,
+    signInConnectionId: String? = null,
+) {
     val vm: RemoteSourcesViewModel = viewModel(factory = RemoteSourcesViewModel.factory)
     val state by vm.state.collectAsStateWithLifecycle()
     var launched by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(startPlex) {
-        if (startPlex && !launched) {
+    var signInId by rememberSaveable { mutableStateOf(signInConnectionId) }
+    val source = state.rows.firstOrNull { it.connectionId == signInId }?.status?.config
+    LaunchedEffect(startPlex, source?.connectionId) {
+        if (!launched && (startPlex || (signInConnectionId != null && source != null))) {
             launched = true
-            vm.startPlex()
+            if (startPlex || source?.provider == RemoteProvider.PLEX) vm.startPlex()
+            else vm.showAudiobookshelfForm()
         }
     }
     var removeId by remember { mutableStateOf<String?>(null) }
@@ -78,13 +89,19 @@ fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLib
                     row = row,
                     onBrowse = onBrowseLibrary,
                     onRename = { renameRow = row },
-                    onReconnect = { vm.reconnect(row.connectionId) },
+                    onReconnect = {
+                        if (row.status.authState == app.storywire.player.di.RemoteConnectionAuthState.NEEDS_SIGN_IN) {
+                            signInId = row.connectionId
+                            if (row.status.config.provider == RemoteProvider.PLEX) vm.startPlex()
+                            else vm.showAudiobookshelfForm()
+                        } else vm.reconnect(row.connectionId)
+                    },
                     onRemove = { removeId = row.connectionId },
                     onSetLibraryEnabled = { libraryId, enabled -> vm.setLibraryEnabled(row.connectionId, libraryId, enabled) },
                 )
             }
             if (state.rows.isEmpty()) Text("No remote sources yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SecondaryAction(onClick = vm::showAudiobookshelfForm, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Audiobookshelf") }
+            SecondaryAction(onClick = { signInId = null; vm.showAudiobookshelfForm() }, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Audiobookshelf") }
             SecondaryAction(onClick = vm::startPlex, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Plex") }
             state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.isBusy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(end = 8.dp)); Text("Updating sources…") }
@@ -92,7 +109,11 @@ fun RemoteSourcesScreen(container: AppContainer, onBack: () -> Unit, onBrowseLib
     }
 
     when (state.addMode) {
-        AddSourceMode.AUDIOBOOKSHELF -> AudiobookshelfAddDialog(onDismiss = vm::dismissAdd, onAdd = vm::addAudiobookshelf)
+        AddSourceMode.AUDIOBOOKSHELF -> AudiobookshelfAddDialog(
+            onDismiss = vm::dismissAdd,
+            onAdd = vm::addAudiobookshelf,
+            source = source?.takeIf { it.provider == RemoteProvider.AUDIOBOOKSHELF },
+        )
         AddSourceMode.PLEX -> PlexServerDialog(state.plexServers, state.isBusy, state.errorMessage, onDismiss = vm::dismissAdd, onSelect = vm::selectPlexServer)
         null -> Unit
     }
@@ -150,16 +171,20 @@ private fun SourceRow(
 }
 
 @Composable
-private fun AudiobookshelfAddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, String, Boolean) -> Unit) {
-    var server by rememberSaveable { mutableStateOf("") }
-    var username by rememberSaveable { mutableStateOf("") }
+private fun AudiobookshelfAddDialog(
+    onDismiss: () -> Unit,
+    onAdd: (String, String, String, String, Boolean) -> Unit,
+    source: RemoteConnectionConfig?,
+) {
+    var server by rememberSaveable { mutableStateOf(source?.address.orEmpty()) }
+    var username by rememberSaveable { mutableStateOf(source?.username.orEmpty()) }
     var password by rememberSaveable { mutableStateOf("") }
-    var displayName by rememberSaveable { mutableStateOf("") }
+    var displayName by rememberSaveable { mutableStateOf(source?.displayName.orEmpty()) }
     var cleartext by rememberSaveable { mutableStateOf(false) }
     val isHttp = server.trimStart().lowercase().startsWith("http://")
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Audiobookshelf") },
+        title = { Text(if (source == null) "Add Audiobookshelf" else "Sign in to Audiobookshelf") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(server, { server = it }, shape = MaterialTheme.shapes.small, label = { Text("Server URL") }, singleLine = true)

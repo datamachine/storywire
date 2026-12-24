@@ -60,6 +60,7 @@ class RemoteConnectionRegistry(
     private val invalidateRefreshesForAccount: suspend (String) -> Unit = {},
     private val invalidateRefreshForLibrary: suspend (RemoteLibraryKey) -> Unit = {},
     private val allowRefreshesForAccount: suspend (String) -> Unit = {},
+    private val onAuthenticated: (SourceAccount) -> Unit = {},
     private val allowRefreshForLibrary: suspend (RemoteLibraryKey) -> Unit = {},
 ) : app.storywire.player.ui.remote.RemoteCatalogGateway {
     private val appContext = context.applicationContext
@@ -151,6 +152,7 @@ class RemoteConnectionRegistry(
             )
             store.upsert(config)
             install(config)
+            onAuthenticated(SourceAccount(config.connectionId, config.userId))
             // Discover selectable libraries immediately after login. A transient discovery
             // failure leaves the durable, connected source intact so the user can retry.
             libraries(config.connectionId)
@@ -227,6 +229,7 @@ class RemoteConnectionRegistry(
             )
             store.upsert(config)
             install(config)
+            onAuthenticated(SourceAccount(config.connectionId, config.userId))
             val found = libraries(config.connectionId).getOrThrow()
             val initial = initialPlexLibrary(existing != null, found)
             if (initial != null) {
@@ -455,7 +458,10 @@ class RemoteConnectionRegistry(
         Result.failure(error)
     }
 
-    suspend fun downloadBackend(account: SourceAccount) = router.downloadBackendFor(account)
+    suspend fun downloadBackend(account: SourceAccount): app.storywire.data.remote.RemoteDownloadBackend? {
+        awaitRestored()
+        return router.downloadBackendFor(account)
+    }
 
     /** A durable connection label remains available while credentials are expired. */
     fun downloadSourceLabel(account: SourceAccount): String = state.value.connections

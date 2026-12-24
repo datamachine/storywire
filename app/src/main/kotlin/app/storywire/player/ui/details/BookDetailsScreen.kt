@@ -89,7 +89,7 @@ fun BookDetailsScreen(
     onBookmarks: () -> Unit = {},
     onHistory: () -> Unit = {},
     onLibraryGroup: (BookView, String) -> Unit,
-    onOpenSettings: () -> Unit = {},
+    onDownloadSignIn: (String) -> Unit,
 ) {
     val vm: BookDetailsViewModel = viewModel(factory = BookDetailsViewModel.factory(bookId))
     BookLaunchFeedback(vm.playback, onPlay)
@@ -168,7 +168,7 @@ fun BookDetailsScreen(
                 OfflineDownloadState.WAITING_FOR_WIFI,
                 -> cancelDownload
                 OfflineDownloadState.DOWNLOADING -> pauseDownload
-                OfflineDownloadState.NEEDS_SIGN_IN -> onOpenSettings
+                OfflineDownloadState.NEEDS_SIGN_IN -> ({ onDownloadSignIn(currentDownload.accountConnectionId) })
                 else -> startDownload
             }
             val progress = bookDetailsProgress(b.id, b.progress, playingBook?.id, playbackState)

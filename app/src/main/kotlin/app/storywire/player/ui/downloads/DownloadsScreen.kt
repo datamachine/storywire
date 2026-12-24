@@ -51,7 +51,7 @@ fun DownloadsScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onBookClick: (String) -> Unit = {},
-    onOpenSettings: () -> Unit,
+    onDownloadSignIn: (String) -> Unit,
 ) {
     val vm: DownloadsViewModel = viewModel(factory = DownloadsViewModel.factory)
     val items = vm.items.collectAsStateWithLifecycle().value
@@ -139,7 +139,7 @@ fun DownloadsScreen(
                     }
                 }
                 items(items, key = { it.download.bookId }) { item ->
-                    DownloadRow(item, vm, onBookClick, onOpenSettings)
+                    DownloadRow(item, vm, onBookClick, onDownloadSignIn)
                 }
             }
         }
@@ -151,7 +151,7 @@ private fun DownloadRow(
     item: DownloadListItem,
     vm: DownloadsViewModel,
     onBookClick: (String) -> Unit,
-    onOpenSettings: () -> Unit,
+    onDownloadSignIn: (String) -> Unit,
 ) {
     val download = item.download
     val totalBytes = download.totalBytes
@@ -208,7 +208,7 @@ private fun DownloadRow(
                 OfflineDownloadState.PAUSED -> PrimaryAction(onClick = resume, modifier = actionModifier) { Text(downloadAction(download.state)) }
                 OfflineDownloadState.FAILED -> PrimaryAction(onClick = retry, modifier = actionModifier) { Text(if (download.errorCategory == "MISSING_FILE") "Repair" else downloadAction(download.state)) }
                 OfflineDownloadState.NEEDS_SIGN_IN -> PrimaryAction(
-                    onClick = onOpenSettings,
+                    onClick = { onDownloadSignIn(download.accountConnectionId) },
                     modifier = actionModifier,
                 ) { Text(downloadAction(download.state)) }
                 else -> Unit

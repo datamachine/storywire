@@ -203,6 +203,9 @@ class AppContainer(context: Context) {
             deleteIndexForAccount = { connectionId -> localData.remoteIndex.deleteForAccount(connectionId) },
             invalidateRefreshesForAccount = remoteLibrarySyncCoordinator::invalidate,
             invalidateRefreshForLibrary = remoteLibrarySyncCoordinator::invalidate,
+            onAuthenticated = { account ->
+                applicationScope.launch { downloadCoordinator.restorePausedDownloads(account, signedIn = true) }
+            },
             allowRefreshesForAccount = remoteLibrarySyncCoordinator::allowAccount,
             allowRefreshForLibrary = remoteLibrarySyncCoordinator::allowLibrary,
         )
@@ -260,10 +263,16 @@ class AppContainer(context: Context) {
         }
         applicationScope.launch {
             remoteConnectionRegistry.connections
-                .map { state -> state.connections.filter { it.authState == RemoteConnectionAuthState.CONNECTED }.map { it.config.connectionId }.toSet() }
+                .map { state ->
+                    state.connections.filter { it.authState == RemoteConnectionAuthState.CONNECTED }
+                        .map { app.storywire.model.source.SourceAccount(it.config.connectionId, it.config.userId) }.toSet()
+                }
                 .distinctUntilChanged()
-                .collect { connectionIds ->
-                    connectionIds.forEach { connectionId -> downloadCoordinator.scheduleQueued(connectionId) }
+                .collect { accounts ->
+                    accounts.forEach { account ->
+                        downloadCoordinator.restorePausedDownloads(account, signedIn = false)
+                        downloadCoordinator.scheduleQueued(account.connectionId)
+                    }
                 }
         }
     }

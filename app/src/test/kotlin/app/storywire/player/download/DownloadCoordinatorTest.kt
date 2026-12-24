@@ -50,6 +50,26 @@ class DownloadCoordinatorTest {
     }
 
     @Test
+    fun restoredAccountOffersResumeForStaleSignInButRequiresNewCredentialsAfterUnauthorizedResponse() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val backend = fakeBackend(AudioDownloadResponse(401, null, null, null, null, null))
+        val coordinator = DownloadCoordinator(repository, { backend }, { book })
+        val row = coordinator.startDownload(book).getOrThrow()
+        repository.updateState(book.id, row.generation, OfflineDownloadState.NEEDS_SIGN_IN, "NEEDS_SIGN_IN")
+        coordinator.restorePausedDownloads(SourceAccount(account.connectionId, "other"), signedIn = false)
+        assertEquals(OfflineDownloadState.NEEDS_SIGN_IN, repository.current?.state)
+        coordinator.restorePausedDownloads(account, signedIn = false)
+        assertEquals(OfflineDownloadState.PAUSED, repository.current?.state)
+
+        coordinator.resume(book.id)
+        assertTrue(coordinator.runOnce(book.id).isFailure)
+        coordinator.restorePausedDownloads(account, signedIn = false)
+        assertEquals(OfflineDownloadState.NEEDS_SIGN_IN, repository.current?.state)
+        coordinator.restorePausedDownloads(account, signedIn = true)
+        assertEquals(OfflineDownloadState.PAUSED, repository.current?.state)
+    }
+
+    @Test
     fun startingFromPlayerAndDetailsSchedulesOnlyOneUnmeteredDownload() = runBlocking {
         val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
         val scheduled = mutableListOf<Pair<String, Boolean>>()

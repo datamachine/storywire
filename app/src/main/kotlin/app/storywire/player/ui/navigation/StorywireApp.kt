@@ -60,6 +60,8 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val PLEX_SETUP = "plex-setup"
     const val REMOTE_SOURCES = "remote-sources"
+    const val DOWNLOAD_SIGN_IN = "$REMOTE_SOURCES/sign-in/{connectionId}"
+    fun downloadSignIn(id: String) = "$REMOTE_SOURCES/sign-in/${Uri.encode(id)}"
 
     fun bookDetails(id: String) = "book/$id"
     fun bookmarks(catalogBookId: String) = "book/$catalogBookId/bookmarks"
@@ -153,7 +155,7 @@ fun StorywireApp(container: AppContainer) {
                     },
                     onBookmarks = { navController.navigate(Routes.bookmarks(bookId)) },
                     onHistory = { navController.navigate(Routes.history(bookId)) },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    onDownloadSignIn = { navController.navigate(Routes.downloadSignIn(it)) },
                 )
             }
             composable(Routes.BOOKMARKS) { entry ->
@@ -234,6 +236,14 @@ fun StorywireApp(container: AppContainer) {
                     startPlex = true,
                 )
             }
+            composable(Routes.DOWNLOAD_SIGN_IN) { entry ->
+                RemoteSourcesScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onBrowseLibrary = { navController.navigate(Routes.REMOTE_LIBRARY) },
+                    signInConnectionId = entry.arguments?.getString("connectionId"),
+                )
+            }
             composable(Routes.REMOTE_SOURCES) {
                 RemoteSourcesScreen(
                     container = container,
@@ -285,7 +295,7 @@ fun StorywireApp(container: AppContainer) {
                     container = container,
                     onBack = { navController.popBackStack() },
                     onBookClick = { id -> navController.navigate(Routes.bookDetails(id)) },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    onDownloadSignIn = { navController.navigate(Routes.downloadSignIn(it)) },
                 )
             }
         }

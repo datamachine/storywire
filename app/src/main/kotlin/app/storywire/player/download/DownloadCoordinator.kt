@@ -233,6 +233,17 @@ class DownloadCoordinator(
         downloads.preserveCompletedForAccount(connectionId)
     }
 
+    suspend fun restorePausedDownloads(account: SourceAccount, signedIn: Boolean) {
+        downloads.observeDownloads().first().filter {
+            it.accountConnectionId == account.connectionId && it.state == OfflineDownloadState.NEEDS_SIGN_IN &&
+                (signedIn || it.errorCategory != "HTTP_401")
+        }.forEach { row ->
+            if (bookProvider(row.bookId)?.sourceRef?.account != account) return@forEach
+            val current = downloads.find(row.bookId)
+            if (current == row) downloads.updateState(row.bookId, row.generation, OfflineDownloadState.PAUSED)
+        }
+    }
+
     suspend fun scheduleQueued(connectionId: String) {
         downloads.observeDownloads().first()
             .filter { it.accountConnectionId == connectionId }
@@ -382,7 +393,7 @@ class DownloadCoordinator(
 
     private fun Throwable.downloadFailure(sourceLabel: String): Triple<String, String, OfflineDownloadState> = when (this) {
         is BudgetExceeded -> Triple("STORAGE_FULL", "Automatic download budget reached. Increase it and resume.", OfflineDownloadState.FAILED)
-        is AuthenticationDownloadException -> Triple("NEEDS_SIGN_IN", "Reconnect $sourceLabel to continue.", OfflineDownloadState.NEEDS_SIGN_IN)
+        is AuthenticationDownloadException -> Triple("HTTP_401", "Reconnect $sourceLabel to continue.", OfflineDownloadState.NEEDS_SIGN_IN)
         is DownloadPermissionException -> Triple("DOWNLOAD_NOT_ALLOWED", "$sourceLabel does not allow this account to download audio.", OfflineDownloadState.FAILED)
         is NetworkDownloadException -> Triple("NETWORK_RETRY_EXHAUSTED", "The connection to $sourceLabel failed while downloading audio.", OfflineDownloadState.FAILED)
         is IOException -> Triple("NETWORK", "The connection to $sourceLabel failed while downloading audio.", OfflineDownloadState.FAILED)
