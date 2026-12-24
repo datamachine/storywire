@@ -84,7 +84,7 @@ See the [listening guide](docs/listening.md) for setup and troubleshooting.
 
 - **Scheduled bedtime settings.** Set hours, player brightness, speed and playback volume, with overrides for individual books. The schedule can span midnight and leaves the phone's volume alone.
 - **Timed or chapter stops.** Set a timer for 5, 10, 15, 30 or 60 minutes, or stop at the end of the current chapter or either of the next two. Known part boundaries work when chapters are missing. Audio fades over the final 30 seconds.
-- **Hands-free extensions.** Shake to restart the countdown or add 5, 10 or 15 minutes. Adjust sensitivity and vibration feedback, or use a supported headset's Next button to add five minutes. Optionally shake within 30 seconds of expiry to resume and extend.
+- **Sleep timer gestures and headset controls.** Shake to restart the countdown or add 5, 10 or 15 minutes. Adjust sensitivity and vibration feedback, or use a supported headset's Next button to add five minutes. Optionally shake within 30 seconds of expiry to resume and extend.
 - **Find my place.** After falling asleep, return to the timer's start or end, or rewind five or ten minutes from the end when part lengths are known. These positions survive an app restart.
 
 ### Listen Later and automatic downloads
