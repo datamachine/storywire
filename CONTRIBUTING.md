@@ -25,18 +25,19 @@ In a pull request, explain what someone can do differently, link relevant issues
 describe the checks you ran and identify untested paths. Include sanitized screenshots
 for UI work and device, Android version and source type for playback changes.
 
+## Documentation
+
+Document the behavior that ships with the code. Update the
+[listening guide](docs/listening.md) when controls or workflows change and the
+[architecture guide](docs/architecture.md) when responsibilities move between
+modules. Keep design drafts, prompts, transcripts and task reports out of commits.
+
 ## AI assistance
 
-AI tools have contributed to this repository, including earlier design drafts and
-implementation work. Their use is optional. Mention substantial assistance in your
-pull request and describe how you verified the result. The submitter should be
-able to explain the change, account for its provenance and maintain it after review.
-Never send secrets or personal media to a tool.
-
-Keep lasting design decisions in the relevant guide or a focused code comment.
-Keep temporary prompts, transcripts and task reports local. The earlier planning
-and verification material remains in Git history at `241846b`. For example, use
-`git ls-tree -r --name-only 241846b docs/superpowers` to locate a historical design.
+If you use AI tools, mention substantial assistance in your pull request and
+describe how you verified the result. You should be able to explain the change,
+account for its provenance and maintain it after review. Never send secrets or
+personal media to a tool.
 
 ## Licensing and security
 
