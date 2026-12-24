@@ -305,7 +305,9 @@ internal class RecordingNavigationDispatcher(
     ) = operations.withLock {
         undoPolicy.invalidate()
         val current = loaded
-        val latest = snapshot ?: target.snapshot()
+        // Service teardown owns the player looper. An empty captured snapshot is final,
+        // since querying that looper again would wait on our own shutdown.
+        val latest = if (clearPlayer) snapshot ?: target.snapshot() else snapshot
         if (current != null && latest != null && latest.belongsTo(current)) {
             coordinator.observe(latest.toObservation(current, stopped = true, reason = "stop"))
         }

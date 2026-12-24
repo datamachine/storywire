@@ -728,6 +728,17 @@ class RecordingPlayerTest {
     }
 
     @Test
+    fun emptyServiceTeardownNeverQueriesTheBlockedPlayerLooper() = runTest {
+        val trace = mutableListOf<String>()
+        val coordinator = RecordingCoordinator(TraceRecordsRepository(trace), FixedRecordingClock, scope = backgroundScope)
+        val target = FakeRecordingPlayerDispatch(fixtureBook(), trace).apply { failSnapshots = true }
+        val dispatcher = RecordingNavigationDispatcher(coordinator, target, backgroundScope, FixedRecordingClock)
+
+        dispatcher.stopAndFlush(snapshot = null, clearPlayer = false)
+        assertEquals(null, dispatcher.currentBook())
+    }
+
+    @Test
     fun stopAndFlushUsesThePreCapturedSnapshotWhenPlayerLooperIsUnavailable() = runTest {
         val trace = mutableListOf<String>()
         val repository = TraceRecordsRepository(trace)
