@@ -50,6 +50,20 @@ class DownloadCoordinatorTest {
     }
 
     @Test
+    fun startingFromPlayerAndDetailsSchedulesOnlyOneUnmeteredDownload() = runBlocking {
+        val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
+        val scheduled = mutableListOf<Pair<String, Boolean>>()
+        val coordinator = DownloadCoordinator(
+            repository, { fakeBackend() }, { book },
+            onScheduled = { id, unmetered -> scheduled.add(id to unmetered) },
+        )
+        val first = coordinator.startDownload(book).getOrThrow()
+        val second = coordinator.startDownload(book).getOrThrow()
+        assertEquals(first.generation, second.generation)
+        assertEquals(listOf(book.id to true), scheduled)
+    }
+
+    @Test
     fun pausingBeforeFirstCheckpointPreservesTheTailAndResumesAtTheNextByte() = runBlocking {
         val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
         val received = CompletableDeferred<Unit>()
@@ -74,7 +88,7 @@ class DownloadCoordinatorTest {
             }
         }
         val coordinator = DownloadCoordinator(repository, { backend }, { book })
-        val row = coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED).getOrThrow()
+        val row = coordinator.startDownload(book).getOrThrow()
         val transfer = launch { coordinator.runOnce(book.id) }
         withTimeout(5_000L) { received.await() }
         transfer.cancelAndJoin()
@@ -92,7 +106,7 @@ class DownloadCoordinatorTest {
     fun fullResponseToRangeRequestReplacesTheEntirePartialFile() = runBlocking {
         val repository = FakeDownloadRepository(OfflineDownloadFileStore(root))
         val coordinator = DownloadCoordinator(repository, { fakeBackend() }, { book })
-        val row = coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED).getOrThrow()
+        val row = coordinator.startDownload(book).getOrThrow()
         val store = repository.fileStore()
         store.writeAt(store.partialFile(book.id, row.generation, 0), 0L, "stale bytes".encodeToByteArray())
 
@@ -112,7 +126,7 @@ class DownloadCoordinatorTest {
             send = { sink -> repeat(257) { sink(chunk) } },
         )
         val coordinator = DownloadCoordinator(repository, { backend }, { book })
-        val row = coordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED).getOrThrow()
+        val row = coordinator.startDownload(book).getOrThrow()
         coordinator.runOnce(book.id).getOrThrow()
 
         assertEquals(size, repository.checkpoints.last())

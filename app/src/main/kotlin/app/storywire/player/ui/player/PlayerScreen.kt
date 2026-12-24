@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -146,14 +147,23 @@ fun PlayerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Now listening", style = MaterialTheme.typography.titleMedium) },
+                title = { Text("Now listening", style = MaterialTheme.typography.titleMedium, maxLines = 1) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    TextButton(onClick = onLibrary) { Text("Library") }
+                    if (b?.sourceRef != null) {
+                        key(b.id) {
+                            PlayerDownloadButton(container, b) { onBookDetails(b.id) }
+                        }
+                        IconButton(onClick = onLibrary) {
+                            Icon(Icons.AutoMirrored.Filled.LibraryBooks, "Library")
+                        }
+                    } else {
+                        TextButton(onClick = onLibrary) { Text("Library") }
+                    }
                     if (playerMenuActions.isNotEmpty()) {
                         Box {
                             IconButton(

@@ -11,7 +11,6 @@ import app.storywire.player.di.AppContainer
 import app.storywire.model.Book
 import app.storywire.model.OfflineDownload
 import app.storywire.model.OfflineDownloadState
-import app.storywire.model.OfflineNetworkPolicy
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -54,7 +53,7 @@ class BookDetailsViewModel(
 
     fun download() {
         viewModelScope.launch {
-            book.value?.let { container.downloadCoordinator.enqueue(it, OfflineNetworkPolicy.UNMETERED) }
+            book.value?.let { container.downloadCoordinator.startDownload(it) }
         }
     }
 

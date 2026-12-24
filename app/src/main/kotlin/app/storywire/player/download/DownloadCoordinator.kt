@@ -41,9 +41,13 @@ class DownloadCoordinator(
     private val manifestLock = Mutex()
     private val runningJobs = ConcurrentHashMap<String, Job>()
 
+    suspend fun startDownload(book: Book): Result<OfflineDownload> =
+        enqueue(book, OfflineNetworkPolicy.UNMETERED, onlyIfMissing = true)
+
     suspend fun enqueue(
         book: Book,
         networkPolicy: OfflineNetworkPolicy,
+        onlyIfMissing: Boolean = false,
         manage: ((String) -> Unit)? = null,
     ): Result<OfflineDownload> = try {
         val sourceRef = book.sourceRef ?: error("Only source-backed books can be downloaded")
@@ -53,6 +57,9 @@ class DownloadCoordinator(
         require(fresh.id == book.id) { "The remote source returned a different book identity" }
         require(fresh.sourceRef?.account == sourceRef.account) { "The remote source returned a book from another account" }
         val manifest = manifestLock.withLock {
+            if (onlyIfMissing) {
+                downloads.find(book.id)?.let { return Result.success(it) }
+            }
             if (manage != null) {
                 check(networkAllowed(networkPolicy) && downloads.find(book.id) == null)
             }
