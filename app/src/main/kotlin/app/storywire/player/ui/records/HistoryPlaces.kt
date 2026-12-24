@@ -23,14 +23,6 @@ internal data class HistorySavedPosition(
     val isLatestForSession: Boolean = false,
 )
 
-internal data class HistoryPositionSelection(
-    val position: SavedPosition,
-    val event: HistoryEvent,
-    val session: HistorySession,
-    val phrase: String,
-    val showViewSession: Boolean,
-)
-
 internal fun HistoryEvent.isUndoableJump(): Boolean {
     val before = positionBeforeNavigation(this) ?: return false
     val after = selectHistoryPosition(this, HistoryPositionEndpoint.DESTINATION) ?: return false

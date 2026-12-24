@@ -1,5 +1,6 @@
 package app.storywire.player.ui.records
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,11 +56,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.storywire.model.Book
 import app.storywire.model.records.HistorySession
+import app.storywire.model.records.PositionResolution
+import app.storywire.model.records.PositionResolver
 import app.storywire.model.records.RecordBook
 import app.storywire.model.records.SavedPosition
+import app.storywire.playback.previewPosition
 import app.storywire.player.di.AppContainer
 import app.storywire.player.ui.components.CoverImage
 import app.storywire.player.ui.components.PrimaryAction
@@ -68,6 +73,10 @@ import app.storywire.player.ui.components.ShelfTabs
 import app.storywire.player.ui.formatTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private data class HistoryRecordLookup(
@@ -216,11 +225,12 @@ private fun HistoryContent(
     var tabIndex by rememberSaveable(recordBook.id) { mutableIntStateOf(0) }
     val tab = HistoryTab.entries[tabIndex.coerceIn(0, HistoryTab.entries.lastIndex)]
     var selectedSessionId by rememberSaveable(recordBook.id) { mutableStateOf<String?>(null) }
-    var selectedPosition by remember(recordBook.id) { mutableStateOf<HistoryPositionSelection?>(null) }
     var showClearDialog by remember(recordBook.id) { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
-    var cardError by remember(recordBook.id) { mutableStateOf<String?>(null) }
-    var sheetError by remember(recordBook.id) { mutableStateOf<String?>(null) }
+    var previewKey by remember(recordBook.id) { mutableStateOf<String?>(null) }
+    var previewPreparing by remember(recordBook.id) { mutableStateOf(false) }
+    var previewRemainingMs by remember(recordBook.id) { mutableStateOf<Long?>(null) }
+    var previewJob by remember(recordBook.id) { mutableStateOf<Job?>(null) }
 
     val title = catalogBook?.title ?: recordBook.title
     val author = catalogBook?.author ?: recordBook.author
@@ -234,40 +244,104 @@ private fun HistoryContent(
     val refreshEnabled = !state.isLoadingSessions && !state.isLoadingNavigation && !busyWithAction
     val canClear = hasHistory && !state.isLoadingSessions && !state.isLoadingNavigation && !busyWithAction
 
-    fun formatPosition(position: SavedPosition): String =
-        historyPositionLabel(position, catalogBook, recordBook.layout)
+    fun stopPreview() {
+        previewJob?.cancel()
+        previewJob = null
+        previewKey = null
+        previewPreparing = false
+        previewRemainingMs = null
+    }
 
-    fun openPosition(selection: HistoryPositionSelection) {
-        vm.clearActionError()
-        sheetError = null
-        cardError = null
-        selectedPosition = selection
+    fun startPreview(position: SavedPosition) {
+        val key = historyPositionPreviewKey(position)
+        if (previewKey == key && previewJob?.isActive == true) {
+            stopPreview()
+            return
+        }
+        stopPreview()
+        val book = catalogBook
+        if (book == null) {
+            scope.launch { snackbarHostState.showSnackbar("Audio is unavailable.") }
+            return
+        }
+        previewKey = key
+        previewPreparing = true
+        previewJob = scope.launch {
+            try {
+                if (container.playbackController.state.value.isPlaying) container.playbackController.pause()
+                val point = PositionResolver.resolve(position, recordBook.layout) as? PositionResolution.Resolved
+                    ?: error("Preview unavailable")
+                coroutineScope {
+                    var ticker: Job? = null
+                    previewPosition(
+                        context = container.appContext,
+                        book = book,
+                        position = point,
+                        offline = container.offlinePlaybackResolver,
+                        remote = container.remoteConnectionRegistry.playbackResolver,
+                        onPlaying = {
+                            if (previewKey == key) {
+                                previewPreparing = false
+                                previewRemainingMs = HISTORY_PREVIEW_DURATION_MS
+                            }
+                            ticker = launch {
+                                val startedAt = SystemClock.elapsedRealtime()
+                                while (isActive) {
+                                    val remaining = (HISTORY_PREVIEW_DURATION_MS - (SystemClock.elapsedRealtime() - startedAt))
+                                        .coerceAtLeast(0L)
+                                    if (previewKey == key) previewRemainingMs = remaining
+                                    if (remaining == 0L) break
+                                    delay(100L)
+                                }
+                            }
+                        },
+                    )
+                    ticker?.cancel()
+                }
+                if (previewKey == key) {
+                    previewKey = null
+                    previewPreparing = false
+                    previewRemainingMs = null
+                    previewJob = null
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (previewKey == key) {
+                    previewKey = null
+                    previewPreparing = false
+                    previewRemainingMs = null
+                    previewJob = null
+                    snackbarHostState.showSnackbar("Couldn't play this preview.")
+                }
+            }
+        }
+    }
+
+    fun requestRestore(position: SavedPosition) {
+        stopPreview()
+        scope.launch {
+            vm.clearActionError()
+            vm.restore(position).fold(
+                onSuccess = { onOpenPlayer() },
+                onFailure = { error ->
+                    snackbarHostState.showSnackbar(
+                        error.message?.takeIf { it.isNotBlank() } ?: "Couldn't open this position.",
+                    )
+                },
+            )
+        }
     }
 
     fun openSession(session: HistorySession) {
-        selectedPosition = null
-        sheetError = null
+        stopPreview()
         vm.clearSessionError()
         selectedSessionId = session.id
         vm.ensureSessionLoaded(session.id)
     }
 
-    fun requestRestore(position: SavedPosition, fromSheet: Boolean) {
-        scope.launch {
-            if (fromSheet) sheetError = null else cardError = null
-            vm.clearActionError()
-            val result = vm.restore(position)
-            result.fold(
-                onSuccess = {
-                    if (fromSheet) selectedPosition = null
-                    onOpenPlayer()
-                },
-                onFailure = { error ->
-                    val message = error.message?.takeIf { it.isNotBlank() } ?: "Couldn't open this position."
-                    if (fromSheet) sheetError = message else cardError = message
-                },
-            )
-        }
+    LifecycleResumeEffect(recordBook.id) {
+        onPauseOrDispose { stopPreview() }
     }
 
     LaunchedEffect(selectedSession?.session?.id, selectedSession?.eventsLoaded) {
@@ -286,12 +360,19 @@ private fun HistoryContent(
             state = state,
             catalogBook = catalogBook,
             recordBook = recordBook,
+            snackbarHostState = snackbarHostState,
+            previewKey = previewKey,
+            previewPreparing = previewPreparing,
+            previewRemainingMs = previewRemainingMs,
+            isRestoring = state.isRestoring,
             onBack = {
+                stopPreview()
                 selectedSessionId = null
                 vm.clearSessionError()
             },
             onLoadOlder = { vm.loadOlderEvents(selectedSession.session.id) },
-            onOpenPosition = ::openPosition,
+            onPreview = ::startPreview,
+            onGo = ::requestRestore,
         )
     } else {
         Scaffold(
@@ -299,14 +380,14 @@ private fun HistoryContent(
                 TopAppBar(
                     title = { Text("Listening history") },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        IconButton(onClick = { stopPreview(); onBack() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     },
                     actions = {
                         IconButton(
                             onClick = {
-                                cardError = null
+                                stopPreview()
                                 vm.refresh()
                             },
                             enabled = refreshEnabled,
@@ -330,8 +411,8 @@ private fun HistoryContent(
                                     },
                                     onClick = {
                                         menuExpanded = false
+                                        stopPreview()
                                         vm.clearActionError()
-                                        cardError = null
                                         showClearDialog = true
                                     },
                                     enabled = canClear,
@@ -408,15 +489,14 @@ private fun HistoryContent(
                             catalogBook = catalogBook,
                             recordBook = recordBook,
                             isRestoring = state.isRestoring,
-                            cardError = cardError,
-                            onRetryRefresh = {
-                                cardError = null
-                                vm.refresh()
-                            },
+                            previewKey = previewKey,
+                            previewPreparing = previewPreparing,
+                            previewRemainingMs = previewRemainingMs,
+                            onRetryRefresh = vm::refresh,
                             onRetryNavigation = vm::loadLatestNavigation,
                             onLoadMore = vm::loadMoreSessions,
-                            onGoBack = { position -> requestRestore(position, fromSheet = false) },
-                            onOpenPosition = ::openPosition,
+                            onPreview = ::startPreview,
+                            onGo = ::requestRestore,
                         )
                         HistoryTab.SESSIONS -> SessionsTab(
                             state = state,
@@ -432,41 +512,6 @@ private fun HistoryContent(
         }
     }
 
-    val selection = selectedPosition
-    if (selection != null) {
-        SavedPositionSheet(
-            container = container,
-            catalogBook = catalogBook,
-            layout = recordBook.layout,
-            selection = selection,
-            isRetained = state.isRetained,
-            isUnavailable = state.isUnavailable,
-            isClearing = state.isClearing,
-            isRestoring = state.isRestoring,
-            restoreError = sheetError,
-            onGoTo = { position -> requestRestore(position, fromSheet = true) },
-            onViewSession = if (selection.showViewSession) {
-                {
-                    selectedPosition = null
-                    sheetError = null
-                    vm.clearSessionError()
-                    tabIndex = HistoryTab.SESSIONS.ordinal
-                    selectedSessionId = selection.session.id
-                    vm.ensureSessionLoaded(selection.session.id)
-                }
-            } else {
-                null
-            },
-            onDismiss = {
-                if (!state.isRestoring) {
-                    selectedPosition = null
-                    sheetError = null
-                    vm.clearActionError()
-                }
-            },
-        )
-    }
-
     if (showClearDialog) {
         ClearHistoryDialog(
             bookTitle = title,
@@ -474,12 +519,10 @@ private fun HistoryContent(
             isClearing = state.isClearing,
             errorMessage = state.actionError,
             onConfirm = {
+                stopPreview()
                 scope.launch {
                     if (vm.clear()) {
                         showClearDialog = false
-                        cardError = null
-                        sheetError = null
-                        selectedPosition = null
                         snackbarHostState.showSnackbar("History cleared")
                     }
                 }
@@ -502,12 +545,14 @@ private fun SavedPositionsTab(
     catalogBook: Book?,
     recordBook: RecordBook,
     isRestoring: Boolean,
-    cardError: String?,
+    previewKey: String?,
+    previewPreparing: Boolean,
+    previewRemainingMs: Long?,
     onRetryRefresh: () -> Unit,
     onRetryNavigation: () -> Unit,
     onLoadMore: () -> Unit,
-    onGoBack: (SavedPosition) -> Unit,
-    onOpenPosition: (HistoryPositionSelection) -> Unit,
+    onPreview: (SavedPosition) -> Unit,
+    onGo: (SavedPosition) -> Unit,
 ) {
     val initialLoading = state.sessions.isEmpty() && state.isLoadingSessions && !state.isRefreshing &&
         quickPosition == null && state.recentJumps.isEmpty()
@@ -559,8 +604,7 @@ private fun SavedPositionsTab(
                     formatPosition = ::formatPosition,
                     unavailableReason = unavailableReason,
                     isRestoring = isRestoring,
-                    error = cardError,
-                    onGoBack = { onGoBack(quick.origin) },
+                    onGoBack = { onGo(quick.origin) },
                 )
             }
         }
@@ -572,21 +616,20 @@ private fun SavedPositionsTab(
                         "${item.position.partId}:${item.position.offsetMs / 1000L}"
                 },
             ) { item ->
+                val enabled = !isRestoring && historyPositionUnavailableReason(
+                    position = item.position,
+                    layout = recordBook.layout,
+                    isRetained = state.isRetained,
+                    isUnavailable = state.isUnavailable || catalogBook == null,
+                ) == null
                 SavedPositionRow(
                     location = location(item.position),
                     time = formatTime(item.position.offsetMs),
                     context = "${item.phrase} · ${historyDateTimeShort(item.atMs)}",
-                    onClick = {
-                        onOpenPosition(
-                            HistoryPositionSelection(
-                                position = item.position,
-                                event = item.event,
-                                session = item.session,
-                                phrase = item.phrase,
-                                showViewSession = true,
-                            ),
-                        )
-                    },
+                    preview = historyPreviewView(item.position, previewKey, previewPreparing, previewRemainingMs),
+                    enabled = enabled,
+                    onPreview = { onPreview(item.position) },
+                    onGo = { onGo(item.position) },
                 )
             }
         } else if (quickPosition == null) {
@@ -684,7 +727,6 @@ private fun PreviousPositionCard(
     formatPosition: (SavedPosition) -> String,
     unavailableReason: String?,
     isRestoring: Boolean,
-    error: String?,
     onGoBack: () -> Unit,
 ) {
     val enabled = unavailableReason == null && !isRestoring
@@ -744,9 +786,6 @@ private fun PreviousPositionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (error != null) {
-                HistoryInlineError(error, "Try again", onGoBack)
-            }
         }
     }
 }
@@ -756,32 +795,34 @@ private fun SavedPositionRow(
     location: String,
     time: String,
     context: String,
-    onClick: () -> Unit,
+    preview: HistoryPreviewView,
+    enabled: Boolean,
+    onPreview: () -> Unit,
+    onGo: () -> Unit,
 ) {
     Surface(
-        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         location,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(time, style = MaterialTheme.typography.titleMedium)
+                    Text(time, style = MaterialTheme.typography.titleSmall)
                 }
                 Text(
                     context,
@@ -789,11 +830,20 @@ private fun SavedPositionRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(
-                Icons.Filled.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (enabled) {
+                HistoryPositionActions(
+                    preview = preview,
+                    enabled = enabled,
+                    onPreview = onPreview,
+                    onGo = onGo,
+                )
+            } else {
+                Text(
+                    "Unavailable",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

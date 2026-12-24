@@ -83,9 +83,9 @@ internal fun historyRetainedBannerBody(): String =
 internal fun historyUnavailableBannerBody(): String =
     "Reconnect this book's source to use saved positions."
 
-internal fun historyPreviewRemainingLabel(remainingMs: Long): String {
+internal fun historyPreviewSecondsLabel(remainingMs: Long): String {
     val seconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1000L
-    return if (seconds == 1L) "1 second left" else "$seconds seconds left"
+    return "${seconds}s"
 }
 
 private const val MAX_TITLE_IN_DIALOG_TITLE = 32

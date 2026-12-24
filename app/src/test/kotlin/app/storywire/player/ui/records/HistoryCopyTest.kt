@@ -98,11 +98,11 @@ class HistoryCopyTest {
     }
 
     @Test
-    fun previewRemainingLabelRoundsUpAndUsesSingularAtOneSecond() {
-        assertEquals("12 seconds left", historyPreviewRemainingLabel(12_000L))
-        assertEquals("8 seconds left", historyPreviewRemainingLabel(7_600L))
-        assertEquals("1 second left", historyPreviewRemainingLabel(1L))
-        assertEquals("0 seconds left", historyPreviewRemainingLabel(-50L))
+    fun previewSecondsLabelRoundsUp() {
+        assertEquals("12s", historyPreviewSecondsLabel(12_000L))
+        assertEquals("8s", historyPreviewSecondsLabel(7_600L))
+        assertEquals("1s", historyPreviewSecondsLabel(1L))
+        assertEquals("0s", historyPreviewSecondsLabel(-50L))
     }
 
     @Test

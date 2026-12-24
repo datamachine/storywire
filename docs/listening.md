@@ -151,17 +151,16 @@ reversed, the **Previous position** card shows where you moved from and to.
 Tap **Go back to …** to return there; the player opens paused and the move is
 recorded so you can return again.
 
-**Saved positions** lists earlier positions newest first. Tap a position to
-open its details. **Preview 12 seconds** plays a short sample without changing
-your saved position or current progress; pause current playback first if it is
-playing. **Go to this position** moves playback there and opens the player
-paused. A remote sample may use data if there is no verified download.
-**Sessions** lists listening sessions and position changes. Open a session to
-see its recorded events, expand auto-saved ranges, and preview individual
-positions. Use **Clear history…** in the top menu to delete this book's
-sessions, saved positions and position changes; bookmarks and your current
-listening position stay. Listening insights no longer include the cleared
-sessions.
+**Saved positions** lists earlier positions newest first. Use the play button
+on a row to preview up to 12 seconds without changing your saved position or
+current progress; starting a preview pauses playback if it is playing. A
+remote sample may use data if there is no verified download. Use **Go** to
+move playback there and open the player paused. **Sessions** lists listening
+sessions and position changes. Open a session to see its recorded events,
+expand auto-saved ranges, and preview or go to individual positions. Use
+**Clear history…** in the top menu to delete this book's saved positions and
+sessions; bookmarks and your current listening position stay. Listening
+insights no longer include the cleared sessions.
 
 Removed books keep their history in **Settings → Saved records**. Open a saved
 record to review it, or choose **Relink book** to enable preview and Go to.

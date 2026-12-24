@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -47,11 +48,37 @@ import androidx.compose.ui.unit.dp
 import app.storywire.model.Book
 import app.storywire.model.records.EventKind
 import app.storywire.model.records.HistoryEvent
-import app.storywire.model.records.HistorySession
 import app.storywire.model.records.MediaLayout
 import app.storywire.model.records.OperationStatus
 import app.storywire.model.records.RecordBook
 import app.storywire.model.records.SavedPosition
+
+private class PositionActionContext(
+    val catalogBook: Book?,
+    val layout: MediaLayout,
+    val isRetained: Boolean,
+    val isUnavailable: Boolean,
+    val isRestoring: Boolean,
+    val previewKey: String?,
+    val previewPreparing: Boolean,
+    val previewRemainingMs: Long?,
+    val onPreview: (SavedPosition) -> Unit,
+    val onGo: (SavedPosition) -> Unit,
+) {
+    fun location(position: SavedPosition): String =
+        historyPositionLabel(position, catalogBook, layout)
+
+    fun isEnabled(position: SavedPosition): Boolean =
+        !isRestoring && historyPositionUnavailableReason(
+            position = position,
+            layout = layout,
+            isRetained = isRetained,
+            isUnavailable = isUnavailable || catalogBook == null,
+        ) == null
+
+    fun preview(position: SavedPosition): HistoryPreviewView =
+        historyPreviewView(position, previewKey, previewPreparing, previewRemainingMs)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,9 +87,15 @@ internal fun HistorySessionDetailScreen(
     state: HistoryUiState,
     catalogBook: Book?,
     recordBook: RecordBook,
+    snackbarHostState: SnackbarHostState,
+    previewKey: String?,
+    previewPreparing: Boolean,
+    previewRemainingMs: Long?,
+    isRestoring: Boolean,
     onBack: () -> Unit,
     onLoadOlder: () -> Unit,
-    onOpenPosition: (HistoryPositionSelection) -> Unit,
+    onPreview: (SavedPosition) -> Unit,
+    onGo: (SavedPosition) -> Unit,
 ) {
     BackHandler(onBack = onBack)
     val row = state.sessions.firstOrNull { it.session.id == sessionId }
@@ -77,6 +110,7 @@ internal fun HistorySessionDetailScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         val modifier = Modifier
             .fillMaxSize()
@@ -88,13 +122,23 @@ internal fun HistorySessionDetailScreen(
                 TextButton(onClick = onBack) { Text("Back") }
             }
         } else {
+            val actions = PositionActionContext(
+                catalogBook = catalogBook,
+                layout = recordBook.layout,
+                isRetained = state.isRetained,
+                isUnavailable = state.isUnavailable,
+                isRestoring = isRestoring,
+                previewKey = previewKey,
+                previewPreparing = previewPreparing,
+                previewRemainingMs = previewRemainingMs,
+                onPreview = onPreview,
+                onGo = onGo,
+            )
             SessionDetailContent(
                 row = row,
                 state = state,
-                catalogBook = catalogBook,
-                layout = recordBook.layout,
+                actions = actions,
                 onLoadOlder = onLoadOlder,
-                onOpenPosition = onOpenPosition,
                 modifier = modifier,
             )
         }
@@ -105,10 +149,8 @@ internal fun HistorySessionDetailScreen(
 private fun SessionDetailContent(
     row: HistorySessionRow,
     state: HistoryUiState,
-    catalogBook: Book?,
-    layout: MediaLayout,
+    actions: PositionActionContext,
     onLoadOlder: () -> Unit,
-    onOpenPosition: (HistoryPositionSelection) -> Unit,
     modifier: Modifier,
 ) {
     val session = row.session
@@ -117,9 +159,8 @@ private fun SessionDetailContent(
         groupHistoryEvents(row.events, row.hasMoreEvents)
     }
     var expandedGroups by remember(session.id) { mutableStateOf(emptySet<String>()) }
-    fun formatPosition(position: SavedPosition): String = historyPositionLabel(position, catalogBook, layout)
-    val start = row.startPosition?.let(::formatPosition)
-    val last = row.lastPosition?.let(::formatPosition)
+    val start = row.startPosition?.let { historyPositionLabel(it, actions.catalogBook, actions.layout) }
+    val last = row.lastPosition?.let { historyPositionLabel(it, actions.catalogBook, actions.layout) }
 
     LazyColumn(
         modifier,
@@ -170,13 +211,10 @@ private fun SessionDetailContent(
                 HistoryTimelineItemRow(
                     item = item,
                     expanded = expanded,
-                    session = session,
-                    catalogBook = catalogBook,
-                    layout = layout,
+                    actions = actions,
                     onToggleGroup = {
                         expandedGroups = if (expanded) expandedGroups - item.stableId else expandedGroups + item.stableId
                     },
-                    onOpenPosition = onOpenPosition,
                 )
                 if (item != groups.last()) HorizontalDivider()
             }
@@ -207,53 +245,30 @@ private fun SessionDetailContent(
 private fun HistoryTimelineItemRow(
     item: HistoryTimelineItem,
     expanded: Boolean,
-    session: HistorySession,
-    catalogBook: Book?,
-    layout: MediaLayout,
+    actions: PositionActionContext,
     onToggleGroup: () -> Unit,
-    onOpenPosition: (HistoryPositionSelection) -> Unit,
 ) {
-    fun formatPosition(position: SavedPosition): String = historyPositionLabel(position, catalogBook, layout)
-    fun selection(event: HistoryEvent, position: SavedPosition, phrase: String) = HistoryPositionSelection(
-        position = position,
-        event = event,
-        session = session,
-        phrase = phrase,
-        showViewSession = false,
-    )
-
     when (item) {
-        is HistoryEventItem -> HistoryEventRow(
-            event = item.event,
-            formatPosition = ::formatPosition,
-            selection = ::selection,
-            onOpenPosition = onOpenPosition,
-        )
+        is HistoryEventItem -> HistoryEventRow(event = item.event, actions = actions)
         is HistoryPauseResumeGroup -> {
             val label = "Paused and resumed ${item.events.size} times"
             val candidate = item.events.firstNotNullOfOrNull { historyCandidate(it) }
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GroupDisclosure(
                     title = label,
                     timestampRange = historyEventTimeRange(item.events),
-                    positionSummary = candidate?.position?.let(::formatPosition),
+                    positionSummary = candidate?.position?.let(actions::location),
                     expanded = expanded,
                     mayContinue = item.mayContinue,
                     onToggle = onToggleGroup,
                 )
-                if (candidate != null) {
-                    PositionPreviewLink(
-                        label = "At",
-                        location = formatPosition(candidate.position),
-                        onClick = {
-                            onOpenPosition(selection(candidate.event, candidate.position, label))
-                        },
-                    )
+                candidate?.let {
+                    PositionActionRow(label = "At", position = it.position, actions = actions)
                 }
                 if (expanded) {
                     Column(
                         Modifier.fillMaxWidth().padding(start = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         item.events.forEach { event ->
                             Row(
@@ -277,10 +292,10 @@ private fun HistoryTimelineItemRow(
             val newest = item.events.firstOrNull()?.let { historyCandidate(it) }
             val oldest = item.events.lastOrNull()?.let { historyCandidate(it) }
             val summary = historySessionPositionSummary(
-                oldest?.position?.let(::formatPosition),
-                newest?.position?.let(::formatPosition),
+                oldest?.position?.let(actions::location),
+                newest?.position?.let(actions::location),
             )
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GroupDisclosure(
                     title = label,
                     timestampRange = historyEventTimeRange(item.events),
@@ -292,24 +307,13 @@ private fun HistoryTimelineItemRow(
                 if (expanded) {
                     Column(
                         Modifier.fillMaxWidth().padding(start = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         item.events.forEach { event ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(historyDateTimeShort(event.atMs), style = MaterialTheme.typography.bodySmall)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                HistoryCaption(historyDateTimeShort(event.atMs))
                                 historyCandidate(event)?.let { candidate ->
-                                    PositionPreviewLink(
-                                        label = "At",
-                                        location = formatPosition(candidate.position),
-                                        onClick = {
-                                            onOpenPosition(selection(event, candidate.position, "Auto-saved"))
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    PositionActionRow(label = "At", position = candidate.position, actions = actions)
                                 }
                             }
                         }
@@ -338,17 +342,18 @@ private fun GroupDisclosure(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            HistoryCaption(timestampRange)
-            positionSummary?.let {
+            if (positionSummary != null && positionSummary != "No saved position") {
                 Text(
-                    it,
+                    positionSummary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (mayContinue) HistoryCaption("May continue in older events.")
+            HistoryCaption(
+                if (mayContinue) "$timestampRange · May continue in older events" else timestampRange,
+            )
         }
         Icon(
             if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -360,9 +365,7 @@ private fun GroupDisclosure(
 @Composable
 private fun HistoryEventRow(
     event: HistoryEvent,
-    formatPosition: (SavedPosition) -> String,
-    selection: (HistoryEvent, SavedPosition, String) -> HistoryPositionSelection,
-    onOpenPosition: (HistoryPositionSelection) -> Unit,
+    actions: PositionActionContext,
 ) {
     val navigation = event.kind == EventKind.SEEK || event.kind == EventKind.RECOVERY
     Row(
@@ -376,58 +379,35 @@ private fun HistoryEventRow(
                 .size(8.dp)
                 .background(MaterialTheme.colorScheme.primary, CircleShape),
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        historyEventPhrase(event),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    HistoryCaption(historyDateTimeShort(event.atMs))
-                }
-                historyEventReasonLabel(event.reason)?.let { HistoryCaption(it) }
-                historyEventStatusLabel(event.status)?.let { HistoryCaption(it) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    historyEventPhrase(event),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                HistoryCaption(historyDateTimeShort(event.atMs))
             }
+            historyEventReasonLabel(event.reason)?.let { HistoryCaption(it) }
+            historyEventStatusLabel(event.status)?.let { HistoryCaption(it) }
             if (navigation) {
                 val origin = selectHistoryPosition(event, HistoryPositionEndpoint.ORIGIN)
                 val destination = selectHistoryPosition(event, HistoryPositionEndpoint.DESTINATION)
-                val originPhrase = if (event.status == OperationStatus.COMPLETED) {
-                    "Before a position change"
-                } else {
-                    "Before an attempted position change"
-                }
-                if (origin != null) {
-                    PositionPreviewLink(
-                        label = "From",
-                        location = formatPosition(origin),
-                        onClick = { onOpenPosition(selection(event, origin, originPhrase)) },
-                    )
-                }
+                origin?.let { PositionActionRow(label = "From", position = it, actions = actions) }
                 if (destination != null) {
                     if (origin == null || !sameDisplayedPosition(origin, destination)) {
-                        PositionPreviewLink(
-                            label = "To",
-                            location = formatPosition(destination),
-                            onClick = { onOpenPosition(selection(event, destination, historyEventPhrase(event))) },
-                        )
+                        PositionActionRow(label = "To", position = destination, actions = actions)
                     }
                 } else {
                     HistoryCaption("Destination not recorded")
                 }
             } else {
                 historyCandidate(event)?.let { candidate ->
-                    PositionPreviewLink(
-                        label = "At",
-                        location = formatPosition(candidate.position),
-                        onClick = {
-                            onOpenPosition(selection(event, candidate.position, historyEventPhrase(event)))
-                        },
-                    )
+                    PositionActionRow(label = "At", position = candidate.position, actions = actions)
                 }
             }
         }
@@ -435,32 +415,37 @@ private fun HistoryEventRow(
 }
 
 @Composable
-private fun PositionPreviewLink(
+private fun PositionActionRow(
     label: String,
-    location: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    position: SavedPosition,
+    actions: PositionActionContext,
 ) {
+    val enabled = actions.isEnabled(position)
     Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .clickable(onClickLabel = "Preview $label", onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            "$label · $location",
+            "$label · ${actions.location(position)}",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.secondary,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        Icon(
-            Icons.Filled.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (enabled) {
+            HistoryPositionActions(
+                preview = actions.preview(position),
+                enabled = true,
+                onPreview = { actions.onPreview(position) },
+                onGo = { actions.onGo(position) },
+            )
+        } else {
+            Text(
+                "Unavailable",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
