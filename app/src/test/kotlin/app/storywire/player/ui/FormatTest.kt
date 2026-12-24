@@ -21,6 +21,14 @@ class FormatTest {
     }
 
     @Test
+    fun playbackSpeedsOmitTrailingZeroes() {
+        assertEquals("1×", formatSpeed(1.0f))
+        assertEquals("1.25×", formatSpeed(1.25f))
+        assertEquals("0.75×", formatSpeed(0.75f))
+        assertEquals("1.5×", formatSpeed(1.5f))
+    }
+
+    @Test
     fun bookMetadataUsesReadableDurationUnits() {
         assertEquals("17h 35m", formatDurationReadable((17 * 60 + 35) * 60_000L))
         assertEquals("42m", formatDurationReadable(42 * 60_000L))

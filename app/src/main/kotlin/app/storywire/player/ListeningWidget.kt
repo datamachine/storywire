@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.RemoteViews
 import app.storywire.player.di.AppContainer
 import app.storywire.player.catalog.routine
+import app.storywire.player.ui.formatSpeed
 import app.storywire.player.ui.formatTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,33 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class WidgetControl(val text: String, val description: String)
+
+internal fun listeningWidgetLabels(
+    backMs: Long,
+    forwardMs: Long,
+    isPlaying: Boolean,
+    timerMs: Long,
+    favoriteMinutes: Int,
+): List<WidgetControl> {
+    val backSeconds = backMs / 1000
+    val forwardSeconds = forwardMs / 1000
+    return listOf(
+        WidgetControl("−$backSeconds", "Skip back $backSeconds seconds"),
+        WidgetControl(
+            if (isPlaying) "Pause" else "Play",
+            if (isPlaying) "Pause playback" else "Start playback",
+        ),
+        WidgetControl("+$forwardSeconds", "Skip forward $forwardSeconds seconds"),
+        WidgetControl("Mark", "Add bookmark"),
+        if (timerMs > 0) {
+            WidgetControl(formatTime(timerMs), "Sleep timer ${formatTime(timerMs)} remaining")
+        } else {
+            WidgetControl("$favoriteMinutes min", "Start a $favoriteMinutes minute sleep timer")
+        },
+    )
+}
 
 class ListeningWidget : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
@@ -87,8 +115,13 @@ class ListeningWidget : AppWidgetProvider() {
             val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), flags)
             val timer = container.sleepTimer.remainingMs.value
             val prefs = container.activeTransport.value
-            val labels = listOf("−${prefs.backMs / 1000}", if (state.isPlaying) "Pause" else "Play",
-                "+${prefs.forwardMs / 1000}", "Mark", if (timer > 0) formatTime(timer) else "${container.listening.settings.value.routine(book?.id).favoriteMinutes} min")
+            val labels = listeningWidgetLabels(
+                backMs = prefs.backMs,
+                forwardMs = prefs.forwardMs,
+                isPlaying = state.isPlaying,
+                timerMs = timer,
+                favoriteMinutes = container.listening.settings.value.routine(book?.id).favoriteMinutes,
+            )
             val buttons = listOf(R.id.back, R.id.toggle, R.id.forward, R.id.mark, R.id.timer)
             ids.forEach { id ->
                 val large = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= 125
@@ -98,7 +131,7 @@ class ListeningWidget : AppWidgetProvider() {
                     formatTime(position) + if (duration > 0) " / ${formatTime(duration)}" else "")
                 if (large && duration > 0) {
                     val left = app.storywire.player.ui.listeningTimeMs(duration - position, speed)
-                    views.setTextViewText(R.id.position, "${formatTime(left)} left · ${speed}×")
+                    views.setTextViewText(R.id.position, "${formatTime(left)} left · ${formatSpeed(speed)}")
                 }
                 views.setOnClickPendingIntent(R.id.open_book, open)
                 views.setViewVisibility(R.id.progress, if (large && duration > 0) View.VISIBLE else View.GONE)
@@ -119,7 +152,8 @@ class ListeningWidget : AppWidgetProvider() {
                     else views.setImageViewResource(R.id.cover, R.drawable.storywire_mark)
                 }
                 buttons.forEachIndexed { index, button ->
-                    views.setTextViewText(button, labels[index])
+                    views.setTextViewText(button, labels[index].text)
+                    views.setContentDescription(button, labels[index].description)
                     val intent = Intent(context, ListeningWidget::class.java).setAction(actions[index]).putExtra("book", book?.id)
                     views.setOnClickPendingIntent(button, if (book == null) open else PendingIntent.getBroadcast(context, index, intent, flags))
                 }
