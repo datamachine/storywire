@@ -70,10 +70,6 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun deleteBook(bookId: String) {
-        viewModelScope.launch { container.deleteBook(bookId) }
-    }
-
     internal val playback = BookLaunch(viewModelScope)
 
     fun playBook(book: Book) {

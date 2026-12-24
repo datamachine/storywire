@@ -74,7 +74,6 @@ class PreferencesStore(private val context: Context) {
 
     val defaultSpeed: Flow<Float> = context.settingsDataStore.data.map { it[Keys.DEFAULT_SPEED] ?: 1.0f }
 
-    val skipIntervalMs: Flow<Long> = context.settingsDataStore.data.map { it[Keys.SKIP_INTERVAL_MS] ?: 30_000L }
     val transport = context.settingsDataStore.data.map { prefs ->
         val back = prefs[Keys.SKIP_INTERVAL_MS] ?: 30_000L
         TransportSettings(
@@ -105,10 +104,6 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setDefaultSpeed(speed: Float) {
         context.settingsDataStore.edit { it[Keys.DEFAULT_SPEED] = speed }
-    }
-
-    suspend fun setSkipIntervalMs(ms: Long) {
-        context.settingsDataStore.edit { it[Keys.SKIP_INTERVAL_MS] = ms }
     }
 
     suspend fun setTheme(theme: ThemeMode) {
