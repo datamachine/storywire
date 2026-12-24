@@ -19,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Restore
@@ -28,12 +30,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +58,11 @@ import app.storywire.player.ui.formatTime
 import app.storywire.model.Book
 import app.storywire.model.ShakeSensitivity
 import app.storywire.model.ShakeSettings
+
+private const val SPEED_STEP = 5 // hundredths of normal speed
+
+internal fun adjacentSpeedHundredths(current: Int, increase: Boolean): Int =
+    if (increase) (current / SPEED_STEP + 1) * SPEED_STEP else (current - 1) / SPEED_STEP * SPEED_STEP
 
 internal val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
 internal val TIMER_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 60)
@@ -144,7 +159,44 @@ internal fun ChaptersDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun SpeedDialog(current: Float, bedtime: Boolean, onSelect: (Float?) -> Unit, onDismiss: () -> Unit) {
     OptionsSheet(if (bedtime) "Bedtime speed" else "Playback speed", onDismiss) {
-        OptionGrid(SPEED_OPTIONS, ::formatSpeed, { kotlin.math.abs(it - current) < 0.001f }, onSelect)
+        val range = if (bedtime) 50..300 else 25..400
+        var hundredths by remember { mutableIntStateOf((current * 100).roundToInt().coerceIn(range)) }
+        val label = formatSpeed(hundredths / 100f)
+        fun adjust(increase: Boolean) {
+            hundredths = adjacentSpeedHundredths(hundredths, increase).coerceIn(range)
+            onSelect(hundredths / 100f)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { adjust(increase = false) }, enabled = hundredths > range.first) {
+                Icon(Icons.Filled.Remove, "Decrease speed by 0.05×")
+            }
+            Text(label, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f))
+            IconButton(onClick = { adjust(increase = true) }, enabled = hundredths < range.last) {
+                Icon(Icons.Filled.Add, "Increase speed by 0.05×")
+            }
+        }
+        Column {
+            Slider(
+                value = hundredths.toFloat(),
+                onValueChange = { hundredths = it.roundToInt() },
+                onValueChangeFinished = { onSelect(hundredths / 100f) },
+                valueRange = range.first.toFloat()..range.last.toFloat(),
+                steps = (range.last - range.first) / SPEED_STEP - 1,
+                modifier = Modifier.semantics {
+                    contentDescription = "Adjust playback speed"
+                    stateDescription = label
+                },
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatSpeed(range.first / 100f))
+                Text(formatSpeed(range.last / 100f))
+            }
+        }
         TextButton(onClick = { onSelect(null) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(20.dp))
             Text(if (bedtime) "Use normal speed at bedtime" else "Use default speed for this book", Modifier.padding(start = 8.dp))

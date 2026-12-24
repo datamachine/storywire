@@ -275,7 +275,7 @@ fun PlayerScreen(
     if (showSpeed && b != null) {
         SpeedDialog(current = state.playbackSpeed, bedtime = bedtime?.speed != null, onSelect = { speed ->
             container.changeBookSpeed(b.id, speed)
-            showSpeed = false
+            if (speed == null) showSpeed = false
         }, onDismiss = { showSpeed = false })
     }
     if (showTimer && b != null) {

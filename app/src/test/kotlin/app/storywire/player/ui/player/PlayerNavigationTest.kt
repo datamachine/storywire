@@ -6,6 +6,14 @@ import org.junit.Test
 
 class PlayerNavigationTest {
     @Test
+    fun speedButtonsMoveToTheNextFiveHundredthsIncludingOlderSavedSpeeds() {
+        assertEquals(150, adjacentSpeedHundredths(145, increase = true))
+        assertEquals(140, adjacentSpeedHundredths(145, increase = false))
+        assertEquals(150, adjacentSpeedHundredths(149, increase = true))
+        assertEquals(145, adjacentSpeedHundredths(149, increase = false))
+    }
+
+    @Test
     fun overflowOffersBookmarksBeforeHistoryWhenABookIsLoaded() {
         assertEquals(
             listOf(PlayerOverflowAction.BOOKMARKS, PlayerOverflowAction.HISTORY,
