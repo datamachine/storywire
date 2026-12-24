@@ -84,6 +84,7 @@ The distribution check reads the release artifacts from the Gradle step.
 python3 -m unittest discover -s tools/e2e -p 'test_*.py'
 ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug :app:assembleRelease :app:bundleRelease
 python3 tools/check_distribution.py
+python3 tools/check_release_serializers.py
 ```
 
 For documentation changes, check links, verify commands against their source

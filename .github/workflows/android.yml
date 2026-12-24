@@ -33,3 +33,5 @@ jobs:
           :app:assembleRelease :app:bundleRelease
       - name: Check packaged licenses
         run: python3 tools/check_distribution.py
+      - name: Check minified release serializers
+        run: python3 tools/check_release_serializers.py
