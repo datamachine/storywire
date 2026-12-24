@@ -22,14 +22,17 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,11 +60,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.storywire.model.source.RemoteBrowseFilter
 import app.storywire.player.catalog.BookView
 import app.storywire.player.catalog.BrowseRequest
 import app.storywire.player.catalog.BrowseResult
@@ -75,7 +82,6 @@ import app.storywire.player.ui.components.SecondaryAction
 import app.storywire.player.ui.components.ShelfTabs
 import app.storywire.player.ui.formatDurationReadable
 import app.storywire.player.ui.library.LibrarySearchField
-import app.storywire.model.source.RemoteBrowseFilter
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -220,7 +226,7 @@ fun RemoteLibraryScreen(
                     state = grid,
                     columns = GridCells.Fixed(remoteLibraryGridColumnCount(maxWidth.value)),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -234,19 +240,41 @@ fun RemoteLibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (!personal) Picker(view.label, options, { it.label }, ::chooseMode)
-                                Picker(if (order == Order.DEFAULT) "Sort" else order.label,
-                                    if (directory) listOf(Order.DEFAULT, Order.TITLE, Order.COUNT) else Order.entries - Order.COUNT,
-                                    { if (directory && it == Order.TITLE) "Name A–Z" else it.label }) {
+                                if (!personal) {
+                                    BrowseMenu(
+                                        selected = view,
+                                        options = options,
+                                        label = { it.label },
+                                        modifier = Modifier.weight(1f),
+                                        select = ::chooseMode,
+                                    )
+                                }
+                                BrowseMenu(
+                                    selected = order,
+                                    options = if (directory) listOf(Order.DEFAULT, Order.TITLE, Order.COUNT)
+                                        else Order.entries - Order.COUNT,
+                                    label = { if (directory && it == Order.TITLE) "Name A–Z" else it.label },
+                                    icon = Icons.AutoMirrored.Filled.Sort,
+                                    placeholder = "Sort",
+                                    default = Order.DEFAULT,
+                                ) {
                                     order = it
                                     library.persist(sortKey, it)
                                     grid.requestScrollToItem(0)
                                 }
-                                if (!personal) Picker(if (filter == Selection.ALL) "Filter" else filter.label,
-                                    Selection.entries, { it.label }) {
-                                    filter = it
-                                    library.persist(filterKey, it)
-                                    grid.requestScrollToItem(0)
+                                if (!personal) {
+                                    BrowseMenu(
+                                        selected = filter,
+                                        options = Selection.entries,
+                                        label = { it.label },
+                                        icon = Icons.Filled.Tune,
+                                        placeholder = "Filter",
+                                        default = Selection.ALL,
+                                    ) {
+                                        filter = it
+                                        library.persist(filterKey, it)
+                                        grid.requestScrollToItem(0)
+                                    }
                                 }
                                 if (savedTab && view == BookView.LATER) QueueOptions(library)
                                 if (historyTab) Insights(container, books)
@@ -452,6 +480,58 @@ fun RemoteLibraryScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T : Any> BrowseMenu(
+    selected: T,
+    options: List<T>,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    placeholder: String = "",
+    default: T? = null,
+    select: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val active = selected != default
+    Box(modifier) {
+        TextButton(
+            onClick = { expanded = true },
+            contentPadding = PaddingValues(horizontal = 6.dp),
+        ) {
+            val tint = if (active || expanded) colors.primary else colors.onSurfaceVariant
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(19.dp), tint = tint)
+            }
+            Text(
+                text = if (active) label(selected) else placeholder,
+                modifier = Modifier.weight(1f, fill = false).padding(horizontal = 4.dp),
+                color = if (icon == null) colors.onSurface else tint,
+                style = if (icon == null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+            )
+            if (icon == null) {
+                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp), tint = tint)
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                DropdownMenuItem(
+                    modifier = Modifier.semantics { this.selected = isSelected },
+                    text = { Text(label(option)) },
+                    trailingIcon = {
+                        if (isSelected) Icon(Icons.Filled.Check, null, tint = colors.primary)
+                    },
+                    onClick = {
+                        expanded = false
+                        select(option)
+                    },
+                )
             }
         }
     }
