@@ -144,7 +144,8 @@ markers, these controls use individual files. Book time remaining appears separa
 The Chapter and Book rows update together once per listening second.
 Elapsed time follows the audio, so it can skip a second at faster speeds or
 repeat one at slower speeds. Remaining time counts down in listening time.
-Tap the speed in Now listening and drag the slider or tap **−** and **+** to
+Tap the speed in Now listening and drag the slider, tap a quick preset
+(**1×**, **1.25×**, **1.5×**, **1.75×** or **2×**), or tap **−** and **+** to
 set per-book speed from **0.25× to 4× in 0.05× steps** (**0.5× to 3×** during
 scheduled bedtime). Release the slider to apply. Choose **Use default speed for
 this book** to follow **Settings → Playback → Default speed** again. Turn on
@@ -199,9 +200,10 @@ to device defaults. Edit shake behavior in **Timer**.
 In **Timer**, choose a duration or stop at the end of the current chapter
 or one of the next two. Books without chapter markers use known part
 boundaries. A chapter stop follows the position through pauses and speed
-changes. Extending it switches to a timed countdown. With **Extend with
-headset** enabled, a Next media key event adds five minutes while the timer
-is active. Some controllers send a navigation command instead.
+changes. Extending it switches to a timed countdown. While a timer is active,
+tap **+5 min** in the timer menu to add five minutes without shaking the phone.
+With **Extend with headset** enabled, a Next media key event adds five minutes
+while the timer is active. Some controllers send a navigation command instead.
 
 **Timer** saves a separate position for this book. Shaking to extend keeps the
 original position. Audio fades over the last 30 seconds and pauses at expiry.
@@ -300,7 +302,9 @@ goal, listening profiles, book speeds and playback, sleep and appearance
 preferences. Keep the file private. It excludes credentials, audio, live timer
 state and connection settings. Choose a private on-device folder to enable
 weekly backups. Each run creates a new file. Stopping the schedule leaves
-existing files in place.
+existing files in place. Android cloud backup and device transfer are disabled
+for Storywire, so use this backup and restore flow to move records between
+devices.
 
 On a new phone, reimport local files and reconnect servers before restoring.
 Open the remote books you want to restore so their part information is cached.
