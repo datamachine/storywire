@@ -215,7 +215,7 @@ fun BookDetailsScreen(
 }
 
 @Composable
-private fun BookDetailsContent(
+internal fun BookDetailsContent(
     onLibraryGroup: (BookView, String) -> Unit,
     library: ListeningCatalog,
     book: Book,
