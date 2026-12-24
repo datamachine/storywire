@@ -8,16 +8,18 @@
     <path android:strokeColor="@color/storywire_cobalt" android:strokeWidth="3.4"
         android:strokeLineJoin="round"
         android:pathData="M18,24 L11.5,22.5 V77 Q36,76 50,87 M50,87 Q36,72 18,70 V16 Q39,19 50,34 V87" />
-    <!-- Three concentric strokes form the S and keep its counters legible in both themes. -->
-    <path android:strokeColor="@color/storywire_ink" android:strokeWidth="17"
-        android:pathData="M62,24 C53,12 34,19 34,33 C34,45 43,48 51,50 C70,54 69,75 50,80" />
-    <path android:strokeColor="@color/storywire_canvas" android:strokeWidth="10.6"
-        android:pathData="M62,24 C53,12 34,19 34,33 C34,45 43,48 51,50 C70,54 69,75 50,80" />
-    <path android:strokeColor="@color/storywire_coral" android:strokeWidth="3.4"
-        android:pathData="M62,24 C53,12 34,19 34,33 C34,45 43,48 51,50 C70,54 69,75 50,80" />
     <path android:strokeColor="@color/storywire_coral" android:strokeWidth="3.4"
         android:strokeLineJoin="round"
-        android:pathData="M50,34 Q61,20 82,16 V70 Q76,70 71,72 M82,24 L88.5,22.5 V77 Q75,76 67,79" />
+        android:pathData="M82,20 V70 Q76,70 66,74 M82,24 L88.5,22.5 V77 Q75,76 62,80" />
+    <!-- Three concentric strokes form the S and keep its counters legible in both themes. -->
+    <path android:strokeColor="@color/storywire_ink" android:strokeWidth="17"
+        android:pathData="M62,24 C53,12 34,19 34,33 C34,45 43,48 51,50 C70,54 69,81.2 50,81.2" />
+    <path android:strokeColor="@color/storywire_canvas" android:strokeWidth="10.6"
+        android:pathData="M62,24 C53,12 34,19 34,33 C34,45 43,48 51,50 C70,54 69,81.2 50,81.2" />
+    <path android:strokeColor="@color/storywire_coral" android:strokeWidth="3.4"
+        android:pathData="M62,24 C53,12 34,19 34,33 C34,45 43,48 51,50 C70,54 69,81.2 50,81.2" />
     <path android:strokeColor="@color/storywire_ink" android:strokeWidth="3.4"
-        android:strokeLineCap="round" android:pathData="M50,73 V88 Q63,83 69,71" />
+        android:strokeLineCap="round" android:pathData="M50,74.4 V88" />
+    <path android:strokeColor="@color/storywire_coral" android:strokeWidth="3.4"
+        android:strokeLineJoin="round" android:pathData="M50,34 Q61,20 82,16 V22" />
 </vector>
