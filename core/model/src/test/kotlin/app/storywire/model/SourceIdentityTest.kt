@@ -30,6 +30,18 @@ class SourceIdentityTest {
     }
 
     @Test
+    fun `identical item and audio file ids stay distinct across libraries on one account`() {
+        val first = SourceBookRef(account, libraryId = "library-1", itemId = "item-1")
+        val second = first.copy(libraryId = "library-2")
+
+        assertNotEquals(SourceIdentity.bookId(first), SourceIdentity.bookId(second))
+        assertNotEquals(
+            SourceIdentity.partId(SourcePartRef(first, audioFileId = "file-1")),
+            SourceIdentity.partId(SourcePartRef(second, audioFileId = "file-1")),
+        )
+    }
+
+    @Test
     fun `part identity includes stable audio file coordinate but no endpoint`() {
         val ref = SourcePartRef(
             book = SourceBookRef(account, "library-1", "item-1"),
