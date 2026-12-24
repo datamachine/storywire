@@ -1,24 +1,25 @@
-# Storywire testing and evaluation guide
+# Storywire testing guide
 
-Start with a phone and the [hands-on test cases](evaluation.md) if you already have the app.
-For a source build, follow the commands below. Use the [listening guide](listening.md)
-for feature behavior and the [release checklist](releases.md) for packaging and signing.
+Use the [quick check](#quick-check) for a 15-minute smoke test on a phone, the
+automated commands below for source builds, and the
+[physical device & release checks](#physical-device-and-release-checks) before
+shipping a release. See the [listening guide](listening.md) for feature
+behavior and the [release checklist](releases.md) for packaging and signing.
 
 ## Choose a run
 
-| Goal | Run | Evidence |
-| --- | --- | --- |
-| Try a build in about 15 minutes | [Quick check](#quick-check) with two local books | Record the position before and after restart, time to first audio and any stumbling blocks |
-| Review a change | Local checks, affected module tests, relevant hands-on cases and a neighboring feature | Failing example on the previous build and passing replay on the candidate |
-| Evaluate a release | All applicable rows of the [test plan](evaluation.md), including upgrade, both providers and physical devices | One [results sheet](evaluation.csv) per build and device, defect references and a [decision](evaluation.md#release-decision) |
-| Check longer runs | Start a weekly backup, cleanup test and long listening session early | Before and after inventories, elapsed time, storage and battery measurements |
+| Goal | Run |
+| --- | --- |
+| Try a build in about 15 minutes | [Quick check](#quick-check) with two local books |
+| Verify a code change | [Build and automated checks](#build-and-automated-checks), affected module tests, and a targeted manual check |
+| Exercise storage, Media3 and UI end-to-end | [Android instrumentation](#android-instrumentation) and the [full emulator workflow](#full-emulator-workflow) |
+| Qualify a release | Automated checks, [physical device & release checks](#physical-device-and-release-checks), and [Plex listening checks](plex-listening-checks.md) |
 
 **Protect your library.** Use a disposable installation, test accounts and media
 you may copy. Keep real listening data, credentials and production downloads
-out of the test environment. A ZIP excludes audio. Keep original files and
-an untouched copy of any backup separately. Use a second disposable
-installation for restore tests. Upgrades need an installation with existing
-state, so run them separately from clean-install tests.
+out of the test environment. A ZIP backup excludes audio; keep original files
+and an untouched copy of any backup separately. Run fresh-restore and in-place
+upgrade tests on separate disposable installations.
 
 ## Quick check
 
@@ -30,12 +31,11 @@ title. Disable context rewind, queue automation and audio effects. Start at 1×.
 3. Save a bookmark. Change to 1.5×, lock the screen and pause from the media controls. Note title, part, position and speed.
 4. Close and reopen the app. Resume in the same part within five seconds of the paused position. Revisit the bookmark and check the phrase.
 5. Inspect the second book while the first plays. Switch deliberately, then return. Verify separate positions, speeds and bookmarks.
-6. On a book with more than six minutes left, start a five-minute timer. Check the fade, pause and **Find my place**. Dismiss the choices once before selecting a recovery point.
+6. On a book with more than six minutes left, start a five-minute timer. Check the fade, pause and **Find my place** (**After your timer**). Tap **Close** once before reopening it to select a recovery point.
 7. If testing a server, verify a downloaded book, turn off all networking, reopen the app and play another part. A cached cover alone proves nothing about audio availability.
 
 Stop and preserve evidence for wrong-book playback, data loss, unexpected
-audio after a stop, or a failed offline start. Record unavailable steps as
-blocked. The quick check alone cannot qualify a release.
+audio after a stop, or a failed offline start.
 
 ## Record the environment
 
@@ -139,8 +139,11 @@ staged on the target and still clears app data.
 ### App tests with a real fixture
 
 Use the exact displayed title. Replace `FoundationBook` if using your own
-test folder. The suite plays the fixture, exercises autoplay and restores
-test data. Keep test accounts disconnected for this step.
+test folder. The suite exercises history jumps (`HistoryJumpTest`), previews,
+bedtime routines and chapter stops (`ListeningRoutineTest`), queue autoplay
+(`QueuePlaybackTest`), backups and Android Auto (`ListeningIntegrationTest`),
+and download verification (`DownloadVerificationTest`), then restores test data.
+Keep test accounts disconnected for this step.
 
 ```sh
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
@@ -156,25 +159,35 @@ successfully. A Gradle alternative for an already populated disposable
 device is `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.fixtureTitle=BookC`
 when the unique title is BookC.
 
-## Provider and physical device checks
+## Physical device and release checks
 
-The optional live Audiobookshelf test logs in, browses the first library,
-opens a playable item, probes byte ranges, refreshes credentials and logs out.
-Use a dedicated account with a playable first item. Supply `ABS_TEST_URL`,
-`ABS_TEST_USERNAME` and `ABS_TEST_PASSWORD` through a private environment.
-Prefer HTTPS. The explicit `ABS_TEST_ALLOW_HTTP=true` option is for isolated
-test networks. Avoid putting secrets in shell history, screenshots or reports.
+Emulators and CI cannot establish hardware, audio or upgrade behavior. Before
+a release, exercise the areas below on at least one physical phone (plus a
+minimum-API target when testing storage or permission changes):
+
+- **Audio quality:** Compare **Original**, **Bedtime**, **Driving**, **Study** and **One earbud** on real speech and stereo audio. Check for clipping, pumping, dropped syllables or sudden volume jumps across part boundaries and timer fades.
+- **Motion & bedtime:** With the screen off, test **Shake to extend** (sensitivity, vibration, 30-second shake-to-resume grace window and bedside stillness for false triggers), **Scheduled bedtime** (dimming, speed and player-only volume without changing system volume) and **Chapter/part-end** sleep stops.
+- **Interruptions & Bluetooth:** Test audio-focus interruptions, wired headset unplug, **Skip by time** headset buttons, **Extend with headset** during a timer and Android 13+ **Resume on Bluetooth** reconnect within five minutes.
+- **Providers & offline:** Run the [Plex walkthrough](plex-listening-checks.md) and equivalent Audiobookshelf checks—streaming, mid-stream download handoff, airplane-mode restart, **Check travel readiness** and account removal preserving verified downloads.
+- **History & recovery:** Test the in-player **Undo** bar, 12-second inline **Preview** while playing (confirming saved position stays unchanged), **Go** (opening paused) and **Clear history…** (confirming bookmarks and current position survive).
+- **Backup & upgrade:** Create a full ZIP backup, inspect it locally to confirm credentials and audio are absent, and restore on a fresh install. Install the candidate over the previous signed build and verify progress, records and downloads survive offline.
+- **Accessibility & layouts:** Spot-check TalkBack, 200% font scale, light/dark themes, landscape/tablet layouts and the resizable home widget.
+
+### Optional live Audiobookshelf test
+
+The opt-in live test logs in, browses the first library, opens a playable item,
+probes byte ranges, refreshes credentials and logs out. Use a dedicated test
+account with a playable first item. Supply `ABS_TEST_URL`, `ABS_TEST_USERNAME`
+and `ABS_TEST_PASSWORD` through a private environment. Prefer HTTPS;
+`ABS_TEST_ALLOW_HTTP=true` is only for isolated test networks. Avoid putting
+secrets in shell history, screenshots or reports.
 
 ```sh
 ./gradlew :data:remote:testDebugUnitTest --tests '*AudiobookshelfLiveTest' --rerun-tasks
 unset ABS_TEST_URL ABS_TEST_USERNAME ABS_TEST_PASSWORD ABS_TEST_ALLOW_HTTP
 ```
 
-An absent URL skips this test. Confirm execution in the XML report. Run the
-[provider cases](evaluation.md#providers-and-offline-playback) on each
-provider and use the [Plex walkthrough](plex-listening-checks.md) for
-additional detail. One phone with multiple test connections is sufficient
-to check identity isolation. No cross-device progress synchronization is expected.
+An absent URL skips this test. Confirm execution in the XML report.
 
 ## Diagnose a failure
 

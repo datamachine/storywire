@@ -1,5 +1,7 @@
 # Listening with Storywire
 
+[Connect your books](#connect-your-books) · [Find your next book](#find-your-next-book) · [Listening profiles](#listening-profiles) · [Speed and place recovery](#adjust-speed-and-recover-your-place) · [Sleep and bedtime](#sleep-and-bedtime) · [Offline listening](#switch-books-and-listen-offline) · [Devices and widgets](#headsets-android-auto-and-the-home-screen) · [Backups](#protect-listening-records)
+
 ## Connect your books
 
 On a new installation, use the buttons on Home. To add another source later,
@@ -7,7 +9,7 @@ use **+** on Home or **Settings → Manage remote sources**.
 
 | Source | Setup |
 | --- | --- |
-| Local files | Select an audiobook or a folder in the Android picker. Grant access and keep the original files in place. Number tracks in playback order. |
+| Local files | Select an audiobook or a folder in the Android picker (MP3, M4A, M4B, AAC, OGG, OPUS, FLAC, WAV). Grant access and keep the original files in place. Number tracks in playback order. |
 | Plex | Choose **Connect Plex**, authorize in the browser and select a server. If the tab stays open, close it to return. Enable the music library that holds your audiobooks, then choose **Open library**. |
 | Audiobookshelf | Enter the server URL and your account credentials. Select the libraries you want to browse. |
 
@@ -23,9 +25,14 @@ Prefer HTTPS. An HTTP connection can expose credentials and audio in transit.
 
 ## Find your next book
 
-Use the view menu at the top of Library. Search within a directory or use
-**A–Z** to jump to a letter. Tap a group to see its books. Back returns to the
-directory. The app remembers the view and its sort and filter choices.
+Use the search bar on Home to search across local and enabled remote books by
+title, author, series, narrator, genre, collection, tag, shelf or release year.
+Title matches and downloaded copies appear first.
+
+Use the view menu at the top of Library to browse by directory or shelf. Search
+within a directory or use **A–Z** to jump to a letter. Tap a group to see its
+books. Back returns to the directory. The app remembers the view and its sort
+and filter choices.
 
 On book details, tap the author or series name to see matching books in Library.
 The series number shows the book’s place in the series.
@@ -107,7 +114,7 @@ The Today view lets you save a daily goal in minutes. Clear it to disable it.
 - Plex series come from numbered sort or display titles such as `Northern Lights, Book 10 - First Snow`. Dated issues can group by publication.
 - Some Plex audiobook agents put narrators in Style tags. Storywire reads those tags, album collections and smart collections with one album mood rule. More complex smart rules are unsupported.
 - A book can appear in several genres. Books with no genre appear in Uncategorized.
-- Chapter support varies by file. When embedded chapters are unavailable, a multi-file book can still use parts.
+- Chapter support varies by file. Storywire extracts embedded M4B/ID3 chapter markers on local import and also reads them during playback of single-file remote or offline books when the server does not supply chapters. Without chapter markers, a multi-file book uses parts.
 
 ## Listening profiles
 
@@ -137,15 +144,21 @@ markers, these controls use individual files. Book time remaining appears separa
 The Chapter and Book rows update together once per listening second.
 Elapsed time follows the audio, so it can skip a second at faster speeds or
 repeat one at slower speeds. Remaining time counts down in listening time.
-Tap the speed in Now listening and drag the slider. Release to apply the
-speed. The slider and **−** and **+** buttons use 0.05× steps. Choose **Use
-default speed for this book** to follow Settings again. Remaining time reflects
-playback speed. Turn on **Settings → Playback → Show finish times** to see when
-the current chapter or part and the whole book will finish. Estimates assume
-continuous playback at the current speed and hide when paused. This setting
-is off by default.
+Tap the speed in Now listening and drag the slider or tap **−** and **+** to
+set per-book speed from **0.25× to 4× in 0.05× steps** (**0.5× to 3×** during
+scheduled bedtime). Release the slider to apply. Choose **Use default speed for
+this book** to follow **Settings → Playback → Default speed** again. Turn on
+**Settings → Playback → Show finish times** to see when the current chapter or
+part and the whole book will finish. Estimates assume continuous playback at
+the current speed and hide when paused. This setting is off by default.
 
-After an accidental seek, open **Now Playing options → Listening history**.
+Immediately after scrubbing, skipping, jumping to a chapter or part, context
+rewinding, using sleep recovery or seeking from external controls, a temporary
+**Undo** bar appears in Now listening. Tap **Undo** to return to your prior
+position and playback state. The bar stays visible longer if Android
+accessibility timeouts are extended.
+
+For older moves, open **Now Playing options → Listening history**.
 **Saved positions** opens first. When the latest position change can be
 reversed, the **Previous position** card shows where you moved from and to.
 Tap **Go back to …** to return there; the player opens paused and the move is
@@ -163,7 +176,7 @@ sessions; bookmarks and your current listening position stay. Listening
 insights no longer include the cleared sessions.
 
 Removed books keep their history in **Settings → Saved records**. Open a saved
-record to review it, or choose **Relink book** to enable preview and Go to.
+record to review it, or choose **Relink book** to enable preview and **Go**.
 
 Context rewind is on by default and can be turned off in Settings. It replays
 10 seconds after a break of at least five minutes and under an hour, 30 seconds
@@ -173,8 +186,8 @@ complete.
 
 ## Sleep and bedtime
 
-Open **Settings → Bedtime defaults** to set local start and end hours,
-player brightness, speed and volume. The schedule can span midnight.
+Open **Settings → Playback → Bedtime defaults** to set local start and end
+hours, player brightness, speed and volume. The schedule can span midnight.
 It applies automatically during those hours and leaves phone volume alone.
 Start a sleep timer separately when you want playback to stop.
 
@@ -200,8 +213,8 @@ or add 5, 10 or 15 minutes to the time left. Give the phone a quick back-and-for
 shake. Choose Low sensitivity for a firmer shake or High for a lighter one.
 Enable **Vibrate on extension** for a short pulse when a shake or headset
 button extends the timer. Android notification vibration settings and Do Not
-Disturb can silence it. These choices are
-saved for future timers. Changes made during a countdown apply to the next timer.
+Disturb can silence it. These choices are saved for future timers. Changes made
+during a countdown apply to the next timer.
 
 **Shake to resume within 30 seconds** is optional. If the timer paused playback,
 a shake during that window resumes the same book and starts the selected extension.
@@ -218,7 +231,7 @@ positions are separate from exported bookmarks and history.
 
 ## Switch books and listen offline
 
-Choose **Play** or **Resume listening** in book details. Use the mini-player to
+Choose **Play** or **Resume** in book details. Use the mini-player to
 return to the active book. Its progress bar on book details follows live playback.
 Tap the bar or elapsed time to open the player without changing playback.
 Tapping another book’s saved progress resumes that book in the player.
@@ -236,8 +249,8 @@ In Downloads or book details, choose **Delete partial download** to discard an
 unfinished transfer and keep your listening progress. Deleting local audio
 works while signed out. If a transfer needs fresh credentials, **Sign in to
 continue download** opens the provider’s sign-in flow. After signing in,
-choose **Resume download**. For a queued download
-or one waiting for Wi-Fi, choose **Cancel download**. The player uses verified local audio first.
+choose **Resume download**. For a queued download or one waiting for Wi-Fi,
+choose **Cancel download**. The player uses verified local audio first.
 Cached titles and covers alone do not provide offline audio. When a download
 finishes during direct playback, the player switches to the verified files
 at the current read position. This works while the network is still available.
@@ -256,34 +269,38 @@ downloads can remain separate. Removing a connection leaves the server's files i
 
 ## Headsets, Android Auto and the home screen
 
-Set **Skip back** and **Skip forward** separately in Settings. Enable **Headset
-next and previous skip by time** to use those intervals instead of part changes.
-The context rewind setting also applies after eligible audio focus interruptions.
+Set **Skip back** and **Skip forward** separately in **Settings → Playback**.
+Enable **Skip by time** to use headset next and previous buttons for those
+intervals instead of part changes. The context rewind setting also applies
+after eligible audio focus interruptions.
 
-On Android 13 or later, you can opt into Bluetooth resume. After a disconnect
-pauses playback, the same identifiable audio output must return within five
-minutes with the same book loaded. If Android hides the route or the player
-is no longer ready, press Play yourself.
+On Android 13 or later, you can opt into **Resume on Bluetooth**. After a
+disconnect pauses playback, the same identifiable audio output must return
+within five minutes with the same book loaded. If Android hides the route or
+the player is no longer ready, press Play yourself.
 
 Android Auto offers Continue Listening, Downloads, Listen Later, Favorites,
 Recently Added, Authors and Series. A Bookmark action is available on hosts
-that display custom controls. The phone manages playback and downloads.
+that display custom controls. Voice search intents (`MEDIA_PLAY_FROM_SEARCH`)
+resume the last book when no query is given or start a unique matching title.
+The phone manages playback and downloads.
 
 Add **Storywire** through your launcher's widget picker. Tap the title to open
 the app. The controls skip, play or pause, save a bookmark and toggle a
-timer. It defaults to 15 minutes. Change **Widget timer** in bedtime defaults or book preferences. Resize vertically to show artwork, a progress bar and remaining listening
-time at the selected speed.
+timer. It defaults to 15 minutes. Change **Widget timer** in bedtime defaults
+or book preferences. Resize vertically to show artwork, a progress bar and
+remaining listening time at the selected speed.
 
 ## Protect listening records
 
 Use **Settings → Backup and restore → Back up** to save a ZIP with positions,
 queue, favorites, personal shelves, smart filters, reviews, ratings, tags,
 series corrections, edition groups, story notes, bookmarks, history, daily
-goal, listening profiles, book speeds and playback, sleep and
-appearance preferences. Keep the file private. It excludes credentials,
-audio, live timer state and connection settings. Choose a private on-device
-folder to enable weekly backups. Each run creates a new file. Stopping the
-schedule leaves existing files in place.
+goal, listening profiles, book speeds and playback, sleep and appearance
+preferences. Keep the file private. It excludes credentials, audio, live timer
+state and connection settings. Choose a private on-device folder to enable
+weekly backups. Each run creates a new file. Stopping the schedule leaves
+existing files in place.
 
 On a new phone, reimport local files and reconnect servers before restoring.
 Open the remote books you want to restore so their part information is cached.
@@ -294,10 +311,11 @@ server address can prevent a match if no stable server identifier is available.
 
 Saved lists and story notes merge. Select the settings restore option to
 restore audio choices. Existing book profiles and same-name smart shelves take
-priority. Queue automation stays local to each installation. Existing positions and preferences are kept unless you select
-their replacement options. Applying a position for the loaded book stops
-playback. Unmatched positions are skipped. Review unlinked bookmarks and
-history in **Saved records**. Keep your ZIP so you can retry after adding books.
+priority. Queue automation stays local to each installation. Existing positions
+and preferences are kept unless you select their replacement options. Applying
+a position for the loaded book stops playback. Unmatched positions are skipped.
+Review unlinked bookmarks and history in **Saved records**. Keep your ZIP so
+you can retry after adding books.
 
 **Export** and **Import** still support records-only JSON files. They do not
 replace playback progress or preferences.

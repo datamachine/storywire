@@ -1,15 +1,18 @@
 # Plex listening checks
 
-Use a test library with a single-file audiobook and a multi-disc book. Record the phone model, Android version, build, and observed playback positions. Keep credentials and server addresses out of reports.
+Use a test library with a single-file M4B audiobook (with embedded chapters)
+and a multi-disc book. Record the phone model, Android version, build, and
+observed playback positions. Keep credentials and server addresses out of reports.
 
-## Offline playback and resume
+## Offline playback, chapters and resume
 
 1. From an empty library, choose **Connect Plex**. Sign in, select a server, enable a library, and open both titles from **Library**.
-2. Download both books. Interrupt one transfer by disabling networking, then reconnect and verify the transfer resumes and completes.
-3. Enable airplane mode and turn off Wi-Fi. Close the app and reopen it. Start each download without contacting Plex or signing in again.
-4. Play across a disc boundary with the screen locked. Pause with headset controls. Record the part, whole-book position, and speed.
-5. With context rewind disabled, force-stop the paused app and reopen offline. Resume within five seconds of the recorded position in the correct part. Repeat after a reboot.
-6. Reconnect to Plex and refresh the library. Verify that both downloads remain playable and progress stays intact.
+2. Start streaming the single-file M4B and confirm its embedded chapters appear in Now listening and persist in Book details. While streaming the multi-disc book, start its download and confirm playback continues seamlessly into local audio once verification finishes.
+3. Download both books. Interrupt one transfer by disabling networking, then reconnect and verify the transfer resumes and completes.
+4. Enable airplane mode and turn off Wi-Fi. Close the app and reopen it. Start each download without contacting Plex or signing in again.
+5. Play across a disc boundary with the screen locked. Pause with headset controls. Record the part, whole-book position, and speed.
+6. With context rewind disabled, force-stop the paused app and reopen offline. Resume within five seconds of the recorded position in the correct part. Repeat after a reboot.
+7. Reconnect to Plex and refresh the library. Verify that both downloads remain playable, embedded chapters stay intact, and progress is unchanged.
 
 ## Switching books on two phones
 
