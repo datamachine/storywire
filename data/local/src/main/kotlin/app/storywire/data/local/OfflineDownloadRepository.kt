@@ -15,6 +15,9 @@ import app.storywire.model.PlaybackResource
 import app.storywire.model.source.SourcePartRef
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -194,8 +197,11 @@ class RoomOfflineDownloadRepository(
     }
 
     override suspend fun remove(bookId: String) {
-        dao.delete(bookId)
-        fileStore.deleteBook(bookId)
+        withContext(Dispatchers.IO + NonCancellable) {
+            // Downloads recalculates storage when Room publishes the row deletion.
+            fileStore.deleteBook(bookId)
+            dao.delete(bookId)
+        }
     }
 
     override suspend fun deleteForAccount(connectionId: String) {

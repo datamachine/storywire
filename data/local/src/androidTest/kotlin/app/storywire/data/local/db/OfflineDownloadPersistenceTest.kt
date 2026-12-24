@@ -89,6 +89,34 @@ class OfflineDownloadPersistenceTest {
     }
 
     @Test
+    fun removingPausedDownloadFreesPartialFilesAndKeepsListeningProgress() = runBlocking {
+        val catalog = database.catalogDao()
+        val progress = ProgressEntity("paused", 400L, 1_000L, isComplete = false, updatedAtMs = 1L)
+        catalog.upsertBook(book("paused"))
+        catalog.upsertProgress(progress)
+        val row = download("paused", OfflineDownloadState.PAUSED.name)
+        database.downloadDao().upsertBook(row)
+        val root = File(
+            ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir,
+            "offline-persistence-${System.nanoTime()}",
+        )
+        try {
+            val files = OfflineDownloadFileStore(root)
+            val repository = RoomOfflineDownloadRepository(database.downloadDao(), files)
+            files.writeAt(files.partialFile(row.bookId, row.generation, 0), 0L, ByteArray(8192))
+            assertEquals(8192L, repository.offlineBytes())
+
+            repository.remove(row.bookId)
+
+            assertEquals(0L, repository.offlineBytes())
+            assertEquals(null, repository.find(row.bookId))
+            assertEquals(progress, catalog.bookWithRelations(row.bookId)?.progress?.single())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun disconnectCleanupKeepsCompletedDownloadsAndRemovesIncompleteOnes() = runBlocking {
         database.catalogDao().upsertBook(book("complete"))
         database.catalogDao().upsertBook(book("queued"))

@@ -20,7 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -67,8 +68,10 @@ import app.storywire.model.Book
 import app.storywire.model.BookMath
 import app.storywire.model.OfflineDownload
 import app.storywire.model.OfflineDownloadState
+import app.storywire.player.ui.downloads.DeletePartialDownloadButton
 import app.storywire.player.ui.downloads.downloadAction
 import app.storywire.player.ui.downloads.downloadStatus
+import app.storywire.player.ui.downloads.offlineCopyLabel
 import app.storywire.player.ui.downloads.formatOfflineBytes
 import app.storywire.player.ui.downloads.rememberDownloadStartAction
 import app.storywire.player.ui.player.PlaybackAction
@@ -159,7 +162,8 @@ fun BookDetailsScreen(
             }
         } else {
             val pauseDownload: () -> Unit = { vm.pauseDownload() }
-            val downloadAction: () -> Unit = when (download?.state) {
+            val currentDownload = download
+            val downloadAction: () -> Unit = when (currentDownload?.state) {
                 OfflineDownloadState.QUEUED,
                 OfflineDownloadState.WAITING_FOR_WIFI,
                 -> cancelDownload
@@ -343,7 +347,9 @@ private fun BookDetailsContent(
                             }
                         }
                     }
-                    if (book.sourceRef != null && download != null) {
+                    if (book.sourceRef != null && download?.state == OfflineDownloadState.DOWNLOADED) {
+                        OfflineCopyRow(download, onRemoveDownload)
+                    } else if (book.sourceRef != null && download != null) {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val action = downloadAction(download.state)
                             val totalBytes = download.totalBytes
@@ -362,25 +368,20 @@ private fun BookDetailsContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            if (totalBytes == null && download.bytesDownloaded == 0L &&
+                                download.state !in setOf(OfflineDownloadState.VERIFYING, OfflineDownloadState.REMOVING)
+                            ) {
+                                Text(downloadStatus(download.state, download.errorMessage), style = MaterialTheme.typography.bodySmall)
+                            }
                             when (download.state) {
-                                OfflineDownloadState.DOWNLOADED -> {
-                                    Text(
-                                        "Available for offline playback",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(top = 8.dp),
-                                    )
-                                    TextButton(onClick = onRemoveDownload) {
-                                        Text("Remove download")
-                                    }
-                                }
                                 OfflineDownloadState.REMOVING,
                                 OfflineDownloadState.VERIFYING,
                                 -> Text(action, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                else -> FilledTonalButton(onClick = onDownloadAction, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
+                                else -> FilledTonalButton(onClick = onDownloadAction, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.small) {
                                     Text(action)
                                 }
                             }
+                            DeletePartialDownloadButton(download, onRemoveDownload)
                         }
                     }
                     FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (compact) 2 else 4) {
@@ -470,6 +471,42 @@ private fun BookDetailsContent(
                 HorizontalDivider()
             }
         }
+    }
+}
+
+@Composable
+private fun OfflineCopyRow(download: OfflineDownload, onRemove: () -> Unit) {
+    var confirmRemoval by remember(download.bookId, download.generation) { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.CheckCircle, null, Modifier.size(20.dp), tint = color)
+        Text(
+            offlineCopyLabel(download.bytesDownloaded),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
+        )
+        IconButton(onClick = { confirmRemoval = true }) {
+            Icon(Icons.Outlined.DeleteOutline, "Remove download", tint = color)
+        }
+    }
+    if (confirmRemoval) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoval = false },
+            title = { Text("Remove download?") },
+            text = { Text("This removes the offline audio from this device. Your listening progress will be kept.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoval = false
+                    onRemove()
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text("Cancel") } },
+        )
     }
 }
 

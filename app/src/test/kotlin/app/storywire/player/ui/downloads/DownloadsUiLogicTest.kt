@@ -6,6 +6,21 @@ import org.junit.Test
 
 class DownloadsUiLogicTest {
     @Test
+    fun partialTransfersOfferDeletionAlongsidePauseResumeRetryOrSignIn() {
+        assertEquals(
+            setOf(
+                OfflineDownloadState.DOWNLOADING,
+                OfflineDownloadState.PAUSED,
+                OfflineDownloadState.FAILED,
+                OfflineDownloadState.NEEDS_SIGN_IN,
+            ),
+            OfflineDownloadState.entries.filter(::showDeletePartialDownload).toSet(),
+        )
+        assertEquals("Cancel download", downloadAction(OfflineDownloadState.QUEUED))
+        assertEquals("Cancel download", downloadAction(OfflineDownloadState.WAITING_FOR_WIFI))
+    }
+
+    @Test
     fun missingDownloadOffersDownloadAction() {
         assertEquals("Download", downloadAction(null))
     }
@@ -33,6 +48,13 @@ class DownloadsUiLogicTest {
     @Test
     fun signInStateExplainsRequiredRecovery() {
         assertEquals("Sign in to continue download", downloadAction(OfflineDownloadState.NEEDS_SIGN_IN))
+        assertEquals("Download paused", downloadStatus(OfflineDownloadState.NEEDS_SIGN_IN, "Reconnect Remote source to continue."))
+    }
+
+    @Test
+    fun offlineCopyShowsOneStatusWithSizeWhenKnown() {
+        assertEquals("Available offline · 512 B", offlineCopyLabel(512L))
+        assertEquals("Available offline", offlineCopyLabel(0L))
     }
 
     @Test

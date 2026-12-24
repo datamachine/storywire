@@ -3,7 +3,7 @@ package app.storywire.player.ui.downloads
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +42,7 @@ import app.storywire.player.ui.components.CoverImage
 import app.storywire.player.ui.components.EmptyListMessage
 import app.storywire.player.ui.components.PrimaryAction
 import app.storywire.player.ui.components.SecondaryAction
+import app.storywire.model.OfflineDownload
 import app.storywire.model.OfflineDownloadState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,7 +51,7 @@ fun DownloadsScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onBookClick: (String) -> Unit = {},
-    onOpenSettings: () -> Unit = {},
+    onOpenSettings: () -> Unit,
 ) {
     val vm: DownloadsViewModel = viewModel(factory = DownloadsViewModel.factory)
     val items = vm.items.collectAsStateWithLifecycle().value
@@ -98,10 +100,11 @@ fun DownloadsScreen(
                 item {
                     val ready = items.filter { it.download.state == OfflineDownloadState.DOWNLOADED }
                     val duration = ready.sumOf { it.book?.totalDurationMs?.coerceAtLeast(0L) ?: 0L }
-                    val bytes = ready.sumOf { it.download.bytesDownloaded }
-                    Text("Downloaded · ${ready.size} books", style = MaterialTheme.typography.titleMedium)
-                    Text("${app.storywire.player.ui.formatDurationReadable(duration)} audio · ${formatOfflineBytes(bytes)} complete")
-                    Text("${formatOfflineBytes(storage.offlineBytes - bytes)} partial and temporary files")
+                    val count = if (ready.size == 1) "1 book" else "${ready.size} books"
+                    Text("Downloaded · $count", style = MaterialTheme.typography.titleMedium)
+                    if (duration > 0L) {
+                        Text("${app.storywire.player.ui.formatDurationReadable(duration)} of audio")
+                    }
                     Text(
                         storageSummary,
                         style = MaterialTheme.typography.bodySmall,
@@ -174,13 +177,14 @@ private fun DownloadRow(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                 )
                 Text(
-                    downloadStatus(download.state, download.errorMessage),
+                    if (download.state == OfflineDownloadState.DOWNLOADED) offlineCopyLabel(download.bytesDownloaded)
+                    else downloadStatus(download.state, download.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (download.state == OfflineDownloadState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        if (totalBytes != null && totalBytes > 0L) {
+        if (download.state != OfflineDownloadState.DOWNLOADED && totalBytes != null && totalBytes > 0L) {
             LinearProgressIndicator(
                 progress = { (download.bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
@@ -188,21 +192,51 @@ private fun DownloadRow(
         } else if (download.state == OfflineDownloadState.DOWNLOADING) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val actionModifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
             when (download.state) {
                 OfflineDownloadState.DOWNLOADED -> {
-                    PrimaryAction(onClick = { onBookClick(download.bookId) }) { Text("Open") }
-                    SecondaryAction(onClick = { vm.remove(item) }) { Text("Remove") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrimaryAction(onClick = { onBookClick(download.bookId) }, modifier = Modifier.weight(1f)) { Text("Open") }
+                        SecondaryAction(onClick = { vm.remove(item) }, modifier = Modifier.weight(1f)) { Text("Remove") }
+                    }
                 }
                 OfflineDownloadState.QUEUED,
                 OfflineDownloadState.WAITING_FOR_WIFI,
-                -> SecondaryAction(onClick = cancel) { Text(downloadAction(download.state)) }
-                OfflineDownloadState.DOWNLOADING -> SecondaryAction(onClick = { vm.pause(item) }) { Text(downloadAction(download.state)) }
-                OfflineDownloadState.PAUSED -> PrimaryAction(onClick = resume) { Text(downloadAction(download.state)) }
-                OfflineDownloadState.FAILED -> PrimaryAction(onClick = retry) { Text(if (download.errorCategory == "MISSING_FILE") "Repair" else downloadAction(download.state)) }
-                OfflineDownloadState.NEEDS_SIGN_IN -> PrimaryAction(onClick = onOpenSettings) { Text("Open Settings") }
+                -> SecondaryAction(onClick = cancel, modifier = actionModifier) { Text(downloadAction(download.state)) }
+                OfflineDownloadState.DOWNLOADING -> SecondaryAction(onClick = { vm.pause(item) }, modifier = actionModifier) { Text(downloadAction(download.state)) }
+                OfflineDownloadState.PAUSED -> PrimaryAction(onClick = resume, modifier = actionModifier) { Text(downloadAction(download.state)) }
+                OfflineDownloadState.FAILED -> PrimaryAction(onClick = retry, modifier = actionModifier) { Text(if (download.errorCategory == "MISSING_FILE") "Repair" else downloadAction(download.state)) }
+                OfflineDownloadState.NEEDS_SIGN_IN -> PrimaryAction(
+                    onClick = onOpenSettings,
+                    modifier = actionModifier,
+                ) { Text(downloadAction(download.state)) }
                 else -> Unit
             }
+            DeletePartialDownloadButton(download) { vm.remove(item) }
         }
+    }
+}
+
+@Composable
+internal fun DeletePartialDownloadButton(download: OfflineDownload, onDelete: () -> Unit) {
+    if (!showDeletePartialDownload(download.state)) return
+    var confirming by remember(download.bookId, download.generation) { mutableStateOf(false) }
+    SecondaryAction(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Delete partial download") }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Delete partial download?") },
+            text = { Text("Only the audio on this device will be removed. Your book and listening progress will be kept.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    onDelete()
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Keep download") } },
+        )
     }
 }

@@ -2,6 +2,21 @@ package app.storywire.player.ui.downloads
 
 import app.storywire.model.OfflineDownloadState
 
+internal fun showDeletePartialDownload(state: OfflineDownloadState): Boolean = when (state) {
+    OfflineDownloadState.DOWNLOADING,
+    OfflineDownloadState.PAUSED,
+    OfflineDownloadState.FAILED,
+    OfflineDownloadState.NEEDS_SIGN_IN,
+    -> true
+    // Queued transfers already offer Cancel download.
+    OfflineDownloadState.QUEUED,
+    OfflineDownloadState.WAITING_FOR_WIFI,
+    OfflineDownloadState.VERIFYING,
+    OfflineDownloadState.DOWNLOADED,
+    OfflineDownloadState.REMOVING,
+    -> false
+}
+
 fun downloadAction(state: OfflineDownloadState?): String = when (state) {
     null -> "Download"
     OfflineDownloadState.QUEUED -> "Cancel download"
@@ -20,12 +35,15 @@ fun downloadStatus(state: OfflineDownloadState, errorMessage: String?): String =
     OfflineDownloadState.WAITING_FOR_WIFI -> "Waiting for Wi-Fi"
     OfflineDownloadState.DOWNLOADING -> "Downloading"
     OfflineDownloadState.PAUSED -> "Download paused"
-    OfflineDownloadState.NEEDS_SIGN_IN -> errorMessage ?: "Sign in required to download"
+    OfflineDownloadState.NEEDS_SIGN_IN -> "Download paused"
     OfflineDownloadState.FAILED -> errorMessage ?: "Download failed"
     OfflineDownloadState.VERIFYING -> "Checking download"
     OfflineDownloadState.DOWNLOADED -> "Available offline"
     OfflineDownloadState.REMOVING -> "Removing download"
 }
+
+internal fun offlineCopyLabel(bytes: Long): String =
+    if (bytes > 0L) "Available offline · ${formatOfflineBytes(bytes)}" else "Available offline"
 
 fun downloadStorageSummary(offlineBytes: Long, partialDownloads: Int, availableBytes: Long): String {
     val partialLabel = if (partialDownloads == 1) "1 partial download" else "$partialDownloads partial downloads"
