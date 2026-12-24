@@ -8,7 +8,7 @@
 Storywire is an Android audiobook player for local files, Plex and Audiobookshelf.
 Listen across file boundaries, save your place and download whole books for offline playback.
 
-[storywire.app](https://storywire.app) · [Features](#features) · [Getting started](docs/listening.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Testing and evaluation](docs/testing.md) · [Releases](docs/releases.md)
+[storywire.app](https://storywire.app) · [Features](#features) · [Getting started](docs/listening.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Testing and evaluation](docs/testing.md) · [Releases](docs/releases.md)
 
 <p>
   <picture>
@@ -42,81 +42,84 @@ See the [listening guide](docs/listening.md) for setup and troubleshooting.
 
 ## Features
 
-[Find books](#find-books) · [Organize](#organize-your-library) · [Playback](#playback-and-sound) · [Bookmarks and notes](#bookmarks-story-notes-and-history) · [Bedtime](#bedtime-and-sleep-timers) · [Queue](#listen-later-and-automatic-downloads) · [Offline](#offline-listening) · [Devices](#android-auto-headsets-and-widget) · [Insights](#listening-insights) · [Backups](#backups-and-saved-records)
+Storywire brings local audiobooks, Plex and Audiobookshelf together in one Android player. Organize books across sources, prepare your listening queue for offline travel, recover forgotten positions and keep story notes without revealing what happens next. No Storywire account is required, and your listening records stay on your device.
+
+- [Find books](#find-books) · [Organize](#organize-your-library) · [Playback](#playback-and-sound) · [Bookmarks](#bookmarks-story-notes-and-history) · [Bedtime](#bedtime-and-sleep-timers)
+- [Queue](#listen-later-and-automatic-downloads) · [Offline](#offline-listening) · [Devices and appearance](#devices-and-appearance) · [Insights](#listening-insights) · [Backups](#backups-and-saved-records)
 
 ### Find books
 
-- **Browse across sources.** See local books and enabled libraries together, or narrow the view to one server or library. Source labels distinguish similar titles. Rename, reconnect or remove servers in Settings.
-- **Search and browse.** Search Home by title, author or series. In Library, browse covers or explore directories by author, series, genre, narrator, collection, duration or release year. Search within a directory or jump to a letter with **A–Z**.
-- **Sort and filter.** Sort titles by name, author, length, release date or last played. Filter by listening status, downloads, favorites or queue membership. Library remembers your view, sort and filters.
-- **Pick up a series.** Home offers **Continue Listening** for books in progress. After you finish a numbered volume, **Next in Series** looks for the next available installment in the same source library.
-- **Discover something else.** Browse recent additions separately from new releases, revisit authors you've listened to or try **Rediscover Your Library**, a daily selection of unplayed books outside your queue.
+- **Browse across sources.** Combine local books and enabled libraries, or narrow to one source or library.
+- **Manage sources.** Rename, reconnect or remove sources in **Settings → Manage remote sources**. Removing one clears credentials, index and partial transfers but keeps verified downloads, progress and server files; re-adding starts a new connection.
+- **Search and browse.** Search Home by title, author or series; in Library, browse by author, series, genre, narrator, collection, duration or release year; search or jump with **A–Z**.
+- **Sort and filter.** Sort by name, author, length, release date or last played; filter by listening status, downloads, favorites or queue membership. Library remembers your choices.
+- **Pick up a series.** **Continue Listening** shows books in progress. After a numbered volume, **Next in Series** finds the next installment in that library; starting a later volume suppresses it.
+- **Discover something else.** Browse **Recently Added** separately from **Recently Released**, revisit authors in **More From Your Authors**, or try **Rediscover Your Library**, a daily pick of unplayed non-queued books.
 
 ### Organize your library
 
-- **Personal shelves and tags.** Open **Organize** on a book to assign multiple shelves and tags, rate it or write a private review. Hide books or mark them abandoned to remove them from regular lists and recommendations. Both have dedicated views where you can bring them back.
-- **Smart shelves.** Combine rules for progress, duration, time left, narrator, download status, recent additions and inactivity. For example, make a shelf of downloaded books with under two hours left.
-- **Series corrections.** Edit series names and numbers, including fractional entries such as 2.5. Series summaries show completion, known listening time left and possible gaps in the numbering.
-- **Alternate editions.** Group copies across servers and compare narrators, durations, sources and progress in **Library → Editions**. Each edition keeps its own position, bookmarks and notes.
+- **Personal shelves and tags.** Open **Organize** to add shelves, tags, ratings or reviews. Hide or abandon books to remove them from lists and recommendations; dedicated views restore them.
+- **Smart shelves.** Combine rules for progress, duration, time left, narrator, downloads, recency and inactivity; all must match.
+- **Series corrections.** Edit series names and numbers, including fractions like 2.5. Summaries show completion, known time left and numbering gaps.
+- **Edition groups.** Group copies across sources and compare narrators, durations and progress in **Library → Editions**. Each copy keeps its own positions, bookmarks and notes.
 
 ### Playback and sound
 
-- **Multi-file playback.** Listen and seek across file boundaries. Jump to embedded chapters when available or navigate by part. Browse another book's details without interrupting playback and use the mini-player to return.
-- **Speed and time estimates.** Choose from eight speeds between 0.75× and 2×. Set a device default or override it for one book. Remaining time and estimated finish time reflect the selected speed.
-- **Skip and resume.** Set separate skip-back and skip-forward intervals globally or per book. Enable context rewind to hear a little of the previous passage after a break or an eligible interruption.
-- **Listening profiles.** Choose a device default or customize individual books. Adjust gain from −12 to +6 dB and fine-tune the effects in each preset.
+- **Multi-file playback.** Listen and seek across files; jump to embedded chapters or navigate by part. Browse another book without interrupting playback; return via the mini-player.
+- **Speed and time estimates.** Use eight speeds from 0.75× to 2× as a device default or per book. Time and finish estimates follow the selected speed.
+- **Skip and resume.** Set skip-back and skip-forward intervals (10, 15, 30 or 60 seconds) globally or per book. Context rewind replays more audio after longer breaks or interruptions.
+- **Listening profiles.** Choose a device default or per-book override; adjust gain from −12 to +6 dB and tune each preset. Presets are manual, separate from the bedtime schedule.
 
 | Preset | What it does |
 | --- | --- |
-| Original | Leaves the audio unchanged. |
-| Bedtime | Reduces gain and evens out loud and quiet passages. |
-| Driving | Emphasizes speech and evens out volume. |
-| Study | Emphasizes speech and shortens long stretches of near-silence. |
-| One earbud | Mixes both channels so you hear the full recording in either ear. |
+| Original | Leaves audio unchanged. |
+| Bedtime | Reduces gain and evens loud and quiet passages. |
+| Driving | Emphasizes speech and evens volume. |
+| Study | Emphasizes speech and shortens near-silence. |
+| One earbud | Mixes both channels into both ears. |
 
 ### Bookmarks, story notes and history
 
-- **Bookmarks.** Save a position in one tap, add a title and note, and jump back later. You can edit the text or undo an accidental deletion.
-- **Story notebook.** Record characters, places and topics at the position where you opened the notebook. Jump back to an entry or consult notes from earlier completed volumes in the same series and library. After a rewind, later notes stay hidden until you choose to reveal them.
-- **Recover a lost place.** Return to the position before your last jump or browse listening sessions and saved positions by day. Pause and preview up to 12 seconds of audio before deciding whether to move your saved position.
+- **Bookmarks.** Save a position in one tap with a title and note; jump back later, edit or undo deletions.
+- **Story notebook.** Record characters, places and topics where you opened the notebook. Jump to entries or see notes from earlier volumes in the same series and library; after a rewind, later notes stay hidden until revealed.
+- **Recover a lost place.** Return to the position before your last jump or browse sessions and saved positions by day. Preview up to 12 seconds before moving it.
 
 ### Bedtime and sleep timers
 
-- **Scheduled bedtime settings.** Set hours, player brightness, speed and playback volume, with overrides for individual books. The schedule can span midnight and leaves the phone's volume alone.
-- **Timed or chapter stops.** Set a timer for 5, 10, 15, 30 or 60 minutes, or stop at the end of the current chapter or either of the next two. Known part boundaries work when chapters are missing. Audio fades over the final 30 seconds.
-- **Sleep timer gestures and headset controls.** Shake to restart the countdown or add 5, 10 or 15 minutes. Adjust sensitivity and vibration feedback, or use a supported headset's Next button to add five minutes. Optionally shake within 30 seconds of expiry to resume and extend.
-- **Find my place.** After falling asleep, return to the timer's start or end, or rewind five or ten minutes from the end when part lengths are known. These positions survive an app restart.
+- **Scheduled bedtime settings.** Set hours, brightness, speed and volume, with per-book overrides. The schedule can span midnight and leaves phone volume alone; it does not pause playback—start a sleep timer separately.
+- **Timed or chapter stops.** Timed stops (5, 10, 15, 30 or 60 minutes) or chapter ends (current or one of the next two). Part boundaries work without chapters; audio fades over 30 seconds.
+- **Gestures and headset controls.** Shake to restart or add 5, 10 or 15 minutes; adjust sensitivity and vibration, or add five minutes with a supported headset's Next button. If the timer paused playback, a shake within 30 seconds can resume and extend it; manual pauses stay paused.
+- **Find my place.** Return to the timer's start or end, or rewind five or ten minutes when part lengths are known. They survive restarts.
 
 ### Listen Later and automatic downloads
 
-- **Queue and favorites.** Reorder your listening queue and keep favorites separately. Optional autoplay advances to the next unfinished book unless a sleep timer is active.
-- **Download ahead.** Prepare up to ten upcoming queue entries or request the next unstarted volume when you reach 80% of a series book. Automatic transfers use an unmetered connection and respect a configurable storage limit.
-- **Automatic cleanup.** Optionally remove finished automatic downloads from connected sources after a seven-day grace period. Protect individual books with **Keep offline copy**. Cleanup leaves manual downloads and local imports alone.
+- **Queue and favorites.** Reorder the queue and keep favorites; autoplay advances to the next unfinished book unless a sleep timer is active.
+- **Download ahead.** Prepare up to ten queued entries or request the next unstarted series volume at 80%. Automatic transfers need an unmetered connection and a configurable limit (default 2,048 MiB) counting all downloads.
+- **Automatic cleanup.** Optionally remove completed automatic downloads seven days after activation, download and last listen. **Keep offline copy** protects a book; manual downloads and imports stay.
 
 ### Offline listening
 
-- **Whole-book downloads.** Track transfers, resume interrupted downloads and see how much space completed audio and temporary files use. Downloads wait for an unmetered connection by default.
-- **Switch from streaming.** Verified downloads take priority. If a download finishes while you're streaming that book, playback switches to local audio at your current position. You can browse the saved catalog offline, but a cached cover alone doesn't mean the audio is available.
-- **Check travel readiness.** Verify downloads before leaving, review total playable hours and storage, and inspect missing or damaged parts, chapter lists and cover availability. Use **Repair** while connected to fetch a damaged book again.
-- **Remove a server.** Storywire keeps verified downloads and their progress while removing the connection's credentials, index and incomplete transfers. Original server files stay intact.
+- **Whole-book downloads.** Track transfers, resume interrupted downloads and see completed and temporary storage use. Transfers wait for unmetered connections by default.
+- **Switch from streaming.** Verified downloads take priority; if one finishes during streaming, playback switches to local audio at the current position without interruption. A cached cover alone isn't offline audio.
+- **Check travel readiness.** Review check results, playable time at normal speed, storage, missing or damaged parts, chapters and covers. **Repair** refetches a damaged book while connected.
 
-### Android Auto, headsets and widget
+### Devices and appearance
 
-- **Android Auto.** Browse Continue Listening, Downloads, Listen Later, Favorites, Recently Added, Authors and Series. Save bookmarks on hosts that show custom actions.
-- **Headsets and Bluetooth.** Assign Next and Previous to time skips or part changes. On Android 13 or newer, opt into automatic resume when the same identifiable Bluetooth output reconnects within five minutes and the same book is still ready.
-- **Home screen widget.** Play, pause, skip, bookmark or toggle a configurable sleep timer. Resize the widget vertically to show artwork, progress and remaining listening time.
+- **Android Auto.** Browse Continue Listening, Downloads, Listen Later, Favorites, Recently Added, Authors and Series; save bookmarks where supported. Playback and downloads stay on the phone.
+- **Headsets and Bluetooth.** Headset Next and Previous can skip by time or change parts. On Android 13+, opt into automatic resume when the same identifiable Bluetooth output reconnects within five minutes for the same book.
+- **Home screen widget.** Play, pause, skip, bookmark or toggle a configurable sleep timer (default 15 minutes). Resize vertically for artwork, progress and remaining time at the selected speed.
 - **Appearance.** Choose a light or dark theme, or follow the Android system setting.
 
 ### Listening insights
 
-- **Listening time and goals.** Set a daily goal in minutes. Compare estimated time spent listening with the amount of audio covered today, this week, this month or this year. Replayed passages count again and seek jumps are excluded.
-- **Reading history.** See top authors and narrators, review completion dates and distinguish unique books finished from repeat finishes.
+- **Listening time and goals.** Set a daily goal in minutes and compare listening time with audio covered (duration played at selected speed) for today, week, month or year. Replays count again; seek jumps don't.
+- **Listening history.** See top authors and narrators, completion dates, and unique versus repeat finishes.
 
 ### Backups and saved records
 
-- **Manual and weekly backups.** Save a ZIP on demand or schedule weekly backups to a private device folder. Backups include positions, lists, personal organization, notes, bookmarks, history, goals and listening preferences. Audio, credentials, connections and active timers are excluded.
-- **Move to another phone.** Reconnect servers and reimport files, then review matches and conflicts before restoring. Choose whether to replace existing positions or preferences. See the [restore guide](docs/listening.md#protect-listening-records) for matching rules.
-- **Portable records.** Export or import just bookmarks and listening history as JSON. In **Saved records**, review unmatched records or relink them to a catalog book by mapping its parts without changing playback progress.
+- **Manual and weekly backups.** Save a ZIP or schedule weekly backups to a private device folder. Backups include positions, lists, organization, notes, bookmarks, history, goals and preferences, excluding audio, credentials, connections and active timers. See the [listening guide](docs/listening.md#protect-listening-records) for the full inventory.
+- **Move to another phone.** Reconnect servers, reimport files, review matches and conflicts, then restore. Existing positions and preferences stay unless replaced; lists and notes merge; queue automation stays local.
+- **Portable records.** Export or import bookmarks and listening history as records-only JSON without replacing progress or preferences. In **Saved records**, review unmatched records or relink them by mapping parts without changing progress.
 
 ## Test a build
 

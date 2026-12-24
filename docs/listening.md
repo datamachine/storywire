@@ -136,6 +136,12 @@ audio from the selected part. **Cancel** leaves the saved position alone.
 **Go here** restores the position. A remote sample may use data if there is
 no verified download.
 
+Context rewind is on by default and can be turned off in Settings. It replays
+10 seconds after a break of at least five minutes and under an hour, 30 seconds
+after a break of at least an hour and under a day, and 60 seconds after a day
+or more. It is skipped after an explicit position change and when a book is
+complete.
+
 ## Sleep and bedtime
 
 Open **Settings → Bedtime defaults** to set local start and end hours,
