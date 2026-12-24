@@ -20,6 +20,8 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install Android 37 platform
         run: sdkmanager "platforms;android-37.0"
       - uses: gradle/actions/setup-gradle@v4
