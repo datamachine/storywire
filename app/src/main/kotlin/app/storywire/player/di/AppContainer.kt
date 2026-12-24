@@ -5,7 +5,6 @@ import app.storywire.player.catalog.controls
 import app.storywire.player.catalog.routine
 import app.storywire.player.catalog.changeBook
 import android.content.Context
-import androidx.core.content.edit
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import app.storywire.model.records.PositionResolution
@@ -15,9 +14,11 @@ import app.storywire.data.local.PreferencesStore
 import app.storywire.data.local.SleepPosition
 import app.storywire.data.local.SleepRecovery
 import app.storywire.data.local.createLocalData
+import app.storywire.player.download.AutoDownloadManager
 import app.storywire.player.download.DownloadCoordinator
 import app.storywire.player.download.DownloadScheduler
 import app.storywire.player.download.CatalogOfflinePlaybackResolver
+import app.storywire.player.download.ManagedDownloadStore
 import app.storywire.playback.AccelerometerMotionResetMonitor
 import app.storywire.playback.PlaybackController
 import app.storywire.playback.SleepTimer
@@ -32,7 +33,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import app.storywire.player.catalog.automaticBooks
 import app.storywire.player.catalog.queueAfter
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -189,7 +189,9 @@ class AppContainer(context: Context) {
     private val operations = Mutex()
     private var restored = false
 
-    private val managed = appContext.getSharedPreferences("managed_downloads", Context.MODE_PRIVATE)
+    private val managedDownloads = ManagedDownloadStore(
+        appContext.getSharedPreferences("managed_downloads", Context.MODE_PRIVATE),
+    )
     private val networkRevision = MutableStateFlow(0)
 
     init {
@@ -216,11 +218,21 @@ class AppContainer(context: Context) {
             sourceLabelProvider = remoteConnectionRegistry::downloadSourceLabel,
             onScheduled = { bookId, requiresUnmetered -> downloadScheduler.schedule(bookId, requiresUnmetered) },
             networkAllowed = ::isDownloadNetworkAllowed,
-            onRemoved = { id -> managed.edit { putString(id, "removed") } },
+            onRemoved = managedDownloads::markRemoved,
             managedLimit = { id, generation ->
-                if (managed.getString(id, null) == generation) listening.settings.value.queue.budgetMb * 1048576L else null
+                if (managedDownloads.generation(id) == generation) listening.settings.value.queue.budgetMb * 1048576L else null
             },
             onCancelled = downloadScheduler::cancel,
+        )
+        val autoDownloadManager = AutoDownloadManager(
+            listening = listening,
+            libraryRepository = libraryRepository,
+            offlineDownloads = offlineDownloadRepository,
+            playbackController = playbackController,
+            remoteConnections = remoteConnectionRegistry,
+            networkRevision = networkRevision,
+            networkAllowed = ::isDownloadNetworkAllowed,
+            managed = managedDownloads,
         )
         playbackController.onBookEnded = { id ->
             if (mayAdvance(id)) applicationScope.launch { advanceQueue(id) }
@@ -259,7 +271,7 @@ class AppContainer(context: Context) {
         applicationScope.launch {
             downloadCoordinator.reconcile()
             remoteConnectionRegistry.restore()
-            observeAutomaticDownloads()
+            autoDownloadManager.observe(downloadCoordinator)
         }
         applicationScope.launch {
             remoteConnectionRegistry.connections
@@ -380,53 +392,6 @@ class AppContainer(context: Context) {
             throw cancelled
         } catch (error: Exception) {
             android.util.Log.w("Queue", "Could not start next book", error)
-        }
-    }
-
-    private suspend fun observeAutomaticDownloads() {
-        listening.settings.map { it.queue }.distinctUntilChanged().collectLatest { policy ->
-            if (policy.count == 0 && !policy.series && policy.cleanupSince == 0L) return@collectLatest
-            val connected = remoteConnectionRegistry.connections.map { state ->
-                state.connections.filter { it.authState == RemoteConnectionAuthState.CONNECTED }
-                    .map { it.config.connectionId }.toSet()
-            }.distinctUntilChanged()
-            combine(listening.snapshots, playbackController.currentBook, connected, networkRevision) { rows, current, ids, _ ->
-                val order = listening.saved.value.later
-                val requests = automaticBooks(rows, order, current?.id, policy)
-                    .mapNotNull { it.summary?.ref }.filter { it.account.connectionId in ids }
-                    .filter { isDownloadNetworkAllowed(OfflineNetworkPolicy.UNMETERED) }
-                val cutoff = System.currentTimeMillis() - 7 * 86400000L
-                val expired = if (policy.cleanupSince !in 1..cutoff) emptyList() else rows.filter {
-                    it.finished && it.state?.downloaded == true && it.library?.account?.connectionId in ids &&
-                        it.item.id != current?.id && !it.profile.pinned && (it.state.lastPlayedAtMs ?: 0L) in 1..cutoff
-                }.map { it.item.id }
-                requests to expired
-            }.distinctUntilChanged().collect { (requests, expired) ->
-                for (id in expired) {
-                    downloadCoordinator.removeManaged(id) { row ->
-                        val cutoff = System.currentTimeMillis() - 7 * 86400000L
-                        val book = libraryRepository.book(id)
-                        managed.getString(id, null) == row.generation && row.createdAtMs in 1..cutoff &&
-                            book?.progress?.isComplete == true && book.progress!!.updatedAtMs in 1..cutoff &&
-                            (book.lastPlayedAtMs ?: 0L) in 1..cutoff &&
-                            remoteConnectionRegistry.connections.value.connections.any {
-                                it.config.connectionId == row.accountConnectionId && it.authState == RemoteConnectionAuthState.CONNECTED
-                            } && playbackController.currentBookId() != id &&
-                            listening.settings.value.profiles[id]?.pinned != true && listening.settings.value.queue == policy
-                    }
-                }
-                for (ref in requests) {
-                    val id = app.storywire.model.source.SourceIdentity.bookId(ref)
-                    if (managed.getString(id, null) == "removed" || offlineDownloadRepository.find(id) != null) continue
-                    if (!isDownloadNetworkAllowed(OfflineNetworkPolicy.UNMETERED)) break
-                    val used = kotlinx.coroutines.withContext(Dispatchers.IO) { offlineDownloadRepository.offlineBytes() }
-                    if (used >= policy.budgetMb * 1048576L) break
-                    val book = libraryRepository.book(id) ?: remoteConnectionRegistry.prepareBook(ref).getOrNull() ?: continue
-                    downloadCoordinator.enqueue(book, OfflineNetworkPolicy.UNMETERED) { generation ->
-                        managed.edit { putString(id, generation) }
-                    }
-                }
-            }
         }
     }
 
