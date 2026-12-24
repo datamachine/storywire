@@ -7,6 +7,7 @@ import org.junit.Test
 class PlayerNavigationTest {
     @Test
     fun speedButtonsMoveToTheNextFiveHundredthsIncludingOlderSavedSpeeds() {
+        assertEquals(listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f), SPEED_PRESETS)
         assertEquals(150, adjacentSpeedHundredths(145, increase = true))
         assertEquals(140, adjacentSpeedHundredths(145, increase = false))
         assertEquals(150, adjacentSpeedHundredths(149, increase = true))

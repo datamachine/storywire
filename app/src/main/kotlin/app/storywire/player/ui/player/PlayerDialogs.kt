@@ -65,6 +65,7 @@ internal fun adjacentSpeedHundredths(current: Int, increase: Boolean): Int =
     if (increase) (current / SPEED_STEP + 1) * SPEED_STEP else (current - 1) / SPEED_STEP * SPEED_STEP
 
 internal val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
+internal val SPEED_PRESETS = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 internal val TIMER_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 60)
 
 internal fun chapterSheetInitialIndex(
@@ -197,6 +198,14 @@ internal fun SpeedDialog(current: Float, bedtime: Boolean, onSelect: (Float?) ->
                 Text(formatSpeed(range.last / 100f))
             }
         }
+        OptionGrid(
+            options = SPEED_PRESETS,
+            label = { formatSpeed(it) },
+            isSelected = { hundredths == (it * 100).roundToInt() },
+        ) { preset ->
+            hundredths = (preset * 100).roundToInt().coerceIn(range)
+            onSelect(hundredths / 100f)
+        }
         TextButton(onClick = { onSelect(null) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(20.dp))
             Text(if (bedtime) "Use normal speed at bedtime" else "Use default speed for this book", Modifier.padding(start = 8.dp))
@@ -291,19 +300,27 @@ internal fun TimerDialog(
     remainingMs: Long,
     isStartPending: Boolean,
     onSelect: (Int) -> Unit,
+    onExtend: () -> Unit,
     onCancelTimer: () -> Unit,
     onRecovery: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     OptionsSheet("Sleep timer", onDismiss) {
         if (remainingMs > 0L || isStartPending || inGrace) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 val status = when {
                     inGrace -> "Listening for shakes"
                     isStartPending -> "Starting…"
                     else -> "${formatTime(remainingMs)} left"
                 }
-                Text(status, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(status, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
+                if (remainingMs > 0L) {
+                    TextButton(onClick = onExtend) { Text("+5 min") }
+                }
                 TextButton(onClick = onCancelTimer) {
                     Text(if (inGrace) "Stop listening for shakes" else "Cancel timer")
                 }

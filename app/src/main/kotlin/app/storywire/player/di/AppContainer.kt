@@ -359,9 +359,15 @@ class AppContainer(context: Context) {
         sleepTimerStarts.start(duration)
     }
 
+    fun extendSleepTimer(extraMs: Long): Boolean {
+        val extended = sleepTimer.extendActive(extraMs)
+        if (extended) pendingChapterEnd = null
+        return extended
+    }
+
     internal fun extendFromHeadset(): Boolean {
         val id = playbackController.currentBookId() ?: return false
-        return listening.settings.value.routine(id).headset && sleepTimer.extendActive(5 * 60_000L)
+        return listening.settings.value.routine(id).headset && extendSleepTimer(5 * 60_000L)
     }
 
     fun cancelSleepTimer() {

@@ -323,6 +323,7 @@ fun PlayerScreen(
                 container.startSleepTimer(minutes * 60_000L)
                 showTimer = false
             },
+            onExtend = { container.extendSleepTimer(5 * 60_000L) },
             onCancelTimer = {
                 container.cancelSleepTimer()
                 showTimer = false
