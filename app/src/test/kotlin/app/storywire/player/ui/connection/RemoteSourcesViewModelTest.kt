@@ -7,6 +7,7 @@ import app.storywire.player.di.RemoteConnectionState
 import app.storywire.player.di.RemoteConnectionStatus
 import app.storywire.data.remote.RemoteConnectionConfig
 import app.storywire.model.source.RemoteProvider
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,6 +82,38 @@ class RemoteSourcesViewModelTest {
     }
 
     @Test
+    fun togglingProgressSyncUpdatesRowAndGatewayState() = runTest {
+        val gateway = FakeGateway(connectedState())
+        val vm = RemoteSourcesViewModel(gateway, FakePlexAuthorizationLauncher())
+        advanceUntilIdle()
+        assertTrue(vm.state.value.rows.single().supportsProgressSync)
+        assertTrue(!vm.state.value.rows.single().syncProgress)
+
+        vm.setProgressSyncEnabled("home", true)
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.rows.single().syncProgress)
+        assertEquals(null, vm.state.value.errorMessage)
+    }
+
+    @Test
+    fun progressSyncToggleFailureShowsASafeErrorMessage() = runTest {
+        val gateway = FakeGateway(connectedState()).apply {
+            progressSyncError = IOException("private token=secret")
+        }
+        val vm = RemoteSourcesViewModel(gateway, FakePlexAuthorizationLauncher())
+        advanceUntilIdle()
+
+        vm.setProgressSyncEnabled("home", true)
+        advanceUntilIdle()
+
+        val message = vm.state.value.errorMessage
+        assertTrue(!message.isNullOrBlank())
+        assertTrue(!message.orEmpty().contains("secret"))
+        assertTrue(!vm.state.value.rows.single().syncProgress)
+    }
+
+    @Test
     fun initialPlexSelectionOnlyEnablesOneClearlyNamedAudiobookLibrary() {
         val books = SourceLibrary("3", "Audio Books")
         val music = SourceLibrary("4", "Music")
@@ -132,6 +165,21 @@ private class FakeGateway(initial: RemoteConnectionState) : RemoteSourcesGateway
     }
     override suspend fun selectPlexServer(server: PlexSourceServer) = Result.success(Unit)
     override suspend fun setLibraryEnabled(connectionId: String, libraryId: String, enabled: Boolean) = Result.success(Unit)
+    var progressSyncError: Throwable? = null
+    override suspend fun setProgressSyncEnabled(connectionId: String, enabled: Boolean): Result<Unit> {
+        progressSyncError?.let { return Result.failure(it) }
+        val current = connections.value
+        connections.value = current.copy(
+            connections = current.connections.map { status ->
+                if (status.config.connectionId == connectionId) {
+                    status.copy(config = status.config.copy(syncProgress = enabled))
+                } else {
+                    status
+                }
+            },
+        )
+        return Result.success(Unit)
+    }
     override suspend fun rename(connectionId: String, label: String) = Result.success(Unit)
     var discoveryCalls = 0
     override suspend fun discoverLibraries(connectionId: String): Result<Unit> {

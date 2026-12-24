@@ -21,6 +21,7 @@ interface RemoteSourceAdapter {
 
     val playbackResolver: RemotePlaybackResolver
     val downloadBackend: RemoteDownloadBackend
+    val progressSync: RemoteProgressSync? get() = null
 }
 
 /** Provider construction boundary: credential decoding stays inside data:remote. */

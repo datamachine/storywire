@@ -8,8 +8,8 @@ Start at `StorywireApplication` and `AppContainer` for object lifetimes and
 | [core/model](../core/model/src/main/kotlin/app/storywire/model) | Books, parts, chapters, progress, record contracts and source identity | None |
 | [data/local](../data/local/src/main/kotlin/app/storywire/data/local) | Android file access, metadata, Room, preferences, archives and download storage | core/model |
 | [playback](../playback/src/main/kotlin/app/storywire/playback) | Media3 service, controller, session interfaces, seeking, audio processing and recording | core/model |
-| [data/remote](../data/remote/src/main/kotlin/app/storywire/data/remote) | Plex and Audiobookshelf clients, credentials, media resolvers and download transports | core/model, playback |
-| [app](../app/src/main/kotlin/app/storywire/player) | Composition, navigation, catalog views, backups, connection lifecycle and download coordination | All four |
+| [data/remote](../data/remote/src/main/kotlin/app/storywire/data/remote) | Plex and Audiobookshelf clients, credentials, media resolvers, download transports and opt-in progress sync | core/model, playback |
+| [app](../app/src/main/kotlin/app/storywire/player) | Composition, navigation, catalog views, backups, connection lifecycle, download coordination and progress sync | All four |
 
 ## Trace a title
 
@@ -42,6 +42,31 @@ and reads subsequent bytes locally. Ambiguous routes use playlist replacement
 under the recording lock. The player samples the current part and offset on its
 application looper after verification.
 
+## Progress sync boundaries
+
+Opt-in playback progress sync is per connection and provider-neutral.
+`RemoteProgressSync` in `data/remote` binds fetch/push to one `SourceAccount`;
+`AudiobookshelfProgressSync` implements `GET`/`PATCH /api/me/progress/{itemId}`
+through `TokenCoordinator` with bounded responses and same-origin redirects.
+`ProgressSyncCoordinator` in `app/player/sync` serializes per-book work and
+evaluates pure `ProgressSyncPolicy` (three-second deadband and three-way merge
+against `SyncBaseline`). `ConnectionEntryRouter.progressSyncFor` ties in-flight
+calls to the connection lifecycle. Room schema v13 adds `progress_sync` for the
+baseline, pending-push outbox, conflict snapshot and sanitized error, and
+`RemoteRemovalLifecycle` deletes an account's sync rows without touching
+preserved offline books' local progress.
+
+Progress sync invariants: Room `progress` remains the immediate local source of
+truth and never waits on or fails due to the network; the coordinator never
+jumps audio that is actively playing; it never guesses part coordinates when
+part durations are unknown or a server position exceeds the book; when both
+sides changed beyond the deadband it records a conflict instead of overwriting;
+connection existence and `syncProgress` are re-verified before every remote call
+and durable write; deleting a book or clearing device data never pushes `0:00`
+or clears server progress; and a stale push response cannot clear a newer local
+pending write. Bookmarks, notes, history, shelves, ratings, reviews and
+listening profiles stay strictly device-owned.
+
 ## Where to change behavior
 
 | Change | Start here | Check |
@@ -52,8 +77,9 @@ application looper after verification.
 | Audio processing | `ListeningAudio`, `NarrationProcessor`, `AudioDialog` | Bit-exact Original, stereo balance, silence-skipping clock accuracy |
 | Sleep & bedtime | `SleepTimer`, `SleepTimerStartCoordinator`, `ListeningRoutine`, `RoutineEditor`, `SleepRecoveryDialog` | Midnight span, chapter boundaries, grace window, book switches |
 | Seek or undo | `RecordingSeek.kt`, `RecordingNavigationDispatcher`, `RecordingPlayerDispatch`, `UndoPolicy` | Cross-part offsets, callback order, cancellation, accessibility timeouts |
-| Connection removal | `RemoteConnectionRegistry`, `ConnectionEntryRouter`, `RemoteRemovalLifecycle` | In-flight requests, active sessions, verified downloads |
+| Connection removal | `RemoteConnectionRegistry`, `ConnectionEntryRouter`, `RemoteRemovalLifecycle` | In-flight requests, active sessions, verified downloads, sync metadata |
 | Offline transfer | `DownloadCoordinator`, `OfflineDownloadRepository`, provider transport, `TravelReport` | Interruption, low space, changed source, SHA-256 verification |
+| Progress sync | `ProgressSyncCoordinator`, `ProgressSyncPolicy`, `RemoteProgressSync`, `AudiobookshelfProgressSync`, `ProgressSyncRepository` | Deadband, conflicts, offline outbox, toggle/removal races, unknown durations |
 | Saved history & previews | `RoomRecordsRepository`, `HistoryViewModel`, `HistoryPlaces`, `HistoryScreen`, `HistorySessionDetail`, `PositionPreview` | Detached records, relinking, preview isolation, clear generation |
 | Backups & archives | `ListeningBackup`, `BackupWorker`, `ArchiveViewModel`, `ArchiveCodec`, `ArchiveMerger` | Staged conflict review, unmatched records, no leaked credentials |
 
@@ -62,5 +88,5 @@ application looper after verification.
 - Remote identity includes connection, user, library and item. Never match by title or server item ID alone. Keep credentials encrypted in `KeystoreTokenStore` and out of persisted book metadata, playback URLs, backups and diagnostics.
 - After an asynchronous request, verify that its connection is still current before publishing results. A removed account must stay removed.
 - Preserve playback position through a failed switch. Record a successful start only after the player accepts the book. History previews must never alter recorded progress or sessions.
-- Room schemas in [data/local/schemas](../data/local/schemas) (currently version 12) are upgrade inputs. Add a migration and schema for each version. Preserve history, downloads and offline index rows during refreshes.
+- Room schemas in [data/local/schemas](../data/local/schemas) (currently version 13) are upgrade inputs. Add a migration and schema for each version. Preserve history, downloads, sync metadata and offline index rows during refreshes.
 - A local file grant can be revoked. A server can become unavailable. Surface a recoverable error and leave unrelated books usable.

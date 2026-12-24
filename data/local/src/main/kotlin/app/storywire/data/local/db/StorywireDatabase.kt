@@ -23,8 +23,9 @@ import androidx.room.RoomDatabase
         SourceIndexSyncEntity::class,
         SourceIndexLibraryEntity::class,
         ContextRewindEntity::class,
+        ProgressSyncEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class StorywireDatabase : RoomDatabase() {
@@ -33,6 +34,7 @@ abstract class StorywireDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun sourceIndexDao(): SourceIndexDao
     abstract fun sourceIndexLibraryDao(): SourceIndexLibraryDao
+    abstract fun progressSyncDao(): ProgressSyncDao
 
     companion object {
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -359,9 +361,51 @@ abstract class StorywireDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : androidx.room.migration.Migration(12, 13) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS progress_sync (
+                        bookId TEXT NOT NULL,
+                        accountConnectionId TEXT NOT NULL,
+                        lastSyncedPositionMs INTEGER,
+                        lastSyncedIsComplete INTEGER,
+                        lastSyncedAtMs INTEGER,
+                        pendingPush INTEGER NOT NULL,
+                        pendingLocalUpdatedAtMs INTEGER,
+                        conflictRemotePositionMs INTEGER,
+                        conflictRemoteIsComplete INTEGER,
+                        conflictRemoteUpdatedAtMs INTEGER,
+                        lastError TEXT,
+                        PRIMARY KEY(bookId),
+                        FOREIGN KEY(bookId) REFERENCES books(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_progress_sync_accountConnectionId " +
+                        "ON progress_sync(accountConnectionId)",
+                )
+            }
+        }
+
         fun create(context: Context): StorywireDatabase =
             Room.databaseBuilder(context, StorywireDatabase::class.java, "storywire.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10,
+                    MIGRATION_10_11,
+                    MIGRATION_11_12,
+                    MIGRATION_12_13,
+                )
                 .build()
     }
 }

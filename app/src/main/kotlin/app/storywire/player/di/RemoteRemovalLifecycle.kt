@@ -22,6 +22,7 @@ internal class RemoteRemovalLifecycle(
     private val deleteConfiguration: suspend () -> Unit,
     private val removeRouting: suspend () -> Unit,
     private val preservedArtworkRefs: suspend (preservedBookIds: Set<String>) -> Set<SourceBookRef> = { emptySet() },
+    private val deleteProgressSync: suspend () -> Unit = {},
 ) {
     suspend fun run(): Set<String> {
         var firstFailure: Throwable? = null
@@ -49,6 +50,7 @@ internal class RemoteRemovalLifecycle(
         }
         step(detachRecords)
         step { deleteCatalog(preserved) }
+        step(deleteProgressSync)
         step(invalidateRefreshes)
         step(deleteIndex)
         step { clearArtwork(preservedRefs) }

@@ -216,6 +216,7 @@ class AudiobookshelfSourceAdapter(
     private val cover: suspend (SourceBookRef) -> Uri?,
     override val playbackResolver: RemotePlaybackResolver,
     override val downloadBackend: RemoteDownloadBackend,
+    override val progressSync: RemoteProgressSync? = null,
 ) : RemoteSourceAdapter {
     override val provider: RemoteProvider = RemoteProvider.AUDIOBOOKSHELF
     override val account: SourceAccount = source.account

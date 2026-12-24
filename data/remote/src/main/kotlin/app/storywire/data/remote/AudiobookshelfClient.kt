@@ -223,6 +223,10 @@ class AudiobookshelfClient(
                 .post((request.body ?: "").toRequestBody(JSON_MEDIA_TYPE))
                 .header("Content-Type", JSON_MEDIA_TYPE.toString())
                 .build()
+            RemoteMethod.PATCH -> builder
+                .patch((request.body ?: "").toRequestBody(JSON_MEDIA_TYPE))
+                .header("Content-Type", JSON_MEDIA_TYPE.toString())
+                .build()
         }
     }
 

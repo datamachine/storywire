@@ -7,6 +7,7 @@ import app.storywire.data.local.LocalLibraryRepository
 import app.storywire.data.remote.AudiobookshelfClient
 import app.storywire.data.remote.AudiobookshelfDownloadTransport
 import app.storywire.data.remote.AudiobookshelfPlaybackResolver
+import app.storywire.data.remote.AudiobookshelfProgressSync
 import app.storywire.data.remote.AudiobookshelfServicePlaybackResolver
 import app.storywire.data.remote.AudiobookshelfSource
 import app.storywire.data.remote.AudiobookshelfSourceAdapter
@@ -18,6 +19,7 @@ import app.storywire.data.remote.PlexAuthorizationResult
 import app.storywire.data.remote.PlexServerResource
 import app.storywire.data.remote.ProviderCredential
 import app.storywire.data.remote.RemoteConnectionConfig
+import app.storywire.data.remote.RemoteProgressSync
 import app.storywire.data.remote.RemoteSourceAdapter
 import app.storywire.data.remote.ServerAddress
 import app.storywire.data.remote.TokenCoordinator
@@ -35,6 +37,7 @@ import app.storywire.model.source.SourcePage
 import app.storywire.playback.PlaybackController
 import app.storywire.playback.RemotePlaybackResolver
 import app.storywire.playback.ResolvedPlaybackSession
+import app.storywire.player.sync.ProgressSyncConnections
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -63,7 +66,11 @@ class RemoteConnectionRegistry(
     private val allowRefreshesForAccount: suspend (String) -> Unit = {},
     private val onAuthenticated: (SourceAccount) -> Unit = {},
     private val allowRefreshForLibrary: suspend (RemoteLibraryKey) -> Unit = {},
-) : app.storywire.player.ui.remote.RemoteCatalogGateway {
+    private val cancelProgressSyncForAccount: suspend (String) -> Unit = {},
+    private val deleteProgressSyncForAccount: suspend (String) -> Unit = {},
+    private val onProgressSyncEnabled: (SourceAccount) -> Unit = {},
+    private val onProgressSyncDisabled: suspend (String) -> Unit = {},
+) : app.storywire.player.ui.remote.RemoteCatalogGateway, ProgressSyncConnections {
     private val appContext = context.applicationContext
     private val plexArtwork = app.storywire.data.remote.PlexArtworkCache(appContext)
     private val credentials = KeystoreTokenStore(appContext)
@@ -150,6 +157,7 @@ class RemoteConnectionRegistry(
                 displayName = existing?.displayName ?: (session.username ?: username), address = address.baseUrl,
                 username = session.username ?: username, userId = session.userId, credentialRef = ref,
                 enabledLibraryIds = existing?.enabledLibraryIds ?: emptySet(), cleartextAcknowledged = cleartextAcknowledged,
+                syncProgress = existing?.syncProgress ?: false,
             )
             store.upsert(config)
             install(config)
@@ -283,6 +291,45 @@ class RemoteConnectionRegistry(
         Result.success(Unit)
     }
 
+    suspend fun setProgressSyncEnabled(connectionId: String, enabled: Boolean): Result<Unit> = operations.withLock {
+        if (connectionId in retiring) return@withLock Result.failure(IllegalStateException("Remote connection is retiring"))
+        val status = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }
+            ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
+        if (status.config.provider != RemoteProvider.AUDIOBOOKSHELF) {
+            return@withLock Result.failure(IllegalArgumentException("Progress sync is not supported for this provider"))
+        }
+        try {
+            val updated = status.config.copy(syncProgress = enabled)
+            store.upsert(updated)
+            updateStatus(connectionId) { it.copy(config = updated) }
+            if (enabled) {
+                onProgressSyncEnabled(SourceAccount(updated.connectionId, updated.userId))
+            } else {
+                onProgressSyncDisabled(connectionId)
+            }
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    override fun isProgressSyncEnabled(account: SourceAccount): Boolean = _state.value.connections.any { status ->
+        val config = status.config
+        config.connectionId == account.connectionId &&
+            config.userId == account.userId &&
+            config.provider == RemoteProvider.AUDIOBOOKSHELF &&
+            config.syncProgress &&
+            config.connectionId !in retiring
+    }
+
+    override suspend fun progressSyncFor(account: SourceAccount): RemoteProgressSync? {
+        awaitRestored()
+        if (!isProgressSyncEnabled(account)) return null
+        return router.progressSyncFor(account)
+    }
+
     suspend fun remove(connectionId: String): Result<Unit> {
         val removal = operations.withLock {
             val entry = entries[connectionId]
@@ -319,7 +366,10 @@ class RemoteConnectionRegistry(
                 // Stop the entry first, then drain only its sessions. The lifecycle itself runs
                 // outside the registry mutex so provider close calls cannot block other sources.
                 val lifecycle = RemoteRemovalLifecycle(
-                    cancelEntryWork = { removal.entry?.job?.cancel() },
+                    cancelEntryWork = {
+                        cancelProgressSyncForAccount(connectionId)
+                        removal.entry?.job?.cancel()
+                    },
                     closeSessions = {
                         try {
                             removal.entry?.let { closeSessionsFor(it) }
@@ -337,6 +387,7 @@ class RemoteConnectionRegistry(
                     },
                     detachRecords = { recordsRepository.detach(ids) },
                     deleteCatalog = { preserved -> localLibrary.deleteBooksForSource(connectionId, preserved) },
+                    deleteProgressSync = { deleteProgressSyncForAccount(connectionId) },
                     invalidateRefreshes = { invalidateRefreshesForAccount(connectionId) },
                     deleteIndex = { deleteIndexForAccount(connectionId) },
                     clearArtwork = { preservedRefs -> removal.entry?.cleanup?.invoke(preservedRefs) },
@@ -522,7 +573,13 @@ class RemoteConnectionRegistry(
             )
             val backend = AudiobookshelfDownloadTransport(coordinator, address, account, source::book)
             BuiltAdapter(
-                AudiobookshelfSourceAdapter(source, artwork::cover, resolver, backend),
+                AudiobookshelfSourceAdapter(
+                    source = source,
+                    cover = artwork::cover,
+                    playbackResolver = resolver,
+                    downloadBackend = backend,
+                    progressSync = AudiobookshelfProgressSync(coordinator, account),
+                ),
                 artwork::clearExcept,
             )
         }

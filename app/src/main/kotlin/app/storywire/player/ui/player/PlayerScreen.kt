@@ -5,6 +5,7 @@ import app.storywire.player.catalog.controls
 import app.storywire.player.catalog.routine
 import app.storywire.player.catalog.sleepBoundaries
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -35,9 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.storywire.player.di.AppContainer
 import app.storywire.player.ui.formatTime
+import app.storywire.player.ui.sync.ProgressSyncConflictBanner
 import app.storywire.player.ui.records.BookmarkEditor
 import app.storywire.player.ui.records.BookmarkRecordState
 import app.storywire.player.ui.records.BookmarksUiState
@@ -212,74 +215,111 @@ fun PlayerScreen(
                 Text("Nothing is playing", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            PlayerContent(
-                book = b,
-                state = state,
-                showFinishTimes = showFinishTimes,
-                sleepRemainingMs = sleepRemaining,
-                skipIntervalMs = transport.backMs,
-                forwardMs = transport.forwardMs,
-                onRetry = container.playbackController::retry,
-                onPlayPause = container.playbackController::playPause,
-                onSeek = { target, cause ->
-                    if (target.partIndex == null) {
-                        container.playbackController.seekTo(target.positionMs, cause)
-                    } else {
-                        container.playbackController.seekToPart(target.partIndex, target.positionMs, cause)
-                    }
-                },
-                onSkip = container.playbackController::skip,
-                inGrace = inGrace,
-                onSleepRecovery = if (recovery?.stop != null && !recovery.dismissed) {
-                    { showRecovery = true }
-                } else null,
-                onBookDetails = { onBookDetails(b.id) },
-                onShowChapters = { showChapters = true },
-                onShowSpeed = { showSpeed = true },
-                onShowTimer = { showTimer = true },
-                playerFeedbackState = playerFeedback,
-                onUndoNavigation = {
-                    val pending = beginPlayerFeedbackUndo(playerFeedback)
-                    if (pending != playerFeedback) {
-                        playerFeedback = pending
-                        bookmarkScope.launch {
-                            val result = container.playbackController.undo()
-                            val outcome = result.fold(
-                                onSuccess = { PlayerFeedbackUndoOutcome.Success },
-                                onFailure = { error ->
-                                    if (error is UndoUnavailableException) {
-                                        PlayerFeedbackUndoOutcome.Unavailable
-                                    } else {
-                                        PlayerFeedbackUndoOutcome.Error("Could not undo navigation")
-                                    }
-                                },
-                            )
-                            playerFeedback = finishPlayerFeedbackUndo(playerFeedback, outcome).let { finished ->
-                                if (finished.phase == PlayerFeedbackPhase.Hidden) finished
-                                else finished.copy(
-                                    expiresAtElapsedMs = SystemClock.elapsedRealtime() + feedbackTimeoutMs,
+            val syncFlow = remember(b.id) { container.progressSyncRepository.observe(b.id) }
+            val syncState by syncFlow.collectAsStateWithLifecycle(initialValue = null)
+            var syncResolving by remember(b.id) { mutableStateOf(false) }
+            var syncError by remember(b.id) { mutableStateOf<String?>(null) }
+            Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                syncState?.conflict?.let { conflict ->
+                    ProgressSyncConflictBanner(
+                        conflict = conflict,
+                        resolving = syncResolving,
+                        error = syncError,
+                        onKeepLocal = {
+                            if (!syncResolving) {
+                                bookmarkScope.launch {
+                                    syncResolving = true
+                                    syncError = null
+                                    container.progressSyncCoordinator.resolveConflictKeepLocal(b.id)
+                                        .onFailure { error ->
+                                            syncError = error.message ?: "Could not keep this device's position"
+                                        }
+                                    syncResolving = false
+                                }
+                            }
+                        },
+                        onUseServer = {
+                            if (!syncResolving) {
+                                bookmarkScope.launch {
+                                    syncResolving = true
+                                    syncError = null
+                                    container.progressSyncCoordinator.resolveConflictUseServer(b.id)
+                                        .onFailure { error ->
+                                            syncError = error.message ?: "Could not move to the server position"
+                                        }
+                                    syncResolving = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+                PlayerContent(
+                    book = b,
+                    state = state,
+                    showFinishTimes = showFinishTimes,
+                    sleepRemainingMs = sleepRemaining,
+                    skipIntervalMs = transport.backMs,
+                    forwardMs = transport.forwardMs,
+                    onRetry = container.playbackController::retry,
+                    onPlayPause = container.playbackController::playPause,
+                    onSeek = { target, cause ->
+                        if (target.partIndex == null) {
+                            container.playbackController.seekTo(target.positionMs, cause)
+                        } else {
+                            container.playbackController.seekToPart(target.partIndex, target.positionMs, cause)
+                        }
+                    },
+                    onSkip = container.playbackController::skip,
+                    inGrace = inGrace,
+                    onSleepRecovery = if (recovery?.stop != null && !recovery.dismissed) {
+                        { showRecovery = true }
+                    } else null,
+                    onBookDetails = { onBookDetails(b.id) },
+                    onShowChapters = { showChapters = true },
+                    onShowSpeed = { showSpeed = true },
+                    onShowTimer = { showTimer = true },
+                    playerFeedbackState = playerFeedback,
+                    onUndoNavigation = {
+                        val pending = beginPlayerFeedbackUndo(playerFeedback)
+                        if (pending != playerFeedback) {
+                            playerFeedback = pending
+                            bookmarkScope.launch {
+                                val result = container.playbackController.undo()
+                                val outcome = result.fold(
+                                    onSuccess = { PlayerFeedbackUndoOutcome.Success },
+                                    onFailure = { error ->
+                                        if (error is UndoUnavailableException) {
+                                            PlayerFeedbackUndoOutcome.Unavailable
+                                        } else {
+                                            PlayerFeedbackUndoOutcome.Error("Could not undo navigation")
+                                        }
+                                    },
                                 )
+                                playerFeedback = finishPlayerFeedbackUndo(playerFeedback, outcome).let { finished ->
+                                    if (finished.phase == PlayerFeedbackPhase.Hidden) finished
+                                    else finished.copy(
+                                        expiresAtElapsedMs = SystemClock.elapsedRealtime() + feedbackTimeoutMs,
+                                    )
+                                }
                             }
                         }
-                    }
-                },
-                bookmarkState = bookmarkUiState,
-                onBookmark = {
-                    currentBookmarkViewModel?.let { vm ->
-                        bookmarkScope.launch { vm.saveCurrent(UUID.randomUUID().toString()) }
-                    }
-                },
-                onRetryBookmark = {
-                    currentBookmarkViewModel?.let { vm ->
-                        bookmarkScope.launch { vm.saveCurrent(UUID.randomUUID().toString()) }
-                    }
-                },
-                onEditBookmark = { editingBookmark = it },
-                // Consume Scaffold's already-applied insets before adding the remaining bottom/IME
-                // insets inside the scroll container; this keeps Android navigation buttons from
-                // overlapping controls without double-padding nested Scaffolds.
-                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-            )
+                    },
+                    bookmarkState = bookmarkUiState,
+                    onBookmark = {
+                        currentBookmarkViewModel?.let { vm ->
+                            bookmarkScope.launch { vm.saveCurrent(UUID.randomUUID().toString()) }
+                        }
+                    },
+                    onRetryBookmark = {
+                        currentBookmarkViewModel?.let { vm ->
+                            bookmarkScope.launch { vm.saveCurrent(UUID.randomUUID().toString()) }
+                        }
+                    },
+                    onEditBookmark = { editingBookmark = it },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 

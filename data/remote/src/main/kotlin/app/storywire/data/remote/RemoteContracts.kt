@@ -53,6 +53,7 @@ interface RemoteStreamingTransport {
 enum class RemoteMethod {
     GET,
     POST,
+    PATCH,
 }
 
 data class RemoteRequest(
@@ -80,6 +81,19 @@ data class RemoteRequest(
             query: Map<String, String> = emptyMap(),
         ): RemoteRequest = RemoteRequest(
             method = RemoteMethod.POST,
+            path = path.toList(),
+            query = query,
+            body = body,
+            replayable = replayable,
+        )
+
+        fun patch(
+            vararg path: String,
+            body: String? = null,
+            replayable: Boolean = true,
+            query: Map<String, String> = emptyMap(),
+        ): RemoteRequest = RemoteRequest(
+            method = RemoteMethod.PATCH,
             path = path.toList(),
             query = query,
             body = body,

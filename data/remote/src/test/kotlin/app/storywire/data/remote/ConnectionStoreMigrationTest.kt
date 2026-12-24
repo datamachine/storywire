@@ -153,6 +153,44 @@ class ConnectionStoreMigrationTest {
     }
 
     @Test
+    fun `progress sync defaults off when decoding older configuration json`() {
+        val legacyJson = """
+            {
+              "version": 1,
+              "connections": [
+                {
+                  "connectionId": "legacy",
+                  "provider": "AUDIOBOOKSHELF",
+                  "displayName": "Books",
+                  "address": "https://books.example/abs/",
+                  "username": "reader",
+                  "userId": "user-1",
+                  "credentialRef": "credential:legacy",
+                  "enabledLibraryIds": ["library-1"],
+                  "cleartextAcknowledged": false
+                }
+              ],
+              "filter": { "type": "all" }
+            }
+        """.trimIndent()
+
+        val decoded = RemoteConfigurationCodec.decode(legacyJson)
+
+        assertFalse(decoded.connections.single().syncProgress)
+    }
+
+    @Test
+    fun `progress sync opt in round trips through stored configuration`() {
+        val config = config().copy(syncProgress = true)
+        val configuration = RemoteConfiguration(connections = listOf(config))
+
+        val decoded = RemoteConfigurationCodec.decode(RemoteConfigurationCodec.encode(configuration))
+
+        assertTrue(decoded.connections.single().syncProgress)
+        assertEquals(configuration, decoded)
+    }
+
+    @Test
     fun `provider-mismatched credentials need sign in while refreshable access tokens remain usable`() {
         val audiobookshelf = config("abs")
         val plex = config("plex").copy(

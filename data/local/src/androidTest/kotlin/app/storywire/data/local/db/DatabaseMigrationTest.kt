@@ -178,6 +178,7 @@ class DatabaseMigrationTest {
                 StorywireDatabase.MIGRATION_9_10,
                 StorywireDatabase.MIGRATION_10_11,
                 StorywireDatabase.MIGRATION_11_12,
+                StorywireDatabase.MIGRATION_12_13,
             )
             .build()
         try {
@@ -188,6 +189,10 @@ class DatabaseMigrationTest {
                 assertEquals(250L, cursor.getLong(0))
                 assertTrue(cursor.isNull(1))
                 assertTrue(cursor.isNull(2))
+            }
+            migrated.openHelper.writableDatabase.query("SELECT COUNT(*) FROM progress_sync").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
             }
         } finally {
             migrated.close()
@@ -299,6 +304,29 @@ class DatabaseMigrationTest {
             db.query("SELECT lastSuccessAtMs FROM source_index_sync").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(0L, it.getLong(0))
+            }
+        }
+    }
+
+    @Test
+    fun migration12To13AddsEmptyProgressSyncTable() {
+        helper.createDatabase(TEST_DB, 12).use { db ->
+            insertMultipartFixture(db)
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 13, true, StorywireDatabase.MIGRATION_12_13).use { db ->
+            db.query("SELECT title FROM books WHERE id = 'local-1'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("Multipart Book", it.getString(0))
+            }
+            db.query("SELECT positionMs, partIndex, partPositionMs FROM progress WHERE bookId = 'local-1'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(65_000L, it.getLong(0))
+                assertEquals(1, it.getInt(1))
+                assertEquals(5_000L, it.getLong(2))
+            }
+            db.query("SELECT COUNT(*) FROM progress_sync").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
             }
         }
     }

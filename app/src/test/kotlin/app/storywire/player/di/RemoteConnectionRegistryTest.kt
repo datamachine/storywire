@@ -5,7 +5,9 @@ import app.storywire.data.remote.RemoteConnectionConfig
 import app.storywire.data.remote.AudioDownloadRequest
 import app.storywire.data.remote.AudioDownloadResponse
 import app.storywire.data.remote.RemoteDownloadBackend
+import app.storywire.data.remote.RemoteProgressSync
 import app.storywire.model.Book
+import app.storywire.model.source.RemoteBookProgress
 import app.storywire.model.source.RemoteProvider
 import app.storywire.model.source.SourceAccount
 import app.storywire.model.source.SourceBookRef
@@ -15,6 +17,7 @@ import app.storywire.model.source.SourcePage
 import app.storywire.playback.RemotePlaybackResolver
 import app.storywire.playback.ResolvedPlaybackSession
 import androidx.media3.datasource.DataSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -125,12 +128,39 @@ class RemoteConnectionRegistryTest {
         assertTrue(failure is CancellationException)
     }
 
+    @Test
+    fun progressSyncForIsAccountScopedAndCancelsInFlightWorkOnRemoval() = runTest {
+        val router = ConnectionEntryRouter()
+        val account = SourceAccount("sync", "reader")
+        val started = CompletableDeferred<Unit>()
+        val sync = object : RemoteProgressSync {
+            override val account: SourceAccount = account
+            override suspend fun fetchProgress(ref: SourceBookRef): RemoteBookProgress? {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            override suspend fun pushProgress(ref: SourceBookRef, progress: RemoteBookProgress) = Unit
+        }
+        router.install(FakeAdapter(account, "sync", progressSyncImpl = sync))
+        val routed = checkNotNull(router.progressSyncFor(account))
+        assertNull(router.progressSyncFor(SourceAccount("sync", "other")))
+
+        val request = async { routed.fetchProgress(SourceBookRef(account, "library", "book")) }
+        started.await()
+        router.remove("sync")
+
+        val failure = runCatching { request.await() }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+    }
+
     private class FakeAdapter(
         override val account: SourceAccount,
         private val name: String,
         private val pauseBooks: Boolean = false,
+        private val progressSyncImpl: RemoteProgressSync? = null,
     ) : RemoteSourceAdapter {
         override val provider = RemoteProvider.AUDIOBOOKSHELF
+        override val progressSync: RemoteProgressSync? get() = progressSyncImpl
         private var requested = false
         private var downloadRequested = false
         private var released = false

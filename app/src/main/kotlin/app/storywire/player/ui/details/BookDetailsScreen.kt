@@ -68,6 +68,7 @@ import app.storywire.model.Book
 import app.storywire.model.BookMath
 import app.storywire.model.OfflineDownload
 import app.storywire.model.OfflineDownloadState
+import app.storywire.model.source.BookProgressSyncState
 import app.storywire.player.ui.downloads.DeletePartialDownloadButton
 import app.storywire.player.ui.downloads.downloadAction
 import app.storywire.player.ui.downloads.downloadStatus
@@ -76,6 +77,8 @@ import app.storywire.player.ui.downloads.formatOfflineBytes
 import app.storywire.player.ui.downloads.rememberDownloadStartAction
 import app.storywire.player.ui.player.PlaybackAction
 import app.storywire.player.ui.player.playbackAction
+import app.storywire.player.ui.sync.ProgressSyncConflictBanner
+import app.storywire.player.ui.sync.ProgressSyncErrorRow
 
 internal fun useWideBookDetailsLayout(widthDp: Float): Boolean = widthDp >= 600f
 
@@ -95,6 +98,8 @@ fun BookDetailsScreen(
     BookLaunchFeedback(vm.playback, onPlay)
     val book by vm.book.collectAsStateWithLifecycle()
     val download by vm.download.collectAsStateWithLifecycle()
+    val syncState by vm.syncState.collectAsStateWithLifecycle()
+    val syncResolution by vm.syncResolution.collectAsStateWithLifecycle()
     val playbackState by container.playbackController.state.collectAsStateWithLifecycle()
     val playingBook by container.playbackController.currentBook.collectAsStateWithLifecycle()
     val startsDownload = download?.state == null || download?.state in setOf(
@@ -208,6 +213,11 @@ fun BookDetailsScreen(
                 download = download,
                 onDownloadAction = downloadAction,
                 onRemoveDownload = vm::removeDownload,
+                syncState = syncState,
+                syncResolution = syncResolution,
+                onKeepLocalSync = vm::resolveKeepLocal,
+                onUseServerSync = vm::resolveUseServer,
+                onRetryProgressSync = vm::retryProgressSync,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -233,6 +243,11 @@ internal fun BookDetailsContent(
     onDownloadAction: () -> Unit,
     onRemoveDownload: () -> Unit,
     modifier: Modifier = Modifier,
+    syncState: BookProgressSyncState? = null,
+    syncResolution: ProgressSyncResolutionState = ProgressSyncResolutionState(),
+    onKeepLocalSync: () -> Unit = {},
+    onUseServerSync: () -> Unit = {},
+    onRetryProgressSync: () -> Unit = {},
 ) {
     val saved by library.saved.collectAsStateWithLifecycle()
     val settings by library.settings.collectAsStateWithLifecycle()
@@ -270,6 +285,20 @@ internal fun BookDetailsContent(
 
         item {
             Spacer(Modifier.height(16.dp))
+            syncState?.conflict?.let { conflict ->
+                ProgressSyncConflictBanner(
+                    conflict = conflict,
+                    resolving = syncResolution.resolving,
+                    error = syncResolution.error,
+                    onKeepLocal = onKeepLocalSync,
+                    onUseServer = onUseServerSync,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            syncState?.lastError?.takeIf { syncState.conflict == null }?.let { message ->
+                ProgressSyncErrorRow(message = message, onRetry = onRetryProgressSync)
+                Spacer(Modifier.height(8.dp))
+            }
             val labels = listOf("★".repeat(profile.rating.coerceIn(0, 5))) + profile.shelves + profile.tags.map { "#$it" }
             if (labels.any { it.isNotBlank() }) {
                 Text(

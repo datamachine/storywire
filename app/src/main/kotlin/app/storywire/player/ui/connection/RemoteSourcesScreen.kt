@@ -53,6 +53,7 @@ import app.storywire.player.di.AppContainer
 import app.storywire.player.ui.components.BookTool
 import app.storywire.player.ui.components.PrimaryAction
 import app.storywire.player.ui.components.SecondaryAction
+import app.storywire.player.ui.components.SwitchSetting
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +99,7 @@ fun RemoteSourcesScreen(
                     },
                     onRemove = { removeId = row.connectionId },
                     onSetLibraryEnabled = { libraryId, enabled -> vm.setLibraryEnabled(row.connectionId, libraryId, enabled) },
+                    onSetProgressSyncEnabled = { enabled -> vm.setProgressSyncEnabled(row.connectionId, enabled) },
                 )
             }
             if (state.rows.isEmpty()) Text("No remote sources yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -137,11 +139,20 @@ private fun SourceRow(
     onReconnect: () -> Unit,
     onRemove: () -> Unit,
     onSetLibraryEnabled: (String, Boolean) -> Unit,
+    onSetProgressSyncEnabled: (Boolean) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium).padding(16.dp)) {
         Text(row.label, style = MaterialTheme.typography.titleMedium)
         Text("${row.providerLabel} · ${row.enabledLibraryDescription} · ${row.statusLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         row.status.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        if (row.supportsProgressSync) {
+            SwitchSetting(
+                label = "Sync progress with server",
+                checked = row.syncProgress,
+                description = "Pull and send listening position to this server. Conflicts ask before moving your place.",
+                onChange = onSetProgressSyncEnabled,
+            )
+        }
         row.status.discoveredLibraries.forEach { library ->
             val checked = library.id in row.status.config.enabledLibraryIds
             Row(

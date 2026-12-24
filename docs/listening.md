@@ -23,6 +23,25 @@ Clear search, select **Titles** and reset the playback filter to **All books**.
 Use Refresh while connected. A server address must be reachable from the phone.
 Prefer HTTPS. An HTTP connection can expose credentials and audio in transit.
 
+### Sync progress with Audiobookshelf
+
+Progress stays on this device first. For an Audiobookshelf connection, turn on
+**Sync progress with server** in **Manage remote sources** to pull and send
+listening positions directly with your own server. It is off by default for
+every connection; Plex progress sync is not available yet. Turning it on checks
+each book without immediately overwriting either side. Playing, pausing and
+seeking work offline, and changes queue for the next connection.
+
+If both this device and the server moved since the last check, Storywire keeps
+your local place and shows **Server has a different position** on book details
+and in the player. Choose **Keep this device** or **Go to server position**.
+Messages on book details explain when sync needs a retry or fresh sign-in.
+Bookmarks, story notes, listening history, shelves, ratings, reviews and
+listening profiles remain device-only. Turning sync off clears queued sync
+changes and conflict notices without changing your local progress. Removing a
+connection also removes its local sync queue and conflict notices while
+preserving progress for books you kept offline.
+
 ## Find your next book
 
 Use the search bar on Home to search across local and enabled remote books by

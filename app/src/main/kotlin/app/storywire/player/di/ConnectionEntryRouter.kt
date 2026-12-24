@@ -3,8 +3,10 @@ package app.storywire.player.di
 import app.storywire.data.remote.AudioDownloadRequest
 import app.storywire.data.remote.AudioDownloadResponse
 import app.storywire.data.remote.RemoteDownloadBackend
+import app.storywire.data.remote.RemoteProgressSync
 import app.storywire.data.remote.RemoteSourceAdapter
 import app.storywire.model.Book
+import app.storywire.model.source.RemoteBookProgress
 import app.storywire.model.source.SourceAccount
 import app.storywire.model.source.SourceBookRef
 import app.storywire.model.source.SourceLibrary
@@ -66,6 +68,22 @@ internal class ConnectionEntryRouter {
             ): AudioDownloadResponse = runWithLifecycle(snapshot.lifecycleJob) {
                 backend.stream(request, onResponse, sink)
             }
+        }
+    }
+
+    suspend fun progressSyncFor(account: SourceAccount): RemoteProgressSync? {
+        val snapshot = lock.withLock {
+            entries[account.connectionId]?.takeIf { it.adapter.account == account }
+        } ?: return null
+        val sync = snapshot.adapter.progressSync ?: return null
+        return object : RemoteProgressSync {
+            override val account: SourceAccount = sync.account
+
+            override suspend fun fetchProgress(ref: SourceBookRef): RemoteBookProgress? =
+                runWithLifecycle(snapshot.lifecycleJob) { sync.fetchProgress(ref) }
+
+            override suspend fun pushProgress(ref: SourceBookRef, progress: RemoteBookProgress) =
+                runWithLifecycle(snapshot.lifecycleJob) { sync.pushProgress(ref, progress) }
         }
     }
 

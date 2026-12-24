@@ -308,6 +308,31 @@ class PlaybackController private constructor(
         )
     }
 
+    /** Moves the loaded book to [wholeBookPositionMs] while keeping playback paused. */
+    suspend fun moveToPositionPaused(wholeBookPositionMs: Long, cause: String): Result<Unit> {
+        val c = controller ?: return Result.failure(IllegalStateException("Playback is not connected"))
+        val book = _currentBook.value ?: return Result.failure(IllegalStateException("No book is loaded"))
+        if (book.totalDurationMs <= 0L || book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) {
+            return Result.failure(IllegalStateException("Book duration is unknown"))
+        }
+        val partIndex = book.partIndexForPosition(wholeBookPositionMs)
+        val offset = book.offsetInPart(wholeBookPositionMs)
+        c.pause()
+        return send(
+            c,
+            RecordingCommands.SEEK,
+            RecordingCommands.seek(
+                operationId = UUID.randomUUID().toString(),
+                partIndex = partIndex,
+                partOffsetMs = offset.coerceAtLeast(0L),
+                cause = cause,
+            ),
+        ).map {
+            c.pause()
+            updateState()
+        }
+    }
+
     fun skip(deltaMs: Long) {
         val book = _currentBook.value ?: return
         if (book.totalDurationMs == BookMath.UNKNOWN_DURATION_MS) {

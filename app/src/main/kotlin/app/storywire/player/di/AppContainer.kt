@@ -19,6 +19,8 @@ import app.storywire.player.download.DownloadCoordinator
 import app.storywire.player.download.DownloadScheduler
 import app.storywire.player.download.CatalogOfflinePlaybackResolver
 import app.storywire.player.download.ManagedDownloadStore
+import app.storywire.player.sync.ProgressSyncCoordinator
+import app.storywire.player.sync.ProgressSyncPlayback
 import app.storywire.playback.AccelerometerMotionResetMonitor
 import app.storywire.playback.PlaybackController
 import app.storywire.playback.SleepTimer
@@ -65,6 +67,8 @@ class AppContainer(context: Context) {
 
     val offlineDownloadRepository = localData.downloads
 
+    val progressSyncRepository = localData.progressSync
+
     val remoteLibraryIndex = localData.remoteIndex
     internal val listening = ListeningCatalog(appContext, applicationScope, remoteLibraryIndex, libraryRepository)
 
@@ -81,6 +85,24 @@ class AppContainer(context: Context) {
     val archiveGateway = RecordsArchiveGateway(localData.recordsArchive)
 
     val playbackController = PlaybackController(appContext, applicationScope)
+
+    private val progressSyncPlayback = object : ProgressSyncPlayback {
+        override fun currentBookId(): String? = playbackController.currentBookId()
+
+        override fun isActivelyPlaying(bookId: String): Boolean =
+            playbackController.currentBookId() == bookId && playbackController.state.value.isPlaying
+
+        override suspend fun moveToPositionPaused(
+            bookId: String,
+            positionMs: Long,
+            cause: String,
+        ): Result<Unit> {
+            if (playbackController.currentBookId() != bookId) {
+                return Result.failure(IllegalStateException("Book is not loaded"))
+            }
+            return playbackController.moveToPositionPaused(positionMs, cause)
+        }
+    }
 
     private val motionMonitor = AccelerometerMotionResetMonitor(appContext)
     val sleepTimer = SleepTimer(applicationScope, motionMonitor)
@@ -145,6 +167,9 @@ class AppContainer(context: Context) {
 
     val remoteConnectionRegistry: RemoteConnectionRegistry
 
+    lateinit var progressSyncCoordinator: ProgressSyncCoordinator
+        private set
+
     val remoteCatalogGateway: RemoteCatalogGateway get() = remoteConnectionRegistry
 
     val remoteLibraryIndexSyncer = RemoteLibraryIndexSyncer(
@@ -207,9 +232,24 @@ class AppContainer(context: Context) {
             invalidateRefreshForLibrary = remoteLibrarySyncCoordinator::invalidate,
             onAuthenticated = { account ->
                 applicationScope.launch { downloadCoordinator.restorePausedDownloads(account, signedIn = true) }
+                applicationScope.launch { progressSyncCoordinator.flushPending(account.connectionId) }
             },
             allowRefreshesForAccount = remoteLibrarySyncCoordinator::allowAccount,
             allowRefreshForLibrary = remoteLibrarySyncCoordinator::allowLibrary,
+            cancelProgressSyncForAccount = { connectionId -> progressSyncCoordinator.cancelInFlight(connectionId) },
+            deleteProgressSyncForAccount = { connectionId -> progressSyncCoordinator.deleteForConnection(connectionId) },
+            onProgressSyncEnabled = { account ->
+                applicationScope.launch { progressSyncCoordinator.syncConnection(account.connectionId) }
+            },
+            onProgressSyncDisabled = { connectionId -> progressSyncCoordinator.onSyncDisabled(connectionId) },
+        )
+        progressSyncCoordinator = ProgressSyncCoordinator(
+            repository = progressSyncRepository,
+            connections = remoteConnectionRegistry,
+            bookProvider = { bookId -> libraryRepository.book(bookId) },
+            restoreProgress = { progress -> libraryRepository.restoreProgress(progress) },
+            bookIdsForConnection = { connectionId -> libraryRepository.bookIdsForSource(connectionId) },
+            playback = progressSyncPlayback,
         )
         downloadCoordinator = DownloadCoordinator(
             downloads = offlineDownloadRepository,
@@ -250,19 +290,50 @@ class AppContainer(context: Context) {
         }
         applicationScope.launch {
             var wasPlaying = false
+            var wasComplete = false
             var lastBookId: String? = null
+            var lastProgressSyncCheckpointAt = 0L
             playbackController.state.collect { state ->
                 if (state.isPlaying || state.hasError) sleepTimer.cancelGrace()
                 sleepListeningTime?.update(state.isPlaying)
-                playbackController.currentBookId()?.let { lastBookId = it }
+                val currentId = playbackController.currentBookId()
+                if (currentId != null) {
+                    val previousId = lastBookId
+                    if (previousId != null && previousId != currentId) {
+                        applicationScope.launch {
+                            progressSyncCoordinator.onLocalProgressChanged(previousId, isTerminalOrPaused = true)
+                        }
+                    }
+                    lastBookId = currentId
+                }
                 if (wasPlaying && !state.isPlaying && !state.isBuffering) {
                     lastBookId?.let { bookId ->
                         val now = System.currentTimeMillis()
                         libraryRepository.touchLastPlayed(bookId, now)
                         libraryRepository.touchContextRewind(bookId, now)
+                        applicationScope.launch {
+                            progressSyncCoordinator.onLocalProgressChanged(bookId, isTerminalOrPaused = true)
+                        }
+                    }
+                }
+                if (state.isComplete && !wasComplete) {
+                    lastBookId?.let { bookId ->
+                        applicationScope.launch {
+                            progressSyncCoordinator.onLocalProgressChanged(bookId, isTerminalOrPaused = true)
+                        }
+                    }
+                }
+                if (state.isPlaying && currentId != null) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastProgressSyncCheckpointAt >= PROGRESS_SYNC_CHECKPOINT_MS) {
+                        lastProgressSyncCheckpointAt = now
+                        applicationScope.launch {
+                            progressSyncCoordinator.onLocalProgressChanged(currentId, isTerminalOrPaused = false)
+                        }
                     }
                 }
                 if (!state.isBuffering) wasPlaying = state.isPlaying
+                wasComplete = state.isComplete
             }
         }
         applicationScope.launch {
@@ -284,8 +355,24 @@ class AppContainer(context: Context) {
                     accounts.forEach { account ->
                         downloadCoordinator.restorePausedDownloads(account, signedIn = false)
                         downloadCoordinator.scheduleQueued(account.connectionId)
+                        applicationScope.launch {
+                            progressSyncCoordinator.flushPending(account.connectionId)
+                        }
                     }
                 }
+        }
+    }
+
+    /** Starts a best-effort background pull/check when opening book details. */
+    fun requestProgressSync(bookId: String) {
+        applicationScope.launch {
+            try {
+                progressSyncCoordinator.syncBookIfEnabled(bookId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Details remain usable offline; errors are recorded on the book's sync state.
+            }
         }
     }
 
@@ -411,6 +498,7 @@ class AppContainer(context: Context) {
             override fun onAvailable(network: android.net.Network) {
                 applicationScope.launch {
                     remoteConnectionRegistry.awaitRestored()
+                    applicationScope.launch { progressSyncCoordinator.flushPending() }
                     val keys = remoteConnectionRegistry.state.value.connections
                         .filter { it.authState == RemoteConnectionAuthState.CONNECTED }
                         .flatMap { status ->
@@ -589,5 +677,9 @@ class AppContainer(context: Context) {
         libraryRepository.clearLibrary()
         preferencesStore.books.clear(bookIds)
         downloadIds.forEach { offlineDownloadRepository.remove(it) }
+    }
+
+    private companion object {
+        const val PROGRESS_SYNC_CHECKPOINT_MS = 45_000L
     }
 }

@@ -40,9 +40,12 @@ required. Choose a source on **Home**, open a book, and tap **Play**—or tap
 | **Audiobookshelf** | Enter your server URL, sign in, and choose the libraries you want to browse. |
 
 Storywire direct-plays original audio from your servers and keeps progress,
-bookmarks, and personal lists on your device. It does not transcode audio or
-sync playback progress back to servers. See the [listening guide](docs/listening.md)
-for setup and troubleshooting.
+bookmarks, and personal lists on your device. It does not transcode audio.
+Optional opt-in Audiobookshelf progress sync sends and pulls listening
+positions directly with your own server per connection; it is off by default,
+asks before moving a conflicting position, and works offline without a
+Storywire cloud service. See the [listening guide](docs/listening.md) for setup
+and troubleshooting.
 
 ## Features
 

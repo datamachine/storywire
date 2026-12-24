@@ -25,6 +25,7 @@ data class RemoteConnectionConfig(
     val credentialRef: String,
     val enabledLibraryIds: Set<String> = emptySet(),
     val cleartextAcknowledged: Boolean = false,
+    val syncProgress: Boolean = false,
 )
 
 /** The single versioned document persisted by [ConnectionStore]. */

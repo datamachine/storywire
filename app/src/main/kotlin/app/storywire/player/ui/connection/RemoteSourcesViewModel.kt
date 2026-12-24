@@ -34,6 +34,7 @@ interface RemoteSourcesGateway {
     suspend fun cancelPlexAuthorization(): Result<Unit> = Result.success(Unit)
     suspend fun selectPlexServer(server: PlexSourceServer): Result<Unit>
     suspend fun setLibraryEnabled(connectionId: String, libraryId: String, enabled: Boolean): Result<Unit>
+    suspend fun setProgressSyncEnabled(connectionId: String, enabled: Boolean): Result<Unit> = Result.success(Unit)
     suspend fun rename(connectionId: String, label: String): Result<Unit>
     suspend fun discoverLibraries(connectionId: String): Result<Unit>
     suspend fun reconnect(connectionId: String): Result<Unit>
@@ -82,6 +83,8 @@ class RegistryRemoteSourcesGateway(private val registry: RemoteConnectionRegistr
             enabled,
         )
     }
+    override suspend fun setProgressSyncEnabled(connectionId: String, enabled: Boolean): Result<Unit> =
+        registry.setProgressSyncEnabled(connectionId, enabled)
     override suspend fun rename(connectionId: String, label: String): Result<Unit> = registry.rename(connectionId, label)
     override suspend fun discoverLibraries(connectionId: String) = registry.libraries(connectionId).map { Unit }
     override suspend fun reconnect(connectionId: String): Result<Unit> = registry.reconnect(connectionId)
@@ -95,6 +98,8 @@ data class RemoteSourceRow(
     val enabledLibraryDescription: String,
     val statusLabel: String,
     val status: RemoteConnectionStatus,
+    val supportsProgressSync: Boolean = false,
+    val syncProgress: Boolean = false,
 )
 
 data class RemoteSourcesUiState(
@@ -206,6 +211,9 @@ class RemoteSourcesViewModel(
     fun setLibraryEnabled(connectionId: String, libraryId: String, enabled: Boolean) = launchAction {
         gateway.setLibraryEnabled(connectionId, libraryId, enabled).onFailure(::showError)
     }
+    fun setProgressSyncEnabled(connectionId: String, enabled: Boolean) = launchAction {
+        gateway.setProgressSyncEnabled(connectionId, enabled).onFailure(::showError)
+    }
     fun rename(connectionId: String, label: String) = launchAction { gateway.rename(connectionId, label).onFailure(::showError) }
     fun reconnect(connectionId: String) = launchAction { gateway.reconnect(connectionId).onFailure(::showError) }
     fun remove(connectionId: String) = launchAction { gateway.remove(connectionId).onFailure(::showError) }
@@ -233,6 +241,8 @@ class RemoteSourcesViewModel(
                 RemoteConnectionAuthState.ERROR -> "Unreachable"
             },
             status = status,
+            supportsProgressSync = status.config.provider == RemoteProvider.AUDIOBOOKSHELF,
+            syncProgress = status.config.syncProgress,
         )
     }
 

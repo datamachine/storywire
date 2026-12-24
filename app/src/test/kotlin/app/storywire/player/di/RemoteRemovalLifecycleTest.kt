@@ -19,6 +19,7 @@ class RemoteRemovalLifecycleTest {
         val incompleteTransfers = linkedSetOf("c-incomplete")
         val scheduler = linkedSetOf("a", "b", "c")
         val sessions = linkedSetOf("a-session", "c-session")
+        val progressSync = linkedSetOf("a", "c")
 
         val preserved = RemoteRemovalLifecycle(
             cancelEntryWork = {
@@ -40,6 +41,10 @@ class RemoteRemovalLifecycleTest {
                 events += "delete-catalog:c"
                 catalog.remove("c-remote")
                 assertEquals(setOf("c-offline"), preservedIds)
+            },
+            deleteProgressSync = {
+                events += "delete-progress-sync:c"
+                progressSync.remove("c")
             },
             invalidateRefreshes = { events += "invalidate-refreshes:c" },
             deleteIndex = {
@@ -73,6 +78,7 @@ class RemoteRemovalLifecycleTest {
         assertTrue(incompleteTransfers.isEmpty())
         assertEquals(setOf("a", "b"), scheduler)
         assertEquals(setOf("a-session"), sessions)
+        assertEquals(setOf("a"), progressSync)
         assertEquals(
             listOf(
                 "cancel-entry:c",
@@ -80,6 +86,7 @@ class RemoteRemovalLifecycleTest {
                 "preserve-completed:c",
                 "detach-records:c",
                 "delete-catalog:c",
+                "delete-progress-sync:c",
                 "invalidate-refreshes:c",
                 "delete-index:c",
                 "clear-artwork:c",

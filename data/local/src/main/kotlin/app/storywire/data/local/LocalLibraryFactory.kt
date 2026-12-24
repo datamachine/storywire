@@ -13,6 +13,7 @@ import app.storywire.model.records.RecordsRepository
 data class LocalData(
     val library: LocalLibraryRepository,
     val downloads: OfflineDownloadRepository,
+    val progressSync: ProgressSyncRepository,
     val remoteIndex: RemoteLibraryIndex,
     val offlineFiles: OfflineDownloadFileStore,
     val records: RecordsRepository,
@@ -42,6 +43,7 @@ fun createLocalData(context: Context): LocalData {
     return LocalData(
         library = library,
         downloads = downloads,
+        progressSync = RoomProgressSyncRepository(database),
         remoteIndex = RemoteLibraryIndexRepository(database.sourceIndexDao(), database.sourceIndexLibraryDao()),
         offlineFiles = offlineFiles,
         records = RoomRecordsRepository(database),
