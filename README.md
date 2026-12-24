@@ -3,7 +3,7 @@
   <img src="docs/brand/feature-light.png" alt="Storywire — Stories connected in sound." width="760">
 </picture>
 
-# Storywire
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/icon-dark.png"><img src="docs/brand/icon-light.png" width="36" height="36" align="absmiddle" alt=""></picture> Storywire
 
 Storywire is an Android audiobook player for local files, Plex and Audiobookshelf.
 Listen across file boundaries, save your place and download whole books for offline playback.
