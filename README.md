@@ -10,6 +10,21 @@ Listen across file boundaries, save your place and download whole books for offl
 
 [storywire.app](https://storywire.app) · [Getting started](docs/listening.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Testing and evaluation](docs/testing.md) · [Releases](docs/releases.md)
 
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.webp">
+    <img src="docs/screenshots/home-light.webp" width="32%" alt="Home with A Tale of Two Cities ready to resume and more books to rediscover">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-dark.webp">
+    <img src="docs/screenshots/library-light.webp" width="32%" alt="Library with searchable cover grid, sorting and filters">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/player-dark.webp">
+    <img src="docs/screenshots/player-light.webp" width="32%" alt="Playing The Night Shadows from A Tale of Two Cities with skip, bookmark and speed controls">
+  </picture>
+</p>
+
 ## Start listening
 
 Use Android 7.0 (API 24) or newer. On Home, connect Plex, sign in to
