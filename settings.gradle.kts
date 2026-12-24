@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "omnitome"
+rootProject.name = "Storywire"
 
 include(":app")
 include(":core:model")

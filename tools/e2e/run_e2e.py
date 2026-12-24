@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ADB-driven Omnitome smoke test. Run with --help for safety requirements."""
+"""ADB-driven Storywire smoke test. Run with --help for safety requirements."""
 
 import argparse
 import os
@@ -12,7 +12,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-PKG = "com.omnitome.app"
+PKG = "app.storywire.player"
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCREENSHOT_ROOT = SCRIPT_DIR / "screenshots" / "foundation"
 results = []
@@ -188,7 +188,7 @@ def stage_audio():
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg was not found on PATH (or use --skip-generate)")
-    temp_root = Path(tempfile.gettempdir()) / "omnitome-foundation-e2e"
+    temp_root = Path(tempfile.gettempdir()) / "storywire-foundation-e2e"
     fixture = temp_root / "FoundationBook"
     fixture.mkdir(parents=True, exist_ok=True)
     shell("mkdir", "-p", "/sdcard/Download/FoundationBook")
@@ -247,10 +247,10 @@ def main(argv=None):
     shell("am", "start", "-n", f"{PKG}/.MainActivity")
     time.sleep(4)
     for _ in range(6):
-        if wait_labels("Your next listen starts here", "Your library is empty", "No audiobooks yet", timeout=2):
+        if wait_labels("Stories connected in sound.", "Your library is empty", "No audiobooks yet", timeout=2):
             break
         tap_labels("Allow", "ALLOW", timeout=1)
-    check("Empty library state", wait_labels("Your next listen starts here", "Your library is empty", "No audiobooks yet", timeout=15))
+    check("Empty library state", wait_labels("Stories connected in sound.", "Your library is empty", "No audiobooks yet", timeout=15))
     screenshot("01_empty_library.png")
 
     check("Add folder action visible", tap_labels("Add an audiobook folder", "Add audiobook folder", "Add Book Folder", "Import folder"))
@@ -302,7 +302,7 @@ def main(argv=None):
     screenshot("06_speed.png")
     shell("input", "keyevent", "BACK")
     shell("input", "keyevent", "BACK")
-    check("Mini-player visible", wait_labels("Omnitome", "Your books", timeout=10)
+    check("Mini-player visible", wait_labels("Storywire", "Your books", timeout=10)
           and "FoundationBook" in visible_labels() and elapsed_seconds() is not None)
     screenshot("07_miniplayer.png")
 

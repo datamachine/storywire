@@ -1,9 +1,14 @@
-# Omnitome
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/feature-dark.png">
+  <img src="docs/brand/feature-light.png" alt="Storywire — Stories connected in sound." width="760">
+</picture>
 
-Omnitome is an Android audiobook player for local files, Plex and Audiobookshelf.
+# Storywire
+
+Storywire is an Android audiobook player for local files, Plex and Audiobookshelf.
 Listen across file boundaries, save your place and download whole books for offline playback.
 
-[Getting started](docs/listening.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Testing and evaluation](docs/testing.md) · [Releases](docs/releases.md)
+[storywire.app](https://storywire.app) · [Getting started](docs/listening.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Testing and evaluation](docs/testing.md) · [Releases](docs/releases.md)
 
 ## Start listening
 
@@ -25,7 +30,7 @@ Open **Now Playing options** to customize the listening profile or save
 position-linked story notes. Group alternate editions in **Organize** to
 compare them in Library.
 
-Browse books through Android Auto or add the resizable Omnitome home screen
+Browse books through Android Auto or add the resizable Storywire home screen
 widget. Verified downloads always take priority. Finishing a download while
 streaming switches the active book to its local files.
 
@@ -53,11 +58,11 @@ signing and distribution. The repository currently builds one app without billin
 
 ## Project and license
 
-Omnitome has used AI assistance, including OpenAI Codex, for design, implementation,
+Storywire has used AI assistance, including OpenAI Codex, for design, implementation,
 tests and documentation. [How we work](CONTRIBUTING.md) describes the review
 expectations. A checkout, the Android toolchain and ordinary Git workflows are
 sufficient to contribute.
 
-Omnitome is licensed under the [Apache License, Version 2.0](LICENSE).
+Storywire is licensed under the [Apache License, Version 2.0](LICENSE).
 Third-party dependencies retain their own licenses. See [security reporting](SECURITY.md)
 before sharing a security issue or diagnostic output.

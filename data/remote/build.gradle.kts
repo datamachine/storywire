@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.omnitome.data.remote"
+    namespace = "app.storywire.data.remote"
     compileSdk = 37
 
     defaultConfig {

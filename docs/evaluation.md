@@ -1,4 +1,4 @@
-# Omnitome hands-on evaluation
+# Storywire hands-on evaluation
 
 Use this plan to answer three questions. Can a listener **trust their place**,
 **listen without a connection** and **recover from mistakes**? Record usability

@@ -6,7 +6,7 @@ plugins {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 android {
-    namespace = "com.omnitome.data.local"
+    namespace = "app.storywire.data.local"
     compileSdk = 37
 
     defaultConfig {

@@ -1,8 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <provider
-            android:name="com.omnitome.playback.TestContentProvider"
-            android:authorities="com.omnitome.playback.test.provider"
+            android:name="app.storywire.playback.TestContentProvider"
+            android:authorities="app.storywire.playback.test.provider"
             android:exported="false" />
     </application>
 </manifest>

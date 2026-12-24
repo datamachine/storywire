@@ -24,6 +24,6 @@ Sign in with a different Plex account on each phone. Use the same book at differ
 
 These checks need Android Auto support. Use a parked vehicle or a desktop head unit.
 
-- Launch Omnitome from the car with the phone locked and offline. Browse downloaded books and resume the current title.
+- Launch Storywire from the car with the phone locked and offline. Browse downloaded books and resume the current title.
 - Pause, resume, and skip across a part boundary using car controls. Check the title, artwork, and elapsed position.
 - Disconnect and reconnect the head unit. Confirm the phone and car agree on the active book and position and only one player is audible.

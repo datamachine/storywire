@@ -2,9 +2,9 @@
     <item>
         <shape android:shape="rectangle">
             <size android:width="64dp" android:height="64dp" />
-            <solid android:color="@color/omni_canvas" />
+            <solid android:color="@color/storywire_canvas" />
             <corners android:radius="14dp" />
         </shape>
     </item>
-    <item android:drawable="@drawable/omnitome_mark" android:gravity="center" />
+    <item android:drawable="@drawable/storywire_mark" android:gravity="center" />
 </layer-list>

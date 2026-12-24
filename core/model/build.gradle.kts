@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.omnitome.model"
+    namespace = "app.storywire.model"
     compileSdk = 37
 
     defaultConfig {

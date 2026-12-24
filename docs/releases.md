@@ -1,15 +1,23 @@
 # Release checklist
 
-The repository builds one Android application, `com.omnitome.app`. Play, GitHub
+The repository builds one Android application, `app.storywire.player`. Play, GitHub
 and F-Droid are intended distribution channels. This guide describes preparation.
 There is no automated store publishing, release signing or payment integration.
+
+## Store artwork
+
+Use the 512 × 512 [light icon](brand/icon-light.png) or [dark icon](brand/icon-dark.png)
+and the matching 1024 × 500 [light feature graphic](brand/feature-light.png)
+or [dark feature graphic](brand/feature-dark.png). The Android launcher uses the
+[vector mark](../app/src/main/res/drawable/storywire_mark.xml) with adaptive
+and monochrome layers.
 
 ## Prepare a candidate
 
 1. Review the changes since the last release. Record user-visible fixes, known issues, migration behavior and any changes to permissions or network access.
 2. Set a higher `versionCode` and the release `versionName` in [app/build.gradle.kts](../app/build.gradle.kts). Review dependency and wrapper changes.
 3. Run [verification](testing.md), including an upgrade from the previous build with saved progress and downloads. Check the minimum supported Android version and a recent version.
-4. Review redistribution rights and required notices for dependencies, artwork, fonts and examples. Omnitome's [Apache-2.0 license](../LICENSE) is packaged in the app assets. Review third-party notices separately.
+4. Review redistribution rights and required notices for dependencies, artwork, fonts and examples. Storywire's [Apache-2.0 license](../LICENSE) is packaged in the app assets. Review third-party notices separately.
 5. Build from the reviewed commit with a clean working tree. Record the commit, toolchain, test results and artifact hashes.
 
 ```sh

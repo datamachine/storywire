@@ -1,10 +1,5 @@
 <resources>
-    <color name="omni_canvas">#151A2E</color>
-    <color name="omni_ink">#FFFDF9</color>
-    <color name="omni_fold">#2B58B5</color>
-    <color name="omni_left_top">#459AFF</color>
-    <color name="omni_left_base">#3378F4</color>
-    <color name="omni_right_top">@color/omni_teal</color>
-    <color name="omni_right_base">@color/omni_cobalt</color>
-    <color name="omni_widget_label">@color/omni_teal</color>
+    <color name="storywire_canvas">@color/storywire_navy</color>
+    <color name="storywire_ink">@color/storywire_paper</color>
+    <color name="storywire_widget_label">@color/storywire_gold</color>
 </resources>

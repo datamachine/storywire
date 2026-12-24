@@ -1,4 +1,4 @@
-# Omnitome testing and evaluation guide
+# Storywire testing and evaluation guide
 
 Start with a phone and the [hands-on test cases](evaluation.md) if you already have the app.
 For a source build, follow the commands below. Use the [listening guide](listening.md)
@@ -117,7 +117,7 @@ with MP3 encoding, and an unlocked English system file picker. Prefer a
 recent API 33+ emulator because the script grants the notification permission.
 Leave the device alone during the run. Check the serial again.
 
-**The next Python command clears all Omnitome data on the selected target.**
+**The next Python command clears all Storywire data on the selected target.**
 It also writes three 20-second MP3s to `/sdcard/Download/FoundationBook/`.
 Use an empty disposable emulator with no other files in that folder. Set
 volume low for the generated tones.
@@ -147,7 +147,7 @@ test data. Keep test accounts disconnected for this step.
 adb -s "$serial" install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s "$serial" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s "$serial" shell am instrument -w -e fixtureTitle FoundationBook \
-  com.omnitome.app.test/androidx.test.runner.AndroidJUnitRunner
+  app.storywire.player.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Read the final instrumentation output. Require `OK` with a positive test
@@ -188,7 +188,7 @@ to check identity isolation. No cross-device progress synchronization is expecte
 | Stream or download fails | Record provider, direct-play support, account scope, available space, metering, transfer state and verification outcome. Test a known-good local file first. |
 | Shake or Bluetooth fails | Check hardware, grace window, route identity, screen state, Android version and whether the user paused manually. Repeat on a physical phone. |
 
-For a paused restart, use `adb -s "$serial" shell am force-stop com.omnitome.app`
+For a paused restart, use `adb -s "$serial" shell am force-stop app.storywire.player`
 and reopen from the launcher. This differs from backgrounding, swiping away
 Recents or an unexpected process death. Record the exact method. For a
 private screenshot on a test device, use the following commands.

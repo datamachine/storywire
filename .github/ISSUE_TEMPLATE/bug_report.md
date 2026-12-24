@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Describe a reproducible problem with Omnitome
+about: Describe a reproducible problem with Storywire
 ---
 
 For security issues, follow SECURITY.md. Remove credentials, server addresses,

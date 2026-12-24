@@ -16,20 +16,20 @@
     </queries>
 
     <application
-        android:name=".OmnitomeApplication"
+        android:name=".StorywireApplication"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@style/Theme.Omnitome">
+        android:theme="@style/Theme.Storywire">
 
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
-        <service android:name="com.omnitome.playback.PlaybackService" android:exported="true">
+        <service android:name="app.storywire.playback.PlaybackService" android:exported="true">
             <intent-filter><action android:name="android.media.browse.MediaBrowserService" /></intent-filter>
         </service>
-        <receiver android:name=".ListeningWidget" android:exported="false" android:label="Omnitome">
+        <receiver android:name=".ListeningWidget" android:exported="false" android:label="Storywire">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/listening_widget" />
         </receiver>
@@ -50,11 +50,11 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="omnitome" android:host="plex" android:path="/return" />
+                <data android:scheme="storywire" android:host="plex" android:path="/return" />
             </intent-filter>
         </activity>
 
-        <!-- OmnitomeApplication initializes WorkManager with a reserved job ID range. -->
+        <!-- StorywireApplication initializes WorkManager with a reserved job ID range. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:exported="false"

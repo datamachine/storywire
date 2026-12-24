@@ -1,4 +1,4 @@
-# Listening with Omnitome
+# Listening with Storywire
 
 ## Connect your books
 
@@ -11,7 +11,7 @@ use **+** on Home or **Settings → Manage remote sources**.
 | Plex | Choose **Connect Plex**, authorize in the browser and select a server. If the tab stays open, close it to return. Enable the music library that holds your audiobooks, then choose **Open library**. |
 | Audiobookshelf | Enter the server URL and your account credentials. Select the libraries you want to browse. |
 
-For a new Plex server with one library named Audiobooks, Omnitome selects it
+For a new Plex server with one library named Audiobooks, Storywire selects it
 automatically. Plex music albums represent books and tracks represent parts.
 You can enable more than one server. The source name distinguishes titles with
 the same name.
@@ -102,7 +102,7 @@ The Today view lets you save a daily goal in minutes. Clear it to disable it.
 ### How metadata affects browsing
 
 - Plex series come from numbered sort or display titles such as `Northern Lights, Book 10 - First Snow`. Dated issues can group by publication.
-- Some Plex audiobook agents put narrators in Style tags. Omnitome reads those tags, album collections and smart collections with one album mood rule. More complex smart rules are unsupported.
+- Some Plex audiobook agents put narrators in Style tags. Storywire reads those tags, album collections and smart collections with one album mood rule. More complex smart rules are unsupported.
 - A book can appear in several genres. Books with no genre appear in Uncategorized.
 - Chapter support varies by file. When embedded chapters are unavailable, a multi-file book can still use parts.
 
@@ -217,7 +217,7 @@ Android Auto offers Continue Listening, Downloads, Listen Later, Favorites,
 Recently Added, Authors and Series. A Bookmark action is available on hosts
 that display custom controls. The phone manages playback and downloads.
 
-Add **Omnitome** through your launcher's widget picker. Tap the title to open
+Add **Storywire** through your launcher's widget picker. Tap the title to open
 the app. The controls skip, play or pause, save a bookmark and toggle a
 timer. It defaults to 15 minutes. Change **Widget timer** in bedtime defaults or book preferences. Resize vertically to show artwork, a progress bar and remaining listening
 time at the selected speed.

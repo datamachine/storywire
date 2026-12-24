@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-Omnitome is a native Android audiobook player. Keep changes in the module that owns the behavior.
+Storywire is a native Android audiobook player. Keep changes in the module that owns the behavior.
 
 - `app/` contains the UI, dependency wiring, and download coordination. Android resources live in `app/src/main/res/`.
 - `core/model/` defines shared audiobook models.
@@ -15,13 +15,13 @@ Omnitome is a native Android audiobook player. Keep changes in the module that o
 Use JDK 25 for Gradle and Android SDK 37. Set `ANDROID_HOME` or specify `sdk.dir` in `local.properties`. Run the Gradle wrapper from the repository root.
 
 - `./gradlew assembleDebug` builds the debug APK.
-- `./gradlew installDebug` installs it on a connected device or emulator. Launch Omnitome from the app drawer.
+- `./gradlew installDebug` installs it on a connected device or emulator. Launch Storywire from the app drawer.
 - `./gradlew testDebugUnitTest` runs JVM unit tests across modules.
 - `./gradlew lintDebug` runs Android Lint.
 
 ## Kotlin Style
 
-Use four spaces per indentation level, PascalCase for classes, and lowerCamelCase for functions and properties. Match surrounding Kotlin code by using named arguments for ambiguous values and trailing commas in multiline calls. Keep package paths under `src/main/kotlin/com/omnitome/` aligned with package declarations.
+Use four spaces per indentation level, PascalCase for classes, and lowerCamelCase for functions and properties. Match surrounding Kotlin code by using named arguments for ambiguous values and trailing commas in multiline calls. Keep package paths under `src/main/kotlin/app/storywire/` aligned with package declarations.
 
 ## Testing Guidelines
 

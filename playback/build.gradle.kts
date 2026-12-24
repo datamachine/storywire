@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.omnitome.playback"
+    namespace = "app.storywire.playback"
     compileSdk = 37
 
     defaultConfig {

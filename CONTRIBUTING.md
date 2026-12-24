@@ -1,4 +1,4 @@
-# Contributing to Omnitome
+# Contributing to Storywire
 
 A useful contribution can be a reproducible bug report, a correction to a guide,
 a regression test or a focused code change. For a larger change, discuss the

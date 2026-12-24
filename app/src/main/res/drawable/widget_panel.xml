@@ -1,4 +1,4 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/omni_canvas" />
+    <solid android:color="@color/storywire_canvas" />
     <corners android:radius="24dp" />
 </shape>

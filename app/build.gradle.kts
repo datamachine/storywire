@@ -29,11 +29,11 @@ androidComponents.onVariants { variant ->
 }
 
 android {
-    namespace = "com.omnitome.app"
+    namespace = "app.storywire.player"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.omnitome.app"
+        applicationId = "app.storywire.player"
         minSdk = 24
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37

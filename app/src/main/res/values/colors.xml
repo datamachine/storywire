@@ -1,12 +1,11 @@
 <resources>
-    <color name="omni_canvas">#FFFDF9</color>
-    <color name="omni_ink">#1D3557</color>
-    <color name="omni_cobalt">#3A86FF</color>
-    <color name="omni_teal">#06D6A0</color>
-    <color name="omni_fold">#1D3557</color>
-    <color name="omni_left_top">#326DAA</color>
-    <color name="omni_left_base">#214577</color>
-    <color name="omni_right_top">#398FCF</color>
-    <color name="omni_right_base">#2C6CEA</color>
-    <color name="omni_widget_label">#1854AC</color>
+    <color name="storywire_paper">#FFFDFC</color>
+    <color name="storywire_navy">#131735</color>
+    <color name="storywire_midnight">#0E1122</color>
+    <color name="storywire_cobalt">#2F66FF</color>
+    <color name="storywire_coral">#FF4D3D</color>
+    <color name="storywire_gold">#F59E0B</color>
+    <color name="storywire_canvas">@color/storywire_paper</color>
+    <color name="storywire_ink">@color/storywire_navy</color>
+    <color name="storywire_widget_label">#214DD2</color>
 </resources>

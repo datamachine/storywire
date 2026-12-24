@@ -1,0 +1,245 @@
+package app.storywire.player.ui.records
+
+import app.storywire.model.Book
+import app.storywire.model.BookPart
+import app.storywire.model.Chapter
+import app.storywire.model.PlaybackResource
+import app.storywire.model.source.SourceAccount
+import app.storywire.model.source.SourceBookRef
+import app.storywire.model.source.SourcePartRef
+import app.storywire.model.records.EventKind
+import app.storywire.model.records.HistoryEvent
+import app.storywire.model.records.HistorySession
+import app.storywire.model.records.LayoutPart
+import app.storywire.model.records.MediaLayout
+import app.storywire.model.records.OperationStatus
+import app.storywire.model.records.SavedPosition
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HistoryUiLogicTest {
+    private fun placesFor(vararg events: HistoryEvent, jump: HistoryEvent? = null): List<HistoryPlace> {
+        val session = HistorySession("session", "book", 0, null, interrupted = true, navigationOnly = false)
+        return historyPlaces(
+            HistoryUiState(
+                sessions = listOf(HistorySessionRow(session)),
+                summaryEvents = mapOf(session.id to events.toList()),
+                recentJumps = listOfNotNull(jump),
+            ),
+        )
+    }
+
+    @Test
+    fun newestPauseComesFirstEvenWhenAJumpWentBackwards() {
+        val start = event("start", 1, EventKind.START)
+        val jump = event("jump", 2, EventKind.SEEK).copy(origin = position(122_000), actual = position(0))
+        val pause = event("pause", 3, EventKind.PAUSE).copy(actual = position(98_913))
+        val places = placesFor(pause, start, jump = jump)
+        assertTrue(jump.isUndoableJump())
+        assertEquals(listOf(position(98_913), position(1_000)), places.map { it.position })
+    }
+
+    @Test
+    fun placesDoNotDuplicateOneDisplayedSecondOrUseUnconfirmedDestinations() {
+        val start = event("start", 1, EventKind.START)
+        val pending = event("jump", 2, EventKind.SEEK).copy(
+            origin = position(1_230),
+            requested = position(30_000),
+            status = OperationStatus.PENDING,
+        )
+        assertTrue(!pending.isUndoableJump())
+        assertTrue(!start.copy(kind = EventKind.SEEK, actual = position(1_230)).isUndoableJump())
+        assertTrue(!start.copy(kind = EventKind.SEEK, actual = position(9_000), reason = "context_rewind").isUndoableJump())
+        assertEquals(position(1_230), placesFor(start, pending, jump = pending).single().position)
+        val pause = event("pause", 3, EventKind.PAUSE).copy(actual = position(1_000).copy(partId = "second"))
+        assertEquals(2, placesFor(start, pause).size)
+    }
+
+    @Test
+    fun beforeNavigationUsesOriginEvenWhenJumpCompleted() {
+        for (kind in listOf(EventKind.SEEK, EventKind.RECOVERY)) {
+            val jump = event("jump", 3L, kind).copy(actual = position(25_000L), status = OperationStatus.COMPLETED)
+            assertEquals(position(3_000L), positionBeforeNavigation(jump))
+        }
+        assertEquals(null, positionBeforeNavigation(event("pause", 2L, EventKind.PAUSE)))
+    }
+
+    @Test
+    fun sessionSummarySharesLocationOnlyWithinTheSamePart() {
+        assertEquals("Part 1 · 0:05 → 1:38", historySessionPositionSummary("Part 1 · 0:05", "Part 1 · 1:38"))
+    }
+
+    @Test
+    fun completedSeekUsesActualAndPendingSeekUsesOrigin() {
+        val seek = event("seek", 3L, EventKind.SEEK).copy(
+            requested = position(20_000L),
+            actual = position(25_000L),
+            status = OperationStatus.COMPLETED,
+        )
+        val pending = seek.copy(id = "pending", actual = null, status = OperationStatus.PENDING)
+
+        assertEquals(HistoryPositionEndpoint.DESTINATION, historyCandidate(seek)?.endpoint)
+        assertEquals(position(25_000L), historyCandidate(seek)?.position)
+        assertEquals(HistoryPositionEndpoint.ORIGIN, historyCandidate(pending)?.endpoint)
+        assertEquals(position(3_000L), historyCandidate(pending)?.position)
+    }
+
+    @Test
+    fun requestedDestinationIsNeverCandidate() {
+        val event = event("seek", 1L, EventKind.SEEK).copy(
+            requested = position(50_000L),
+            actual = null,
+            status = OperationStatus.FAILED,
+        )
+        assertEquals(position(1_000L), historyCandidate(event)?.position)
+        assertTrue(historyCandidate(event)?.label?.contains("Before") == true)
+    }
+
+    @Test
+    fun exactPauseResumeActivityGroupsAndKeepsSeekVisible() {
+        val pause = event("pause", 4L, EventKind.PAUSE).copy(actual = position(3_000L))
+        val resume = event("resume", 3L, EventKind.RESUME).copy(actual = position(3_000L))
+        val seek = event("seek", 2L, EventKind.SEEK).copy(actual = position(9_000L))
+        val items = groupHistoryEvents(listOf(pause, resume, seek), hasOlderPage = false)
+
+        assertEquals(2, items.size)
+        assertTrue(items[0] is HistoryPauseResumeGroup)
+        assertEquals(2, (items[0] as HistoryPauseResumeGroup).events.size)
+        assertTrue(items[1] is HistoryEventItem)
+    }
+
+    @Test
+    fun checkpointRangeRetainsEveryPointAndMarksPartialTail() {
+        val newest = event("checkpoint-2", 2L, EventKind.CHECKPOINT).copy(atMs = 20_000L, actual = position(2_000L))
+        val older = event("checkpoint-1", 1L, EventKind.CHECKPOINT).copy(atMs = 10_000L, actual = position(1_000L))
+        val items = groupHistoryEvents(listOf(newest, older), hasOlderPage = true)
+
+        assertEquals(1, items.size)
+        val group = items.single() as HistoryCheckpointGroup
+        assertEquals(listOf("checkpoint-2", "checkpoint-1"), group.events.map { it.id })
+        assertTrue(group.mayContinue)
+    }
+
+    @Test
+    fun positionLabelUsesCatalogPartNameWithoutExposingPartId() {
+        val book = testBook(
+            parts = listOf(BookPart("opaque-part-id", "Opening", 0, 20_000L, fakePlaybackResource)),
+        )
+        val saved = SavedPosition("record", "opaque-part-id", 42_000L, 42_000L, "layout")
+
+        assertEquals("Part 1 · Opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+    }
+
+    @Test
+    fun positionLabelUsesChapterNameWhenChapterContextIsAvailable() {
+        val book = testBook(
+            parts = listOf(BookPart("opaque-part-id", "Audio file", 0, 20_000L, fakePlaybackResource)),
+            chapters = listOf(Chapter("chapter-1", "The opening", 0L, 20_000L)),
+        )
+        val saved = SavedPosition("record", "opaque-part-id", 42_000L, 10_000L, "layout")
+
+        assertEquals("Chapter 1 · The opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+    }
+
+    @Test
+    fun positionLabelSuppressesAudioFilenameAndKeepsPartOrdinal() {
+        val book = testBook(
+            parts = listOf(BookPart("opaque-part-id", "03.mp3", 0, 20_000L, fakePlaybackResource)),
+        )
+        val saved = SavedPosition("record", "opaque-part-id", 42_000L, 42_000L, "layout")
+
+        assertEquals("Part 1 · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+    }
+
+    @Test
+    fun retainedPositionFallsBackToPartOrdinalWithoutExposingPartId() {
+        val saved = SavedPosition("record", "opaque-part-id", 42_000L, null, "layout")
+        val layout = MediaLayout.fromParts(listOf(LayoutPart("other-part", 20_000L), LayoutPart("opaque-part-id", 20_000L)))
+
+        assertEquals("Part 2 · 0:42", historyPositionLabel(saved, null, layout))
+    }
+
+    @Test
+    fun unknownPositionUsesGenericLabelWithoutExposingPartId() {
+        val saved = SavedPosition("record", "very-long-part-guid", 42_000L, null, "layout")
+
+        assertEquals("Saved position · 0:42", historyPositionLabel(saved, null, MediaLayout.fromParts(emptyList())))
+    }
+
+    @Test
+    fun sessionPositionSummaryCollapsesIdenticalEndpoints() {
+        assertEquals("Part 1 · 0:42", historySessionPositionSummary("Part 1 · 0:42", "Part 1 · 0:42"))
+        assertEquals("Part 1 · 0:42 → Part 2 · 1:03", historySessionPositionSummary("Part 1 · 0:42", "Part 2 · 1:03"))
+    }
+
+    @Test
+    fun immediateRestoreOpensPlayerOnlyAfterRestoreSucceeds() = runTest {
+        val saved = position(42_000L)
+        var restored: SavedPosition? = null
+        var openedPlayer = false
+
+        val result = restoreHistoryPositionImmediately(
+            saved,
+            restoreEnabled = true,
+            restore = { restored = it; Result.success(Unit) },
+            onRestored = { openedPlayer = true },
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(saved, restored)
+        assertTrue(openedPlayer)
+    }
+
+    @Test
+    fun immediateRestoreDoesNotInvokeUnavailableAction() = runTest {
+        var restoreCalls = 0
+        var openedPlayer = false
+
+        val result = restoreHistoryPositionImmediately(
+            position(42_000L),
+            restoreEnabled = false,
+            restore = { restoreCalls += 1; Result.success(Unit) },
+            onRestored = { openedPlayer = true },
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals(0, restoreCalls)
+        assertTrue(!openedPlayer)
+    }
+
+    private fun event(id: String, sequence: Long, kind: EventKind): HistoryEvent =
+        HistoryEvent(id, "session", sequence, sequence * 1_000L, kind, position(sequence * 1_000L), null, null, OperationStatus.COMPLETED, null, null)
+
+    private fun position(offset: Long): SavedPosition = SavedPosition("book", "part", offset, offset, "layout")
+
+    private fun layoutFor(book: Book): MediaLayout =
+        MediaLayout.fromParts(book.parts.map { LayoutPart(it.id, it.durationMs) })
+
+    private fun testBook(
+        parts: List<BookPart>,
+        chapters: List<Chapter> = emptyList(),
+    ) = Book(
+        id = "catalog-book",
+        title = "Test book",
+        author = null,
+        seriesName = null,
+        seriesPosition = null,
+        description = null,
+        cover = null,
+        totalDurationMs = parts.sumOf { it.durationMs },
+        parts = parts,
+        chapters = chapters,
+        progress = null,
+        addedAtMs = 0L,
+        lastPlayedAtMs = null,
+    )
+
+    private val fakePlaybackResource = PlaybackResource.Source(
+        SourcePartRef(
+            SourceBookRef(SourceAccount("test", "user"), "library", "book"),
+            "audio",
+        ),
+    )
+}

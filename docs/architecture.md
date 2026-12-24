@@ -1,15 +1,15 @@
 # Architecture
 
-Start at `OmnitomeApplication` and `AppContainer` for object lifetimes and
-`OmnitomeApp` for navigation. The five Gradle modules share one Android process.
+Start at `StorywireApplication` and `AppContainer` for object lifetimes and
+`StorywireApp` for navigation. The five Gradle modules share one Android process.
 
 | Module | Owns | Project dependencies |
 | --- | --- | --- |
-| [core/model](../core/model/src/main/kotlin/com/omnitome/model) | Books, parts, chapters, progress, record contracts and source identity | None |
-| [data/local](../data/local/src/main/kotlin/com/omnitome/data/local) | Android file access, metadata, Room, preferences, archives and download storage | core/model |
-| [playback](../playback/src/main/kotlin/com/omnitome/playback) | Media3 service, controller, session interfaces, seeking and recording | core/model |
-| [data/remote](../data/remote/src/main/kotlin/com/omnitome/data/remote) | Plex and Audiobookshelf clients, credentials, media resolvers and download transports | core/model, playback |
-| [app](../app/src/main/kotlin/com/omnitome/app) | Composition, navigation, catalog views, connection lifecycle and download coordination | All four |
+| [core/model](../core/model/src/main/kotlin/app/storywire/model) | Books, parts, chapters, progress, record contracts and source identity | None |
+| [data/local](../data/local/src/main/kotlin/app/storywire/data/local) | Android file access, metadata, Room, preferences, archives and download storage | core/model |
+| [playback](../playback/src/main/kotlin/app/storywire/playback) | Media3 service, controller, session interfaces, seeking and recording | core/model |
+| [data/remote](../data/remote/src/main/kotlin/app/storywire/data/remote) | Plex and Audiobookshelf clients, credentials, media resolvers and download transports | core/model, playback |
+| [app](../app/src/main/kotlin/app/storywire/player) | Composition, navigation, catalog views, connection lifecycle and download coordination | All four |
 
 ## Trace a title
 
