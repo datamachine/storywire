@@ -43,6 +43,10 @@ class PlaybackComparisonTests(unittest.TestCase):
         ]
         self.assertEqual(7, elapsed_from_nodes(nodes))
 
+    def test_player_uses_book_elapsed_instead_of_chapter_elapsed(self):
+        labels = ["Chapter", "0:04", "0:04 left", "Book", "0:12", "0:13 left"]
+        self.assertEqual(12, elapsed_from_nodes([{"text": text, "desc": ""} for text in labels]))
+
     def test_resume_ignores_smaller_remaining_part_and_timer_clocks(self):
         labels = ["Part 0:06 left", "0:20 left at 1.5×", "Timer 0:04", "Moved to 0:02"]
         nodes = [{"text": text, "desc": ""} for text in labels]

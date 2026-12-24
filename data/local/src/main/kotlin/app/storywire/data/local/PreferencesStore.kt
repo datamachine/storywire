@@ -51,6 +51,7 @@ class PreferencesStore(private val context: Context) {
 
 
     private object Keys {
+        val SHOW_FINISH_TIMES = booleanPreferencesKey("show_finish_times")
         val DEFAULT_SPEED = floatPreferencesKey("default_speed")
         val SKIP_INTERVAL_MS = longPreferencesKey("skip_interval_ms")
         val FORWARD = longPreferencesKey("forward_ms")
@@ -63,6 +64,12 @@ class PreferencesStore(private val context: Context) {
         val SHAKE_VIBRATE = booleanPreferencesKey("shake_vibrate")
         val SHAKE_RESUME = booleanPreferencesKey("shake_resume")
         val CONTEXT_REWIND_ENABLED = booleanPreferencesKey("context_rewind_enabled")
+    }
+
+    val showFinishTimes: Flow<Boolean> = context.settingsDataStore.data.map { it[Keys.SHOW_FINISH_TIMES] ?: false }
+
+    suspend fun setShowFinishTimes(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SHOW_FINISH_TIMES] = enabled }
     }
 
     val defaultSpeed: Flow<Float> = context.settingsDataStore.data.map { it[Keys.DEFAULT_SPEED] ?: 1.0f }

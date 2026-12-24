@@ -77,6 +77,7 @@ fun SettingsScreen(
     var bedtime by remember { mutableStateOf(false) }
     if (bedtime) app.storywire.player.ui.player.RoutineEditor(container, null) { bedtime = false }
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory)
+    val showFinishTimes by vm.showFinishTimes.collectAsStateWithLifecycle()
     val speed by vm.defaultSpeed.collectAsStateWithLifecycle()
     val transport by container.transport.collectAsStateWithLifecycle()
     fun updateTransport(settings: app.storywire.model.TransportSettings) {
@@ -138,6 +139,11 @@ fun SettingsScreen(
                     }
                 }
             }
+            SwitchSetting(
+                "Show finish times",
+                showFinishTimes,
+                "Estimate when the current chapter and book will finish while playing.",
+            ) { vm.setShowFinishTimes(it) }
             SwitchSetting(
                 "Skip by time",
                 transport.skipInsteadOfParts,

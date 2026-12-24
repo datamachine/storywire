@@ -125,9 +125,22 @@ much silence will be skipped.
 
 ## Adjust speed and recover your place
 
-Tap the speed in Now listening to set it for the current book. Choose **Use
+In Now listening, drag the bar to seek within the current chapter. **Previous**
+restarts the chapter. At the start or during the first second of playback,
+it jumps to the previous chapter. **Next** jumps to the next chapter.
+The player shows the embedded chapter title when available. Without chapter
+markers, these controls use individual files. Book time remaining appears separately.
+
+The Chapter and Book rows update together once per listening second.
+Elapsed time follows the audio, so it can skip a second at faster speeds or
+repeat one at slower speeds. Remaining time counts down in listening time.
+Tap the speed in Now listening and drag the slider. Release to apply the
+speed. The slider and **−** and **+** buttons use 0.05× steps. Choose **Use
 default speed for this book** to follow Settings again. Remaining time reflects
-playback speed. The finish estimate assumes continuous playback at that speed.
+playback speed. Turn on **Settings → Playback → Show finish times** to see when
+the current chapter or part and the whole book will finish. Estimates assume
+continuous playback at the current speed and hide when paused. This setting
+is off by default.
 
 After an accidental seek, open **Now Playing options → Listening history**.
 Use **Return to** for the most recent jump, or **Preview saved positions** to

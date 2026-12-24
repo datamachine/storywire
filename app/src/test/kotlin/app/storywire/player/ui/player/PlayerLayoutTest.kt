@@ -13,6 +13,13 @@ class PlayerLayoutTest {
     }
 
     @Test
+    fun finishTimesFitPhoneWidthAndStackWithLargeTextOrNarrowWindows() {
+        assertTrue(fitsFinishColumn(312f, 1f))
+        assertFalse(fitsFinishColumn(312f, 1.3f))
+        assertFalse(fitsFinishColumn(260f, 1f))
+    }
+
+    @Test
     fun chapterSheetStartsAtCurrentEntryAndClampsToAvailableEntries() {
         assertEquals(0, chapterSheetInitialIndex(false, null, 0, 12))
         assertEquals(5, chapterSheetInitialIndex(false, 5, 0, 12))

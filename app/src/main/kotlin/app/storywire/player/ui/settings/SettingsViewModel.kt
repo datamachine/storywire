@@ -14,6 +14,13 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     private val prefs = container.preferencesStore
 
+    val showFinishTimes = prefs.showFinishTimes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setShowFinishTimes(enabled: Boolean) {
+        viewModelScope.launch { prefs.setShowFinishTimes(enabled) }
+    }
+
     val defaultSpeed: StateFlow<Float> = prefs.defaultSpeed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1.0f)
 

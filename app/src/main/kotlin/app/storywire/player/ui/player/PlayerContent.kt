@@ -1,7 +1,6 @@
 package app.storywire.player.ui.player
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,11 +26,13 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -58,8 +59,6 @@ import app.storywire.player.ui.components.BookTool
 import app.storywire.player.ui.components.CoverImage
 import app.storywire.player.ui.formatSpeed
 import app.storywire.player.ui.formatTime
-import app.storywire.player.ui.formatTimeLeft
-import app.storywire.player.ui.listeningTimeMs
 import app.storywire.player.ui.records.BookmarksUiState
 import app.storywire.player.ui.records.bookmarkActionEnabled
 import app.storywire.model.Book
@@ -68,16 +67,16 @@ internal fun useCompactHorizontalPlayerLayout(widthDp: Float, heightDp: Float): 
     widthDp >= 600f && widthDp / heightDp >= 1.45f
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 internal fun PlayerContent(
     book: Book,
     state: app.storywire.playback.PlaybackState,
+    showFinishTimes: Boolean,
     sleepRemainingMs: Long,
     skipIntervalMs: Long,
     forwardMs: Long,
     onRetry: () -> Unit,
     onPlayPause: () -> Unit,
-    onSeek: (Long) -> Unit,
+    onSeek: (PlayerSeek, String) -> Unit,
     onSkip: (Long) -> Unit,
     inGrace: Boolean,
     onSleepRecovery: (() -> Unit)?,
@@ -92,20 +91,27 @@ internal fun PlayerContent(
     onRetryBookmark: () -> Unit = {},
     onEditBookmark: (app.storywire.model.records.Bookmark) -> Unit = {},
 ) {
-    val duration = state.wholeBookDurationMs
-    val position = state.wholeBookPositionMs
-    var scrubPosition by remember(book.id) { mutableStateOf<Float?>(null) }
-    val shownPosition = scrubPosition?.toLong() ?: position
-    val chapterLabel = state.currentChapterIndex
-        ?.let { book.chapters.getOrNull(it)?.title }
-        ?: book.parts.getOrNull(state.currentPartIndex)?.title
-        ?: ""
-    val locationLabel = if (usesParts(book) && book.parts.size == 1 && chapterLabel.equals(book.title, ignoreCase = true)) {
-        ""
-    } else if (usesParts(book)) {
-        "Part ${state.currentPartIndex + 1}" + chapterLabel.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+    val useParts = remember(book) { usesParts(book) }
+    val section = if (useParts) {
+        partSection(state, book.parts.getOrNull(state.currentPartIndex)?.durationMs ?: -1L, book.partCount)
     } else {
-        "Chapter ${(state.currentChapterIndex ?: 0) + 1}" + chapterLabel.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        chapterSection(state, book.chapters)
+    }
+    val duration = section.durationMs
+    var scrubPosition by remember(book.id, section.start) { mutableStateOf<Float?>(null) }
+    val shownPosition = scrubPosition?.toLong() ?: section.elapsedMs
+    val unit = if (useParts) "Part" else "Chapter"
+    val previousTarget = section.previousTarget(state.isPlaying)
+    val locationLabel = if (useParts) {
+        val title = book.parts.getOrNull(state.currentPartIndex)?.title.orEmpty()
+        if (book.partCount == 1 && title.equals(book.title, ignoreCase = true)) {
+            ""
+        } else {
+            "Part ${state.currentPartIndex + 1}" + title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        }
+    } else {
+        val index = state.currentChapterIndex
+        chapterLabel(index, index?.let { book.chapters.getOrNull(it)?.title })
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -162,36 +168,61 @@ internal fun PlayerContent(
                 )
             }
             Spacer(Modifier.height(24.dp))
-            PlayerMetadata(book, locationLabel)
+            PlayerMetadata(book, locationLabel, onBookDetails)
         }
 
         Spacer(Modifier.height(16.dp))
 
-        if (duration > 0L) {
-            val progress = shownPosition.toFloat().coerceIn(0f, duration.toFloat())
-            Slider(
-                modifier = Modifier.semantics { contentDescription = "Book progress" },
-                value = progress,
-                onValueChange = { scrubPosition = it },
-                valueRange = 0f..duration.toFloat(),
-                onValueChangeFinished = {
-                    scrubPosition?.let { onSeek(it.toLong()) }
-                    scrubPosition = null
-                },
-                thumb = { Box(Modifier.size(16.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
-                track = {
-                    Box(Modifier.fillMaxWidth().height(5.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape)) {
-                        Box(Modifier.fillMaxWidth(progress / duration).height(5.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                    }
-                },
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime(shownPosition), style = MaterialTheme.typography.labelMedium)
-                Text(formatTimeLeft(shownPosition, duration, state.playbackSpeed), style = MaterialTheme.typography.labelMedium)
+        val showNavigation = if (useParts) book.partCount > 0 else book.chapters.isNotEmpty()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (showNavigation) {
+                IconButton(
+                    enabled = previousTarget != null,
+                    onClick = { previousTarget?.let { onSeek(it, unit.lowercase()) } },
+                ) {
+                    val action = if (previousTarget == section.start) "Restart" else "Previous"
+                    Icon(Icons.Filled.SkipPrevious, "$action ${unit.lowercase()}")
+                }
             }
-            ListeningEstimate(book, shownPosition, duration, state.playbackSpeed, state.isPlaying)
-        } else {
-            Text("Part elapsed · ${formatTime(state.currentPartPositionMs)}", style = MaterialTheme.typography.labelMedium)
+            if (duration > 0L) {
+                Slider(
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "$unit progress" },
+                    value = shownPosition.toFloat().coerceIn(0f, duration.toFloat()),
+                    onValueChange = { scrubPosition = it },
+                    valueRange = 0f..duration.toFloat(),
+                    onValueChangeFinished = {
+                        scrubPosition?.let { onSeek(section.seek(it.toLong()), "scrub") }
+                        scrubPosition = null
+                    },
+                )
+            } else {
+                Text("$unit elapsed · ${formatTime(shownPosition)}", Modifier.weight(1f), textAlign = TextAlign.Center)
+            }
+            if (showNavigation) {
+                IconButton(
+                    enabled = section.next != null,
+                    onClick = { section.next?.let { onSeek(it, unit.lowercase()) } },
+                ) {
+                    Icon(Icons.Filled.SkipNext, "Next ${unit.lowercase()}")
+                }
+            }
+        }
+        val bookPosition = state.wholeBookPositionMs + (shownPosition - section.elapsedMs)
+        val clock = ListeningClock(
+            bookPosition,
+            state.playbackSpeed,
+            ticking = state.isPlaying && scrubPosition == null,
+        )
+        val finishBase = if (showFinishTimes && state.isPlaying) System.currentTimeMillis() else null
+        val inlineFinish = finishBase != null && fitsFinishColumn(this@BoxWithConstraints.maxWidth.value - 48f, LocalDensity.current.fontScale)
+        if (inlineFinish && (duration > 0L || state.wholeBookDurationMs > 0L)) {
+            TimeColumns("", "Elapsed", "Remaining", "Finish", header = true)
+        }
+        if (duration > 0L) {
+            ListeningTimeRow(unit, shownPosition, duration, clock, finishBase, inlineFinish)
+        }
+        if (state.wholeBookDurationMs > 0L) {
+            ListeningTimeRow("Book", bookPosition, state.wholeBookDurationMs, clock, finishBase, inlineFinish)
         }
         if (inGrace) {
             Text("Shake now to resume and extend", style = MaterialTheme.typography.bodyMedium)
@@ -259,7 +290,7 @@ internal fun PlayerContent(
                 onBookmark,
                 enabled = bookmarkActionEnabled(bookmarkState),
             )
-            BookTool(Icons.AutoMirrored.Outlined.List, if (usesParts(book)) "Parts" else "Chapters", onShowChapters)
+            BookTool(Icons.AutoMirrored.Outlined.List, if (useParts) "Parts" else "Chapters", onShowChapters)
             BookTool(Icons.Outlined.Speed, formatSpeed(state.playbackSpeed), onShowSpeed)
             BookTool(
                 Icons.Outlined.Bedtime,
@@ -404,34 +435,62 @@ private fun RoundControl(
     }
 }
 
+internal fun fitsFinishColumn(widthDp: Float, fontScale: Float): Boolean = widthDp / fontScale >= 280f
+
 @Composable
-private fun ListeningEstimate(book: Book, position: Long, duration: Long, speed: Float, playing: Boolean) {
-    val useParts = remember(book) { usesParts(book) }
-    val sectionEnd = if (useParts) {
-        val index = book.partIndexForPosition(position)
-        book.parts.getOrNull(index)?.let { book.wholeBookPosition(index, it.durationMs) }
-    } else {
-        book.chapters.lastOrNull { position >= it.startMs && position < it.endMs }?.endMs
-    }
-    val section = sectionEnd?.takeIf { it > position && it != duration }?.let {
-        val label = if (useParts) "Part" else "Chapter"
-        "$label ${formatTime(listeningTimeMs(it - position, speed))} left"
-    }
-    val finish = if (playing && position < duration) {
-        val context = LocalContext.current
-        val end = System.currentTimeMillis() + listeningTimeMs(duration - position, speed)
-        val flags = if (DateUtils.isToday(end)) DateUtils.FORMAT_SHOW_TIME else {
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME
-        }
-        remember(context, end / 60_000L, flags) {
-            "Finish at ${DateUtils.formatDateTime(context, end, flags)}"
-        }
+private fun ListeningTimeRow(
+    label: String,
+    position: Long,
+    duration: Long,
+    clock: ListeningClock,
+    nowMs: Long?,
+    inlineFinish: Boolean,
+) {
+    val remaining = clock.remainingMs(duration - position)
+    val finish = if (nowMs != null && duration > position) {
+        finishTime(clock.finishAtMs(nowMs, duration - position))
     } else null
-    if (section != null || finish != null) {
+    TimeColumns(
+        label = label,
+        elapsed = formatTime(clock.elapsedMs(position)),
+        remaining = if (inlineFinish) formatTime(remaining) else "${formatTime(remaining)} left",
+        finish = if (inlineFinish) finish ?: "—" else null,
+    )
+    if (!inlineFinish && finish != null) {
         Text(
-            listOfNotNull(section, finish).joinToString(" · "),
+            "$label ends at $finish",
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun TimeColumns(label: String, elapsed: String, remaining: String, finish: String?, header: Boolean = false) {
+    val style = MaterialTheme.typography.labelMedium
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val color = if (header) muted else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), style = style, color = muted)
+        Text(elapsed, Modifier.weight(1f), style = style, color = color, textAlign = TextAlign.End)
+        Text(remaining, Modifier.weight(if (finish == null) 1.4f else 1.2f), style = style, color = color, textAlign = TextAlign.End)
+        if (finish != null) {
+            Text(finish, Modifier.weight(1.2f), style = style, color = color, textAlign = TextAlign.End)
+        }
+    }
+}
+
+@Composable
+private fun finishTime(end: Long): String {
+    val context = LocalContext.current
+    val flags = if (DateUtils.isToday(end)) DateUtils.FORMAT_SHOW_TIME else {
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH
+    }
+    return remember(context, end / 60_000L, flags) { DateUtils.formatDateTime(context, end, flags) }
 }

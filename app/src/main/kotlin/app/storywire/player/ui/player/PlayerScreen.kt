@@ -59,6 +59,7 @@ fun PlayerScreen(
     val sleepRemaining by container.sleepTimer.remainingMs.collectAsStateWithLifecycle()
     val inGrace by container.sleepTimer.inGrace.collectAsStateWithLifecycle()
     val sleepTimerStartPending by container.sleepTimerStartPending.collectAsStateWithLifecycle()
+    val showFinishTimes by container.preferencesStore.showFinishTimes.collectAsStateWithLifecycle(initialValue = false)
     val transport by container.activeTransport.collectAsStateWithLifecycle()
     val b = book
     val personal by container.listening.settings.collectAsStateWithLifecycle()
@@ -197,12 +198,19 @@ fun PlayerScreen(
             PlayerContent(
                 book = b,
                 state = state,
+                showFinishTimes = showFinishTimes,
                 sleepRemainingMs = sleepRemaining,
                 skipIntervalMs = transport.backMs,
                 forwardMs = transport.forwardMs,
                 onRetry = container.playbackController::retry,
                 onPlayPause = container.playbackController::playPause,
-                onSeek = { position -> container.playbackController.seekTo(position, "scrub") },
+                onSeek = { target, cause ->
+                    if (target.partIndex == null) {
+                        container.playbackController.seekTo(target.positionMs, cause)
+                    } else {
+                        container.playbackController.seekToPart(target.partIndex, target.positionMs, cause)
+                    }
+                },
                 onSkip = container.playbackController::skip,
                 inGrace = inGrace,
                 onSleepRecovery = if (recovery?.stop != null && !recovery.dismissed) {

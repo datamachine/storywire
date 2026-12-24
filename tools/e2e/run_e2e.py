@@ -147,8 +147,12 @@ def elapsed_from_nodes(nodes):
             match = clock_pattern.search(node["desc"])
             if match:
                 return parse_clock_seconds(match.group())
-    # Player and mini-player show a standalone whole-book clock. Part,
-    # remaining, timer and finish clocks can all be numerically smaller.
+    # The player lists section time before book time. The mini-player has one clock.
+    for label, clock in zip(nodes, nodes[1:]):
+        if label["text"] == "Book":
+            elapsed = parse_clock_seconds(clock["text"].strip())
+            if elapsed is not None:
+                return elapsed
     for node in nodes:
         elapsed = parse_clock_seconds(node["text"].strip())
         if elapsed is not None:
@@ -296,9 +300,10 @@ def main(argv=None):
 
     speed_label = next((label for label in visible_labels() if label.endswith("×")), "1×")
     check("Speed control present", tap_labels(speed_label, "Playback speed"))
-    check("Speed dialog shows options", wait_labels("1.75×", timeout=15))
-    tap_labels("1.5×")
-    check("Speed applied", wait_labels("1.5×", timeout=15))
+    check("Speed slider visible", wait_labels("Adjust playback speed", timeout=15))
+    check("Fine-tune speed", tap_labels("Increase speed by 0.05×"))
+    check("Close speed sheet", tap_labels("Close"))
+    check("Speed applied", wait_labels("1.05×", timeout=15))
     screenshot("06_speed.png")
     shell("input", "keyevent", "BACK")
     shell("input", "keyevent", "BACK")
