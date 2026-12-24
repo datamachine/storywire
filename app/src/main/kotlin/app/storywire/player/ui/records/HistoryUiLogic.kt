@@ -7,6 +7,8 @@ import app.storywire.model.records.HistoryEvent
 import app.storywire.model.records.HistorySession
 import app.storywire.model.records.MediaLayout
 import app.storywire.model.records.OperationStatus
+import app.storywire.model.records.PositionResolution
+import app.storywire.model.records.PositionResolver
 import app.storywire.model.records.SavedPosition
 
 /** The two safe coordinates a seek record can expose to an explicit restore action. */
@@ -125,13 +127,40 @@ private fun historyUsesParts(book: Book): Boolean = book.chapters.isEmpty() ||
 
 /** Avoid repeating an identical start/end coordinate in compact session summaries. */
 fun historySessionPositionSummary(start: String?, last: String?): String = when {
-    start == null && last == null -> "Position context loads when expanded"
+    start == null && last == null -> "No saved position"
     start == null -> last.orEmpty()
     last == null -> start
     start == last -> start
     " · " in start && start.substringBeforeLast(" · ") == last.substringBeforeLast(" · ") ->
         "$start → ${last.substringAfterLast(" · ")}"
     else -> "$start → $last"
+}
+
+/** Explains why a saved coordinate cannot be previewed or opened, or null when it is usable. */
+internal fun historyPositionUnavailableReason(
+    position: SavedPosition,
+    layout: MediaLayout,
+    isRetained: Boolean,
+    isUnavailable: Boolean,
+): String? = when {
+    isRetained -> "This book was removed from your library. Relink it from Saved records to use this position."
+    isUnavailable -> "Audio for this book isn't available. Reconnect its source to use this position."
+    PositionResolver.resolve(position, layout) is PositionResolution.Unresolved ->
+        "This position can't be used with the current audio layout."
+    else -> null
+}
+
+internal fun historyQuickUnavailableReason(
+    position: SavedPosition,
+    layout: MediaLayout,
+    isRetained: Boolean,
+    isUnavailable: Boolean,
+): String? = when {
+    isRetained -> "Relink this book to go back."
+    isUnavailable -> "Audio is unavailable."
+    PositionResolver.resolve(position, layout) is PositionResolution.Unresolved ->
+        "This position can't be used with the current audio layout."
+    else -> null
 }
 
 /** Runs a history restore directly from an endpoint action, then opens the player on success. */
@@ -250,12 +279,6 @@ fun selectHistoryPosition(
 fun historyRestoreEnabled(event: HistoryEvent, endpoint: HistoryPositionEndpoint): Boolean =
     selectHistoryPosition(event, endpoint) != null &&
         (endpoint == HistoryPositionEndpoint.ORIGIN || event.status == OperationStatus.COMPLETED)
-
-fun historySessionLabel(session: HistorySession): String = when {
-    session.navigationOnly -> "Navigation only"
-    session.interrupted -> "Interrupted"
-    else -> "Listening session"
-}
 
 /** A compact, UI-ready summary that remains useful before events are expanded. */
 data class HistorySessionSummary(

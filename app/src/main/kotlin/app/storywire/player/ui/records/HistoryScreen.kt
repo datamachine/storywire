@@ -1,8 +1,5 @@
 package app.storywire.player.ui.records
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,21 +18,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,11 +42,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -55,20 +56,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.storywire.player.di.AppContainer
-import app.storywire.player.ui.components.CoverImage
-import app.storywire.player.ui.components.SecondaryAction
-import app.storywire.player.ui.formatTime
 import app.storywire.model.Book
-import app.storywire.model.records.EventKind
-import app.storywire.model.records.HistoryEvent
-import app.storywire.model.records.OperationStatus
-import app.storywire.model.records.PositionResolution
-import app.storywire.model.records.PositionResolver
+import app.storywire.model.records.HistorySession
 import app.storywire.model.records.RecordBook
 import app.storywire.model.records.SavedPosition
-import java.text.DateFormat
-import java.util.Date
+import app.storywire.player.di.AppContainer
+import app.storywire.player.ui.components.CoverImage
+import app.storywire.player.ui.components.PrimaryAction
+import app.storywire.player.ui.components.SecondaryAction
+import app.storywire.player.ui.components.ShelfTabs
+import app.storywire.player.ui.formatTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,10 +74,15 @@ private data class HistoryRecordLookup(
     val recordBook: RecordBook? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    val canRetry: Boolean = true,
 )
 
+private enum class HistoryTab(val label: String) {
+    SAVED_POSITIONS("Saved positions"),
+    SESSIONS("Sessions"),
+}
+
 /** Shows durable sessions for either a currently catalogued book or a retained record ID. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
     container: AppContainer,
@@ -88,6 +90,7 @@ fun HistoryScreen(
     recordBookId: String? = null,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit = {},
+    onRelinkRecord: (String) -> Unit = {},
 ) {
     val books by container.libraryRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
     val catalogBook = catalogBookId?.let { id -> books.firstOrNull { it.id == id } }
@@ -96,7 +99,8 @@ fun HistoryScreen(
     }
     var lookupAttempt by remember(catalogBookId, recordBookId) { mutableIntStateOf(0) }
 
-    LaunchedEffect(catalogBook, recordBookId, lookupAttempt) {
+    // Progress updates emit a new Book object; keying by ID keeps an open sheet and VM alive.
+    LaunchedEffect(catalogBook?.id, recordBookId, lookupAttempt) {
         lookup = HistoryRecordLookup(loading = true)
         try {
             val record = when {
@@ -105,7 +109,7 @@ fun HistoryScreen(
                 else -> null
             }
             lookup = if (record == null) {
-                HistoryRecordLookup(error = "This history record is no longer available.")
+                HistoryRecordLookup(error = "This history record is no longer available.", canRetry = false)
             } else {
                 HistoryRecordLookup(recordBook = record)
             }
@@ -140,6 +144,37 @@ fun HistoryScreen(
     }
     DisposableEffect(vm) { onDispose { vm?.close() } }
 
+    when {
+        lookup.loading -> HistoryLookupScaffold(onBack = onBack) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = "Loading listening history" })
+            }
+        }
+        lookup.error != null -> HistoryLookupScaffold(onBack = onBack) {
+            HistoryErrorPanel(
+                message = lookup.error!!,
+                onRetry = if (lookup.canRetry) ({ lookupAttempt += 1 }) else null,
+                onBack = onBack,
+            )
+        }
+        vm != null && record != null -> HistoryContent(
+            container = container,
+            vm = vm,
+            recordBook = record,
+            catalogBook = catalogBook,
+            onBack = onBack,
+            onOpenPlayer = onOpenPlayer,
+            onRelinkRecord = onRelinkRecord,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistoryLookupScaffold(
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -152,534 +187,802 @@ fun HistoryScreen(
             )
         },
     ) { innerPadding ->
-        val contentModifier = Modifier
-            .fillMaxSize()
-            .padding(innerPadding)
-            .consumeWindowInsets(innerPadding)
-        when {
-            lookup.loading -> Box(contentModifier, contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = "Loading history" })
-            }
-            lookup.error != null -> HistoryError(contentModifier, lookup.error!!, onRetry = {
-                lookupAttempt += 1
-            })
-            vm != null -> HistoryContent(container, vm, record!!, catalogBook, onOpenPlayer, contentModifier)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+        ) {
+            content()
         }
     }
 }
 
-@Composable
-private fun HistoryError(modifier: Modifier, message: String, onRetry: () -> Unit) {
-    Column(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(message, style = MaterialTheme.typography.bodyLarge)
-        SecondaryAction(onClick = onRetry) {
-            Icon(Icons.Filled.Refresh, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Try again")
-        }
-    }
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HistoryContent(
     container: AppContainer,
     vm: HistoryViewModel,
     recordBook: RecordBook,
     catalogBook: Book?,
+    onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
-    modifier: Modifier,
+    onRelinkRecord: (String) -> Unit,
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val playbackState by container.playbackController.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var confirmClear by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    var tabIndex by rememberSaveable(recordBook.id) { mutableIntStateOf(0) }
+    val tab = HistoryTab.entries[tabIndex.coerceIn(0, HistoryTab.entries.lastIndex)]
+    var selectedSessionId by rememberSaveable(recordBook.id) { mutableStateOf<String?>(null) }
+    var selectedPosition by remember(recordBook.id) { mutableStateOf<HistoryPositionSelection?>(null) }
+    var showClearDialog by remember(recordBook.id) { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var cardError by remember(recordBook.id) { mutableStateOf<String?>(null) }
+    var sheetError by remember(recordBook.id) { mutableStateOf<String?>(null) }
+
     val title = catalogBook?.title ?: recordBook.title
-    val places = remember(state.sessions, state.summaryEvents) { historyPlaces(state) }
-    var showDetails by rememberSaveable(recordBook.id) { mutableStateOf(false) }
-    val jumps = state.recentJumps.filter { it.isUndoableJump() }
-    val showShortcuts = (places.isNotEmpty() || jumps.isNotEmpty()) && !state.isRetained && !state.isUnavailable
-    val details = showDetails || !showShortcuts
-    var moreJumps by rememberSaveable(recordBook.id) { mutableStateOf(false) }
-    fun jumpTime(position: SavedPosition): String = if (recordBook.layout.parts.size == 1) {
-        formatTime(position.offsetMs)
-    } else {
-        historyPositionLabel(position, catalogBook, recordBook.layout)
+    val author = catalogBook?.author ?: recordBook.author
+    val quickPosition = remember(state.recentJumps) { historyQuickPosition(state) }
+    val savedPositions = remember(state.sessions, state.summaryEvents, state.events, state.recentJumps) {
+        historySavedPositions(state)
     }
-    fun displayPosition(position: SavedPosition): String =
+    val selectedSession = selectedSessionId?.let { id -> state.sessions.firstOrNull { it.session.id == id } }
+    val hasHistory = state.sessions.isNotEmpty() || state.recentJumps.isNotEmpty()
+    val busyWithAction = state.isClearing || state.isRestoring
+    val refreshEnabled = !state.isLoadingSessions && !state.isLoadingNavigation && !busyWithAction
+    val canClear = hasHistory && !state.isLoadingSessions && !state.isLoadingNavigation && !busyWithAction
+
+    fun formatPosition(position: SavedPosition): String =
         historyPositionLabel(position, catalogBook, recordBook.layout)
-    fun placeContext(position: SavedPosition): String? {
-        val location = historyLocationLabel(position, catalogBook, recordBook.layout)
-        return location.takeUnless { recordBook.layout.parts.size == 1 && it == "Part 1" }
+
+    fun openPosition(selection: HistoryPositionSelection) {
+        vm.clearActionError()
+        sheetError = null
+        cardError = null
+        selectedPosition = selection
     }
-    fun restoreAvailable(position: SavedPosition): Boolean =
-        !state.isUnavailable && !state.isRetained &&
-            !state.isRestoring && !state.isClearing &&
-            PositionResolver.resolve(position, recordBook.layout) is PositionResolution.Resolved
-    fun restoreImmediately(position: SavedPosition) {
+
+    fun openSession(session: HistorySession) {
+        selectedPosition = null
+        sheetError = null
+        vm.clearSessionError()
+        selectedSessionId = session.id
+        vm.ensureSessionLoaded(session.id)
+    }
+
+    fun requestRestore(position: SavedPosition, fromSheet: Boolean) {
         scope.launch {
-            restoreHistoryPositionImmediately(
-                position = position,
-                restoreEnabled = restoreAvailable(position),
-                restore = vm::restore,
-                onRestored = onOpenPlayer,
+            if (fromSheet) sheetError = null else cardError = null
+            vm.clearActionError()
+            val result = vm.restore(position)
+            result.fold(
+                onSuccess = {
+                    if (fromSheet) selectedPosition = null
+                    onOpenPlayer()
+                },
+                onFailure = { error ->
+                    val message = error.message?.takeIf { it.isNotBlank() } ?: "Couldn't open this position."
+                    if (fromSheet) sheetError = message else cardError = message
+                },
             )
         }
     }
 
-    var preview by remember(recordBook.id) { mutableStateOf(false) }
-    val candidates = (jumps.map { HistoryPlace(it.origin, it.atMs, "Before jump") } + places)
-        .filter { restoreAvailable(it.position) }
-        .sortedByDescending { it.atMs }
-        .distinctBy { it.position.partId to it.position.offsetMs / 1000 }
-    if (preview && catalogBook != null && candidates.isNotEmpty()) {
-        PreviewPlaces(container, catalogBook, recordBook.layout, candidates, ::displayPosition, ::restoreImmediately) {
-            preview = false
+    LaunchedEffect(selectedSession?.session?.id, selectedSession?.eventsLoaded) {
+        val session = selectedSession ?: return@LaunchedEffect
+        if (!session.eventsLoaded) vm.ensureSessionLoaded(session.session.id)
+    }
+    LaunchedEffect(selectedSessionId, selectedSession, state.isLoadingSessions) {
+        if (selectedSessionId != null && selectedSession == null && !state.isLoadingSessions) {
+            selectedSessionId = null
         }
     }
 
-    LazyColumn(
-        modifier,
-        contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Column {
-                if (state.isRetained || state.isUnavailable) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            if (state.isRetained) {
-                                "This record is retained for inspection. Playback and restore are unavailable until the book is relinked."
-                            } else {
-                                "Playback is unavailable. History remains available to inspect."
+    if (selectedSession != null) {
+        HistorySessionDetailScreen(
+            sessionId = selectedSession.session.id,
+            state = state,
+            catalogBook = catalogBook,
+            recordBook = recordBook,
+            onBack = {
+                selectedSessionId = null
+                vm.clearSessionError()
+            },
+            onLoadOlder = { vm.loadOlderEvents(selectedSession.session.id) },
+            onOpenPosition = ::openPosition,
+        )
+    } else {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Listening history") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                cardError = null
+                                vm.refresh()
                             },
-                            Modifier.padding(12.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
+                            enabled = refreshEnabled,
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh listening history")
+                        }
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "Clear history…",
+                                            color = if (canClear) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        vm.clearActionError()
+                                        cardError = null
+                                        showClearDialog = true
+                                    },
+                                    enabled = canClear,
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.Delete,
+                                            contentDescription = null,
+                                            tint = if (canClear) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { innerPadding ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
+            ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CoverImage(catalogBook?.cover, title, Modifier.size(56.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        (catalogBook?.author ?: recordBook.author)?.let { HistoryCaption(it) }
-                    }
-                }
-                state.actionError?.let {
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                state.navigationError?.let { error ->
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(error, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = vm::loadLatestNavigation) { Text("Retry") }
-                        }
-                    }
-                }
-                historyPagingErrorMessage(state)?.let { error ->
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(error, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = vm::loadMoreSessions) { Text("Retry") }
-                        }
-                    }
-                }
-            }
-        }
-        if (!details) {
-            val jump = jumps.firstOrNull()
-            if (jump != null) {
-                item {
-                    LastJumpCard(jump, ::jumpTime, restoreAvailable(jump.origin)) {
-                        restoreImmediately(jump.origin)
-                    }
-                }
-                if (jumps.size > 1) item {
-                    TextButton(onClick = { moreJumps = !moreJumps }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (moreJumps) "Hide earlier jumps" else "Show earlier jumps")
-                        Icon(if (moreJumps) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
-                    }
-                }
-                if (moreJumps) items(jumps.drop(1), key = { it.id }) { earlier ->
-                    RestoreRow(
-                        "Before ${historyDate(earlier.atMs)}", earlier.origin, restoreAvailable(earlier.origin),
-                        ::jumpTime, ::restoreImmediately,
-                    )
-                }
-            } else if (places.isNotEmpty()) item {
-                val latest = places.first()
-                LastPlaceCard(latest, placeContext(latest.position), restoreAvailable(latest.position)) {
-                    restoreImmediately(latest.position)
-                }
-            }
-            if (catalogBook != null && candidates.isNotEmpty()) item {
-                SecondaryAction(onClick = { preview = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Text("Preview saved positions")
-                }
-            }
-            val alternatives = if (jump == null) places.drop(1) else places.filterNot {
-                it.position.partId == jump.origin.partId && it.position.offsetMs / 1000 == jump.origin.offsetMs / 1000
-            }
-            if (alternatives.isNotEmpty()) item {
-                Text("Saved positions", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
-            }
-            items(alternatives.take(3)) { place ->
-                val enabled = restoreAvailable(place.position)
-                Surface(
-                    onClick = { restoreImmediately(place.position) },
-                    enabled = enabled,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                ) {
-                    Row(
-                        Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(if (place == places.first()) "Where you left off" else place.label, style = MaterialTheme.typography.titleSmall)
-                            HistoryCaption(historyDate(place.atMs))
-                        }
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            placeContext(place.position)?.let { HistoryCaption(it) }
+                    CoverImage(catalogBook?.cover, title, Modifier.size(48.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        author?.takeIf { it.isNotBlank() }?.let {
                             Text(
-                                if (enabled) "Go to ${formatTime(place.position.offsetMs)}" else "Unavailable",
-                                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                style = MaterialTheme.typography.titleSmall,
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
-            }
-        }
-        if (showShortcuts) item {
-            TextButton(onClick = { showDetails = !showDetails }, modifier = Modifier.fillMaxWidth()) {
-                Icon(if (details) Icons.Filled.Restore else Icons.Filled.History, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (details) "Back to saved places" else "View full history")
-            }
-        }
-        if (state.sessions.isEmpty()) item {
-            when {
-                state.isLoadingSessions -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                if (state.isRetained || state.isUnavailable) {
+                    HistoryStatusBanner(
+                        retained = state.isRetained,
+                        onRelink = if (state.isRetained) ({ onRelinkRecord(recordBook.id) }) else null,
+                    )
                 }
-                state.error != null -> HistoryError(Modifier.fillMaxWidth(), state.error!!, vm::refresh)
-                state.latestNavigation == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    HistoryCaption("No listening history yet.")
+                if (hasHistory && (state.isRefreshing || (state.isLoadingNavigation && !state.isLoadingSessions))) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-            }
-        }
-        if (details) items(state.sessions, key = { it.stableId }) { row ->
-            HistorySessionCard(
-                row = row,
-                onExpand = { vm.toggleSession(row.session.id) },
-                onLoadMore = { vm.loadOlderEvents(row.session.id) },
-                expandedCheckpointIds = state.expandedCheckpointIds,
-                onCheckpointExpanded = vm::setCheckpointExpanded,
-                onRestore = ::restoreImmediately,
-                canRestore = ::restoreAvailable,
-                formatPosition = ::displayPosition,
-            )
-        }
-        if (details && state.hasMoreSessions) item {
-            TextButton(onClick = vm::loadMoreSessions, enabled = !state.isLoadingSessions, modifier = Modifier.fillMaxWidth()) {
-                Text(if (state.isLoadingSessions) "Loading…" else "Load older sessions")
-            }
-        }
-        if (details && (state.sessions.isNotEmpty() || state.latestNavigation != null)) item {
-            TextButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.width(8.dp))
-                Text("Clear history", color = MaterialTheme.colorScheme.error)
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    ShelfTabs(
+                        options = HistoryTab.entries,
+                        current = tab,
+                        label = { it.label },
+                        onSelect = { tabIndex = it.ordinal },
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    when (tab) {
+                        HistoryTab.SAVED_POSITIONS -> SavedPositionsTab(
+                            state = state,
+                            quickPosition = quickPosition,
+                            savedPositions = savedPositions,
+                            catalogBook = catalogBook,
+                            recordBook = recordBook,
+                            isRestoring = state.isRestoring,
+                            cardError = cardError,
+                            onRetryRefresh = {
+                                cardError = null
+                                vm.refresh()
+                            },
+                            onRetryNavigation = vm::loadLatestNavigation,
+                            onLoadMore = vm::loadMoreSessions,
+                            onGoBack = { position -> requestRestore(position, fromSheet = false) },
+                            onOpenPosition = ::openPosition,
+                        )
+                        HistoryTab.SESSIONS -> SessionsTab(
+                            state = state,
+                            catalogBook = catalogBook,
+                            recordBook = recordBook,
+                            onRetryRefresh = vm::refresh,
+                            onLoadMore = vm::loadMoreSessions,
+                            onOpenSession = ::openSession,
+                        )
+                    }
+                }
             }
         }
     }
 
-    if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("Clear listening history?") },
-            text = { Text("This removes listening sessions and history events for this book. Bookmarks and the current resume position are preserved.") },
-            confirmButton = {
-                TextButton(onClick = { confirmClear = false; scope.launch { vm.clear() } }) { Text("Clear history") }
+    val selection = selectedPosition
+    if (selection != null) {
+        SavedPositionSheet(
+            container = container,
+            catalogBook = catalogBook,
+            layout = recordBook.layout,
+            selection = selection,
+            isRetained = state.isRetained,
+            isUnavailable = state.isUnavailable,
+            isClearing = state.isClearing,
+            isRestoring = state.isRestoring,
+            restoreError = sheetError,
+            onGoTo = { position -> requestRestore(position, fromSheet = true) },
+            onViewSession = if (selection.showViewSession) {
+                {
+                    selectedPosition = null
+                    sheetError = null
+                    vm.clearSessionError()
+                    tabIndex = HistoryTab.SESSIONS.ordinal
+                    selectedSessionId = selection.session.id
+                    vm.ensureSessionLoaded(selection.session.id)
+                }
+            } else {
+                null
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            onDismiss = {
+                if (!state.isRestoring) {
+                    selectedPosition = null
+                    sheetError = null
+                    vm.clearActionError()
+                }
+            },
+        )
+    }
+
+    if (showClearDialog) {
+        ClearHistoryDialog(
+            bookTitle = title,
+            bookIsPlaying = playbackState.isPlaying && vm.isCurrentBookLoaded(),
+            isClearing = state.isClearing,
+            errorMessage = state.actionError,
+            onConfirm = {
+                scope.launch {
+                    if (vm.clear()) {
+                        showClearDialog = false
+                        cardError = null
+                        sheetError = null
+                        selectedPosition = null
+                        snackbarHostState.showSnackbar("History cleared")
+                    }
+                }
+            },
+            onDismiss = {
+                if (!state.isClearing) {
+                    showClearDialog = false
+                    vm.clearActionError()
+                }
+            },
         )
     }
 }
 
 @Composable
-private fun LastJumpCard(
-    jump: HistoryEvent,
-    formatPosition: (SavedPosition) -> String,
-    enabled: Boolean,
-    onUndo: () -> Unit,
-) {
-    val destination = jump.actual ?: return
-    val origin = formatPosition(jump.origin)
-    val title = when (jump.reason) {
-        "restore" -> "Last restore"
-        "undo" -> "Last undo"
-        else -> "Last jump"
-    }
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                HistoryCaption(historyDate(jump.atMs))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("From $origin", style = MaterialTheme.typography.titleLarge)
-                Text("To ${formatPosition(destination)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Button(
-                onClick = onUndo,
-                enabled = enabled,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (enabled) "Return to ${formatTime(jump.origin.offsetMs)}" else "Position unavailable")
-            }
-        }
-    }
-}
-
-@Composable
-private fun LastPlaceCard(place: HistoryPlace, location: String?, enabled: Boolean, onJump: () -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Where you left off", style = MaterialTheme.typography.titleMedium)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(formatTime(place.position.offsetMs), style = MaterialTheme.typography.headlineLarge)
-                location?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                HistoryCaption("${place.label} · ${historyDate(place.atMs)}")
-            }
-            Button(
-                onClick = onJump,
-                enabled = enabled,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Icon(Icons.Filled.Restore, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (enabled) "Go to ${formatTime(place.position.offsetMs)}" else "Position unavailable")
-            }
-        }
-    }
-}
-
-@Composable
-private fun HistorySessionCard(
-    row: HistorySessionRow,
-    onExpand: () -> Unit,
+private fun SavedPositionsTab(
+    state: HistoryUiState,
+    quickPosition: HistoryQuickPosition?,
+    savedPositions: List<HistorySavedPosition>,
+    catalogBook: Book?,
+    recordBook: RecordBook,
+    isRestoring: Boolean,
+    cardError: String?,
+    onRetryRefresh: () -> Unit,
+    onRetryNavigation: () -> Unit,
     onLoadMore: () -> Unit,
-    expandedCheckpointIds: Set<String>,
-    onCheckpointExpanded: (String, Boolean) -> Unit,
-    onRestore: (SavedPosition) -> Unit,
-    canRestore: (SavedPosition) -> Boolean,
+    onGoBack: (SavedPosition) -> Unit,
+    onOpenPosition: (HistoryPositionSelection) -> Unit,
+) {
+    val initialLoading = state.sessions.isEmpty() && state.isLoadingSessions && !state.isRefreshing &&
+        quickPosition == null && state.recentJumps.isEmpty()
+    val fullError = state.sessions.isEmpty() && state.error != null && !state.isLoadingSessions &&
+        quickPosition == null
+    if (initialLoading) {
+        HistoryLoading()
+        return
+    }
+    if (fullError) {
+        HistoryErrorPanel(message = state.error, onRetry = onRetryRefresh)
+        return
+    }
+
+    fun formatPosition(position: SavedPosition): String =
+        historyPositionLabel(position, catalogBook, recordBook.layout)
+    fun location(position: SavedPosition): String =
+        historyLocationLabel(position, catalogBook, recordBook.layout)
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        state.navigationError?.let { error ->
+            item(key = "navigation-error") {
+                HistoryInlineError(error, "Retry", onRetryNavigation)
+            }
+        }
+        state.error?.let { error ->
+            item(key = "page-error") {
+                HistoryInlineError(
+                    message = error,
+                    actionLabel = "Try again",
+                    onAction = if (state.sessionsErrorFromRefresh) onRetryRefresh else onLoadMore,
+                )
+            }
+        }
+        quickPosition?.let { quick ->
+            item(key = "previous-position") {
+                val unavailableReason = historyQuickUnavailableReason(
+                    position = quick.origin,
+                    layout = recordBook.layout,
+                    isRetained = state.isRetained,
+                    isUnavailable = state.isUnavailable,
+                )
+                PreviousPositionCard(
+                    quick = quick,
+                    formatPosition = ::formatPosition,
+                    unavailableReason = unavailableReason,
+                    isRestoring = isRestoring,
+                    error = cardError,
+                    onGoBack = { onGoBack(quick.origin) },
+                )
+            }
+        }
+        if (savedPositions.isNotEmpty()) {
+            item(key = "saved-positions-heading") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Saved positions", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Tap a position to preview it or go there.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(
+                items = savedPositions,
+                key = { item ->
+                    "${item.session.id}:${item.event.id}:${item.isSessionStart}:${item.isNavigationOrigin}:" +
+                        "${item.position.partId}:${item.position.offsetMs / 1000L}"
+                },
+            ) { item ->
+                val context = buildString {
+                    append(item.phrase)
+                    append(" · ")
+                    append(historyDateTime(item.atMs))
+                    if (item.session.interrupted && item.isLatestForSession) append(" · Interrupted session")
+                }
+                SavedPositionRow(
+                    location = location(item.position),
+                    time = formatTime(item.position.offsetMs),
+                    context = context,
+                    onClick = {
+                        onOpenPosition(
+                            HistoryPositionSelection(
+                                position = item.position,
+                                event = item.event,
+                                session = item.session,
+                                phrase = item.phrase,
+                                showViewSession = true,
+                            ),
+                        )
+                    },
+                )
+            }
+        } else if (quickPosition == null) {
+            item(key = "saved-positions-empty") {
+                HistoryEmptyState(
+                    title = "No saved positions yet",
+                    hint = "Positions are saved automatically while you listen.",
+                )
+            }
+        }
+        if (state.hasMoreSessions && !state.isRefreshing) {
+            item(key = "saved-positions-paging") {
+                HistoryPagingFooter(
+                    isLoading = state.isLoadingSessions,
+                    label = "Load older sessions",
+                    loadingLabel = "Loading older sessions…",
+                    onLoadOlder = onLoadMore,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionsTab(
+    state: HistoryUiState,
+    catalogBook: Book?,
+    recordBook: RecordBook,
+    onRetryRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
+    onOpenSession: (HistorySession) -> Unit,
+) {
+    val initialLoading = state.sessions.isEmpty() && state.isLoadingSessions && !state.isRefreshing
+    if (initialLoading) {
+        HistoryLoading()
+        return
+    }
+    if (state.sessions.isEmpty() && state.error != null && !state.isLoadingSessions) {
+        HistoryErrorPanel(message = state.error, onRetry = onRetryRefresh)
+        return
+    }
+    fun formatPosition(position: SavedPosition): String =
+        historyPositionLabel(position, catalogBook, recordBook.layout)
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        state.error?.let { error ->
+            item(key = "sessions-error") {
+                HistoryInlineError(
+                    message = error,
+                    actionLabel = "Try again",
+                    onAction = if (state.sessionsErrorFromRefresh) onRetryRefresh else onLoadMore,
+                )
+            }
+        }
+        if (state.sessions.isEmpty()) {
+            if (state.error == null) {
+                item(key = "sessions-empty") {
+                    HistoryEmptyState(
+                        title = "No sessions recorded",
+                        hint = "Listening sessions and position changes appear here.",
+                    )
+                }
+            }
+        } else {
+            items(state.sessions, key = { it.stableId }) { row ->
+                SessionRow(
+                    row = row,
+                    positionSummary = historySessionPositionSummary(
+                        row.startPosition?.let(::formatPosition),
+                        row.lastPosition?.let(::formatPosition),
+                    ),
+                    onClick = { onOpenSession(row.session) },
+                )
+            }
+        }
+        if (state.hasMoreSessions && !state.isRefreshing) {
+            item(key = "sessions-paging") {
+                HistoryPagingFooter(
+                    isLoading = state.isLoadingSessions,
+                    label = "Load older sessions",
+                    loadingLabel = "Loading older sessions…",
+                    onLoadOlder = onLoadMore,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviousPositionCard(
+    quick: HistoryQuickPosition,
     formatPosition: (SavedPosition) -> String,
+    unavailableReason: String?,
+    isRestoring: Boolean,
+    error: String?,
+    onGoBack: () -> Unit,
+) {
+    val enabled = unavailableReason == null && !isRestoring
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Previous position", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    historyDateTime(quick.event.atMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "You moved from ${formatPosition(quick.origin)} to ${formatPosition(quick.destination)}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            PrimaryAction(
+                onClick = onGoBack,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (isRestoring) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Going back…")
+                } else {
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Go back to ${formatTime(quick.origin.offsetMs)}")
+                }
+            }
+            Text(
+                unavailableReason ?: "Opens the player paused.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (error != null) {
+                HistoryInlineError(error, "Try again", onGoBack)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedPositionRow(
+    location: String,
+    time: String,
+    context: String,
+    onClick: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column {
-            Disclosure(row.expanded, "session details", onExpand) {
-                Text(historyDate(row.session.startedAtMs), style = MaterialTheme.typography.titleMedium)
-                HistoryCaption(row.label)
-                val start = row.startPosition?.let(formatPosition)
-                val last = row.lastPosition?.let(formatPosition)
-                if (start != null || last != null) {
-                    Text(historySessionPositionSummary(start, last), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            if (row.expanded) {
-                if (row.events.isEmpty() && !row.eventsLoaded) {
-                    Text("Loading events…", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
-                }
-                groupHistoryEvents(row.events, row.hasMoreEvents).forEach { item ->
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    HistoryTimelineItemRow(item, expandedCheckpointIds, onCheckpointExpanded, onRestore, canRestore, formatPosition)
-                }
-                if (row.hasMoreEvents) TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
-                    Text("Load more events")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Disclosure(expanded: Boolean, label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
-    val action = if (expanded) "Collapse $label" else "Expand $label"
-    Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = action, onClick = onClick).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
-        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = action)
-    }
-}
-
-@Composable
-private fun HistoryCaption(label: String) {
-    Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun HistoryTimelineItemRow(
-    item: HistoryTimelineItem,
-    expandedIds: Set<String>,
-    onExpanded: (String, Boolean) -> Unit,
-    onRestore: (SavedPosition) -> Unit,
-    canRestore: (SavedPosition) -> Boolean,
-    formatPosition: (SavedPosition) -> String,
-) {
-    if (item is HistoryEventItem) {
-        val event = item.event
-        if (event.kind == EventKind.CHECKPOINT) {
-            val expanded = event.id in expandedIds
-            Disclosure(expanded, "checkpoint details", { onExpanded(event.id, !expanded) }) {
-                Text("Checkpoint", style = MaterialTheme.typography.titleSmall)
-                HistoryCaption(historyDate(event.atMs))
-            }
-            if (!expanded) return
-        }
-        HistoryEventRow(event, onRestore, canRestore, formatPosition)
-        return
-    }
-    val checkpoints = item is HistoryCheckpointGroup
-    val label = if (checkpoints) "saved positions" else "pause and resume activity"
-    val expanded = item.stableId in expandedIds
-    val mayContinue = when (item) {
-        is HistoryPauseResumeGroup -> item.mayContinue
-        is HistoryCheckpointGroup -> item.mayContinue
-        else -> false
-    }
-    val first = Date(item.events.last().atMs)
-    val last = Date(item.events.first().atMs)
-    val day = DateFormat.getDateInstance(DateFormat.MEDIUM)
-    val sameDay = day.format(first) == day.format(last)
-    val time = DateFormat.getTimeInstance(DateFormat.MEDIUM)
-    val timestamp = if (sameDay) time else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
-    Disclosure(expanded, label, { onExpanded(item.stableId, !expanded) }) {
-        val title = if (checkpoints) "Saved positions" else "Pause and resume"
-        Text("$title · ${item.events.size}", style = MaterialTheme.typography.titleSmall)
-        val prefix = if (sameDay) "${day.format(first)} · " else ""
-        HistoryCaption("$prefix${timestamp.format(first)} – ${timestamp.format(last)}")
-        if (!checkpoints) historyCandidate(item.events.first())?.let { HistoryCaption(formatPosition(it.position)) }
-        if (mayContinue) HistoryCaption("May continue in older events")
-    }
-    if (expanded) {
-        Column(
-            Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item.events.forEach { event ->
-                val saved = historyCandidate(event)?.position
-                if (checkpoints && saved != null && event.reason.isNullOrBlank() &&
-                    (event.actual == null || event.actual == event.origin)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    RestoreRow(timestamp.format(Date(event.atMs)), saved, canRestore(saved), formatPosition, onRestore)
-                } else {
-                    HistoryEventRow(event, onRestore, canRestore, formatPosition, grouped = true)
+                    Text(
+                        location,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(time, style = MaterialTheme.typography.titleMedium)
                 }
+                Text(
+                    context,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
 
 @Composable
-private fun HistoryEventRow(
-    event: HistoryEvent,
-    onRestore: (SavedPosition) -> Unit,
-    canRestore: (SavedPosition) -> Boolean,
-    formatPosition: (SavedPosition) -> String,
-    grouped: Boolean = false,
+private fun SessionRow(
+    row: HistorySessionRow,
+    positionSummary: String,
+    onClick: () -> Unit,
 ) {
-    val origin = selectHistoryPosition(event, HistoryPositionEndpoint.ORIGIN)
-    val destination = selectHistoryPosition(event, HistoryPositionEndpoint.DESTINATION)
-    val navigation = event.kind == EventKind.SEEK || event.kind == EventKind.RECOVERY
-    val padding = if (grouped) 0.dp else 16.dp
-    Column(Modifier.fillMaxWidth().padding(padding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (grouped || event.kind != EventKind.CHECKPOINT) {
-            Text(event.kind.label(), style = MaterialTheme.typography.titleSmall)
-            HistoryCaption(historyDate(event.atMs))
-        }
-        event.reason?.trim()?.takeIf { it.isNotBlank() && it != "user" }?.let { reason ->
-            HistoryCaption(if (reason == "part") "Part selected" else reason.replace('_', ' ').replaceFirstChar { it.uppercase() })
-        }
-        when (event.status) {
-            OperationStatus.COMPLETED -> Unit
-            OperationStatus.PENDING -> HistoryCaption("Outcome not recorded")
-            else -> HistoryCaption(event.status.name.lowercase().replaceFirstChar { it.uppercase() })
-        }
-        if (origin != null) {
-            RestoreRow(if (navigation) "Before" else "Saved", origin, canRestore(origin), formatPosition, onRestore)
-        }
-        if (destination != null && destination != origin) {
-            RestoreRow("After", destination, canRestore(destination), formatPosition, onRestore)
-        } else if (navigation && destination == null) {
-            HistoryCaption("Destination unavailable")
-        }
-    }
-}
-
-@Composable
-private fun RestoreRow(
-    label: String,
-    position: SavedPosition,
-    enabled: Boolean,
-    formatPosition: (SavedPosition) -> String,
-    onRestore: (SavedPosition) -> Unit,
-) {
-    val location = formatPosition(position)
     Surface(
-        onClick = { onRestore(position) },
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().semantics {
-            contentDescription = if (enabled) "Restore $label at $location" else "Restore unavailable"
-        },
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.small,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(historySessionTimeRange(row.session), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    row.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(positionSummary, style = MaterialTheme.typography.bodyMedium)
+            }
             Icon(
-                Icons.Filled.Restore,
+                Icons.Filled.ChevronRight,
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text("$label · $location", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
 
-private fun EventKind.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
+@Composable
+private fun HistoryStatusBanner(
+    retained: Boolean,
+    onRelink: (() -> Unit)?,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(
+                    if (retained) "Book not in your library" else "Audio unavailable",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            Text(
+                if (retained) historyRetainedBannerBody() else historyUnavailableBannerBody(),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (retained && onRelink != null) {
+                SecondaryAction(onClick = onRelink) {
+                    Text("Relink book")
+                }
+            }
+        }
+    }
+}
 
-private fun historyDate(atMs: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(atMs))
+@Composable
+internal fun HistoryInlineError(
+    message: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onAction,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+            ) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryLoading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            modifier = Modifier.semantics { contentDescription = "Loading listening history" },
+        )
+    }
+}
+
+@Composable
+private fun HistoryErrorPanel(
+    message: String,
+    onRetry: (() -> Unit)?,
+    onBack: (() -> Unit)? = null,
+) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(message, style = MaterialTheme.typography.bodyLarge)
+        if (onRetry != null) {
+            SecondaryAction(onClick = onRetry) {
+                Icon(Icons.Filled.Refresh, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Try again")
+            }
+        }
+        if (onBack != null) {
+            TextButton(onClick = onBack) { Text("Back") }
+        }
+    }
+}
+
+@Composable
+private fun HistoryEmptyState(
+    title: String,
+    hint: String,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            hint,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun HistoryPagingFooter(
+    isLoading: Boolean,
+    label: String,
+    loadingLabel: String,
+    onLoadOlder: () -> Unit,
+) {
+    if (isLoading) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(loadingLabel, style = MaterialTheme.typography.bodyMedium)
+        }
+    } else {
+        TextButton(
+            onClick = onLoadOlder,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(label)
+        }
+    }
+}

@@ -20,9 +20,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HistoryUiLogicTest {
-    private fun placesFor(vararg events: HistoryEvent, jump: HistoryEvent? = null): List<HistoryPlace> {
+    private fun placesFor(vararg events: HistoryEvent, jump: HistoryEvent? = null): List<HistorySavedPosition> {
         val session = HistorySession("session", "book", 0, null, interrupted = true, navigationOnly = false)
-        return historyPlaces(
+        return historySavedPositions(
             HistoryUiState(
                 sessions = listOf(HistorySessionRow(session)),
                 summaryEvents = mapOf(session.id to events.toList()),
@@ -69,6 +69,115 @@ class HistoryUiLogicTest {
     @Test
     fun sessionSummarySharesLocationOnlyWithinTheSamePart() {
         assertEquals("Part 1 · 0:05 → 1:38", historySessionPositionSummary("Part 1 · 0:05", "Part 1 · 1:38"))
+        assertEquals("No saved position", historySessionPositionSummary(null, null))
+    }
+
+    @Test
+    fun savedPositionsIncludeSessionStartAndOmitTheQuickCardOrigin() {
+        val session = HistorySession("session", "book", 0, null, interrupted = false, navigationOnly = false)
+        val start = event("start", 1, EventKind.START).copy(origin = position(0), actual = position(0))
+        val seek = event("seek", 2, EventKind.SEEK).copy(
+            origin = position(2_000),
+            actual = position(5_000),
+        )
+        val pause = event("pause", 3, EventKind.PAUSE).copy(origin = position(8_000), actual = position(8_000))
+        val state = HistoryUiState(
+            sessions = listOf(HistorySessionRow(session)),
+            summaryEvents = mapOf(session.id to listOf(start, seek, pause)),
+            recentJumps = listOf(seek),
+        )
+
+        val quick = historyQuickPosition(state)
+        val places = historySavedPositions(state)
+
+        assertEquals(position(2_000), quick?.origin)
+        assertEquals(position(5_000), quick?.destination)
+        assertEquals(listOf(position(8_000), position(0)), places.map { it.position })
+        assertEquals(listOf("Paused", "Start of session"), places.map { it.phrase })
+        assertTrue(places.first().isLatestForSession)
+        assertTrue(places.last().isSessionStart)
+    }
+
+    @Test
+    fun savedPositionsKeepEarlierNavigationOriginsAndInterruptedContext() {
+        val session = HistorySession("session", "book", 0, null, interrupted = true, navigationOnly = false)
+        val start = event("start", 1, EventKind.START).copy(origin = position(0), actual = position(0))
+        val seek = event("seek", 2, EventKind.SEEK).copy(origin = position(2_000), actual = position(5_000))
+        val pause = event("pause", 3, EventKind.PAUSE).copy(origin = position(8_000), actual = position(8_000))
+        val newerJump = event("jump-2", 4, EventKind.SEEK).copy(origin = position(10_000), actual = position(11_000))
+        val state = HistoryUiState(
+            sessions = listOf(HistorySessionRow(session)),
+            summaryEvents = mapOf(session.id to listOf(start, seek, pause, newerJump)),
+            recentJumps = listOf(newerJump, seek),
+        )
+
+        val places = historySavedPositions(state)
+
+        assertEquals(listOf(position(11_000), position(2_000), position(0)), places.map { it.position })
+        assertEquals(
+            listOf("Moved here", "Before a position change", "Start of session"),
+            places.map { it.phrase },
+        )
+        assertTrue(places.first().isLatestForSession)
+        assertTrue(places.first().session.interrupted)
+        assertTrue(places[1].isNavigationOrigin)
+    }
+
+    @Test
+    fun savedPositionsKeepPendingNavigationOriginAsAnAttempt() {
+        val session = HistorySession("session", "book", 0, null, interrupted = false, navigationOnly = false)
+        val pending = event("pending", 1, EventKind.SEEK).copy(
+            origin = position(1_230),
+            requested = position(30_000),
+            status = OperationStatus.PENDING,
+        )
+        val state = HistoryUiState(
+            sessions = listOf(HistorySessionRow(session)),
+            summaryEvents = mapOf(session.id to listOf(pending)),
+            recentJumps = listOf(pending),
+        )
+
+        val places = historySavedPositions(state)
+
+        assertEquals(listOf(position(1_230)), places.map { it.position })
+        assertEquals(listOf("Before an attempted position change"), places.map { it.phrase })
+        assertEquals(null, historyQuickPosition(state))
+    }
+
+    @Test
+    fun quickPositionSelectsNewestUndoableJumpEvenWhenANonUndoableEventComesFirst() {
+        val pending = event("pending", 3, EventKind.SEEK).copy(status = OperationStatus.PENDING)
+        val rewind = event("rewind", 2, EventKind.RECOVERY).copy(
+            reason = "context_rewind",
+            actual = position(2_000),
+        )
+        val seek = event("seek", 1, EventKind.SEEK).copy(origin = position(9_000), actual = position(4_000))
+        val state = HistoryUiState(recentJumps = listOf(pending, rewind, seek))
+
+        assertEquals("seek", historyQuickPosition(state)?.event?.id)
+    }
+
+    @Test
+    fun positionUnavailableReasonsDistinguishRetainedUnavailableAndUnresolved() {
+        val layout = MediaLayout.fromParts(listOf(LayoutPart("part", 20_000L)))
+        val valid = SavedPosition("book", "part", 1_000L, null, layout.revision)
+        val staleLayout = valid.copy(layoutRevision = "other-layout")
+
+        assertEquals(null, historyPositionUnavailableReason(valid, layout, isRetained = false, isUnavailable = false))
+        assertTrue(
+            historyPositionUnavailableReason(valid, layout, isRetained = true, isUnavailable = false)!!
+                .contains("removed from your library"),
+        )
+        assertTrue(
+            historyPositionUnavailableReason(valid, layout, isRetained = false, isUnavailable = true)!!
+                .contains("Audio for this book isn't available"),
+        )
+        assertTrue(
+            historyPositionUnavailableReason(staleLayout, layout, isRetained = false, isUnavailable = false)!!
+                .contains("current audio layout"),
+        )
+        assertEquals("Relink this book to go back.", historyQuickUnavailableReason(valid, layout, true, false))
+        assertEquals("Audio is unavailable.", historyQuickUnavailableReason(valid, layout, false, true))
     }
 
     @Test

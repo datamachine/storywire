@@ -146,11 +146,25 @@ continuous playback at the current speed and hide when paused. This setting
 is off by default.
 
 After an accidental seek, open **Now Playing options → Listening history**.
-Use **Return to** for the most recent jump, or **Preview saved positions** to
-browse by day. Pause playback and tap **Preview** for up to 12 seconds of
-audio from the selected part. **Cancel** leaves the saved position alone.
-**Go here** restores the position. A remote sample may use data if there is
-no verified download.
+**Saved positions** opens first. When the latest position change can be
+reversed, the **Previous position** card shows where you moved from and to.
+Tap **Go back to …** to return there; the player opens paused and the move is
+recorded so you can return again.
+
+**Saved positions** lists earlier positions newest first. Tap a position to
+open its details. **Preview 12 seconds** plays a short sample without changing
+your saved position or current progress; pause current playback first if it is
+playing. **Go to this position** moves playback there and opens the player
+paused. A remote sample may use data if there is no verified download.
+**Sessions** lists listening sessions and position changes. Open a session to
+see its recorded events, expand auto-saved ranges, and preview individual
+positions. Use **Clear history…** in the top menu to delete this book's
+sessions, saved positions and position changes; bookmarks and your current
+listening position stay. Listening insights no longer include the cleared
+sessions.
+
+Removed books keep their history in **Settings → Saved records**. Open a saved
+record to review it, or choose **Relink book** to enable preview and Go to.
 
 Context rewind is on by default and can be turned off in Settings. It replays
 10 seconds after a break of at least five minutes and under an hour, 30 seconds
@@ -195,11 +209,13 @@ a shake during that window resumes the same book and starts the selected extensi
 A book you paused yourself stays paused. Choose **Stop listening for shakes** in
 the timer menu to close the window early.
 
-After expiry, tap **Find my place** to return to the start or end of the timer,
-or go back five or ten minutes from its end. Rewind options depend on known
-part lengths. Opening the choices leaves playback in place. You can also reach
-them through **Timer** after dismissing the reminder or restarting the app.
-Timer positions are separate from exported bookmarks and history.
+After expiry, tap **Find my place** to open **After your timer** and return to
+the start or end of the timer, or go back five or ten minutes from its end.
+Rewind options depend on known part lengths. Opening the choices leaves
+playback in place; **Close** keeps your current position. Choose **Open
+listening history** to inspect saved positions. You can also reach the choices
+through **Timer** after dismissing the reminder or restarting the app. Timer
+positions are separate from exported bookmarks and history.
 
 ## Switch books and listen offline
 
@@ -207,7 +223,7 @@ Choose **Play** or **Resume listening** in book details. Use the mini-player to
 return to the active book. Its progress bar on book details follows live playback.
 Tap the bar or elapsed time to open the player without changing playback.
 Tapping another book’s saved progress resumes that book in the player.
-**History** lets you inspect listening sessions.
+Open a book's **History** to inspect its saved positions and sessions.
 Context rewind can move the resume point back slightly.
 
 In Now listening, tap the title or choose **Now Playing options → Book details**

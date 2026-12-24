@@ -82,14 +82,14 @@ Storywire brings local audiobooks, Plex and Audiobookshelf together in one Andro
 
 - **Bookmarks.** Save a position in one tap with a title and note; jump back later, edit or undo deletions.
 - **Story notebook.** Record characters, places and topics where you opened the notebook. Jump to entries or see notes from earlier volumes in the same series and library; after a rewind, later notes stay hidden until revealed.
-- **Recover a lost place.** Return to the position before your last jump or browse sessions and saved positions by day. Preview up to 12 seconds before moving it.
+- **Recover a lost place.** Go back to the position before your last position change, or browse saved positions and sessions. Preview up to 12 seconds before moving playback.
 
 ### Bedtime and sleep timers
 
 - **Scheduled bedtime settings.** Set hours, brightness, speed and volume, with per-book overrides. The schedule can span midnight and leaves phone volume alone; it does not pause playback—start a sleep timer separately.
 - **Timed or chapter stops.** Timed stops (5, 10, 15, 30 or 60 minutes) or chapter ends (current or one of the next two). Part boundaries work without chapters; audio fades over 30 seconds.
 - **Gestures and headset controls.** Shake to restart or add 5, 10 or 15 minutes; adjust sensitivity and vibration, or add five minutes with a supported headset's Next button. If the timer paused playback, a shake within 30 seconds can resume and extend it; manual pauses stay paused.
-- **Find my place.** Return to the timer's start or end, or rewind five or ten minutes when part lengths are known. They survive restarts.
+- **Find my place.** Return to the timer's start or end, or rewind five or ten minutes when part lengths are known. They survive restarts; the choices open as **After your timer**.
 
 ### Listen Later and automatic downloads
 

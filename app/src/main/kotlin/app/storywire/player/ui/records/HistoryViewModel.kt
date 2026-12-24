@@ -40,7 +40,6 @@ data class HistorySessionRow(
     val events: List<HistoryEvent> = emptyList(),
     val eventsLoaded: Boolean = false,
     val hasMoreEvents: Boolean = true,
-    val expanded: Boolean = false,
     val summary: HistorySessionSummary = HistorySessionSummary(session, null, null, emptyList()),
 ) {
     val stableId: String get() = historySessionStableId(session)
@@ -57,10 +56,10 @@ data class HistoryUiState(
     val events: Map<String, List<HistoryEvent>> = emptyMap(),
     val recentJumps: List<HistoryEvent> = emptyList(),
     val summaryEvents: Map<String, List<HistoryEvent>> = emptyMap(),
-    val expandedSessionIds: Set<String> = emptySet(),
-    val expandedCheckpointIds: Set<String> = emptySet(),
     val isLoadingSessions: Boolean = false,
     val isLoadingNavigation: Boolean = false,
+    val loadingSessionIds: Set<String> = emptySet(),
+    val isRefreshing: Boolean = false,
     val navigationError: String? = null,
     val hasMoreSessions: Boolean = true,
     val isClearing: Boolean = false,
@@ -68,7 +67,9 @@ data class HistoryUiState(
     val isRetained: Boolean = false,
     val isRestoring: Boolean = false,
     val error: String? = null,
+    val sessionsErrorFromRefresh: Boolean = false,
     val actionError: String? = null,
+    val eventError: String? = null,
     val restoreSucceeded: Boolean = false,
 ) {
     val latestNavigation: HistoryEvent? get() = recentJumps.firstOrNull()
@@ -132,8 +133,11 @@ class HistoryViewModel(
     fun loadMoreSessions() {
         val state = _uiState.value
         if (state.isClearing || state.isLoadingSessions || !state.hasMoreSessions) return
+        requestSessionsPage(replace = false, before = sessionCursor)
+    }
+
+    private fun requestSessionsPage(replace: Boolean, before: Long?) {
         val requestGeneration = generation
-        val before = sessionCursor
         _uiState.update { it.copy(isLoadingSessions = true, error = null) }
         scope.launch(backgroundDispatcher) {
             try {
@@ -142,42 +146,71 @@ class HistoryViewModel(
                 val ordered = page.sortedByDescending { it.sessionOrdinal }
                 val loadedSummaries = recordsRepository.sessionSummaryEvents(ordered.map { it.id })
                 if (requestGeneration != generation) return@launch
-                val summaries = _uiState.value.summaryEvents + loadedSummaries
-                val currentIds = _uiState.value.sessions.mapTo(HashSet()) { it.session.id }
-                val newSessions = ordered.filter { currentIds.add(it.id) }
                 val nextCursor = ordered.minOfOrNull { it.sessionOrdinal }
                 val cursorStalled = before != null && nextCursor == before
                 sessionCursor = nextCursor
                 _uiState.update { current ->
-                    val rows = current.sessions + newSessions.map { session ->
-                        HistorySessionRow(
-                            session = session,
-                            events = current.events[session.id].orEmpty(),
-                            eventsLoaded = session.id in eventCursors || session.id in descendingEventCursors,
-                            hasMoreEvents = current.sessions.firstOrNull { it.session.id == session.id }?.hasMoreEvents
-                                ?: true,
-                            expanded = session.id in current.expandedSessionIds,
-                            summary = summarize(session, summaries[session.id].orEmpty()),
+                    if (replace) {
+                        val summaries = loadedSummaries
+                        val rows = ordered.map { session ->
+                            HistorySessionRow(
+                                session = session,
+                                summary = summarize(session, summaries[session.id].orEmpty()),
+                            )
+                        }
+                        current.copy(
+                            sessions = rows,
+                            summaryEvents = summaries,
+                            events = emptyMap(),
+                            eventError = null,
+                            isLoadingSessions = false,
+                            isRefreshing = false,
+                            hasMoreSessions = page.size == PAGE_SIZE && !cursorStalled && rows.isNotEmpty(),
+                            error = null,
+                            sessionsErrorFromRefresh = false,
+                        )
+                    } else {
+                        val summaries = current.summaryEvents + loadedSummaries
+                        val currentIds = current.sessions.mapTo(HashSet()) { it.session.id }
+                        val newSessions = ordered.filter { currentIds.add(it.id) }
+                        val rows = current.sessions + newSessions.map { session ->
+                            HistorySessionRow(
+                                session = session,
+                                events = current.events[session.id].orEmpty(),
+                                eventsLoaded = session.id in eventCursors || session.id in descendingEventCursors,
+                                hasMoreEvents = current.sessions.firstOrNull { it.session.id == session.id }?.hasMoreEvents
+                                    ?: true,
+                                summary = summarize(session, summaries[session.id].orEmpty()),
+                            )
+                        }
+                        current.copy(
+                            sessions = rows,
+                            summaryEvents = summaries,
+                            isLoadingSessions = false,
+                            hasMoreSessions = page.size == PAGE_SIZE && !cursorStalled && newSessions.isNotEmpty(),
+                            error = null,
+                            sessionsErrorFromRefresh = false,
                         )
                     }
-                    current.copy(
-                        sessions = rows,
-                        summaryEvents = summaries,
-                        isLoadingSessions = false,
-                        hasMoreSessions = page.size == PAGE_SIZE && !cursorStalled && newSessions.isNotEmpty(),
-                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
                 if (requestGeneration == generation) {
-                    _uiState.update { it.copy(isLoadingSessions = false, error = error.message ?: "Could not load history") }
+                    _uiState.update {
+                        it.copy(
+                            isLoadingSessions = false,
+                            isRefreshing = false,
+                            error = error.message ?: "Could not load history",
+                            sessionsErrorFromRefresh = replace,
+                        )
+                    }
                 }
             }
         }
     }
 
-    /** Starts or continues a 50-event page for a session and marks that session expanded. */
+    /** Starts or continues a 50-event page for a session. */
     fun loadEvents(sessionId: String) {
         if (_uiState.value.isClearing) return
         val row = _uiState.value.sessions.firstOrNull { it.session.id == sessionId } ?: return
@@ -192,13 +225,11 @@ class HistoryViewModel(
         val after = eventCursors[sessionId] ?: 0L
         val hasDescendingCursor = descendingEventCursors.containsKey(sessionId)
         val before = if (hasDescendingCursor) descendingEventCursors[sessionId] else null
+        val loadingIds = synchronized(eventLoading) { eventLoading.keys.toSet() }
         _uiState.update { state ->
             state.copy(
-                expandedSessionIds = setOf(sessionId),
-                sessions = state.sessions.map { row ->
-                    if (row.session.id == sessionId) row.copy(expanded = true)
-                    else row.copy(expanded = false)
-                },
+                loadingSessionIds = loadingIds,
+                eventError = null,
                 actionError = null,
             )
         }
@@ -227,27 +258,37 @@ class HistoryViewModel(
                                 summary = if (state.summaryEvents.containsKey(sessionId)) row.summary else summarize(row.session, merged),
                             )
                         },
+                        eventError = null,
                     )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
                 if (requestGeneration == generation) {
-                    _uiState.update { it.copy(actionError = error.message ?: "Could not load session events") }
+                    _uiState.update { it.copy(eventError = error.message ?: "Could not load session events") }
                 }
             } finally {
-                synchronized(eventLoading) {
+                val remaining = synchronized(eventLoading) {
                     if (eventLoading[sessionId] == eventRequestId) eventLoading.remove(sessionId)
+                    eventLoading.keys.toSet()
                 }
+                _uiState.update { it.copy(loadingSessionIds = remaining) }
             }
         }
+    }
+
+    /** Loads a session's first event page only once; reopening an already loaded session is free. */
+    fun ensureSessionLoaded(sessionId: String) {
+        val row = _uiState.value.sessions.firstOrNull { it.session.id == sessionId } ?: return
+        if (!row.eventsLoaded) loadEvents(sessionId)
     }
 
     /** Alias used by the newest-first UI for the next older event page. */
     fun loadOlderEvents(sessionId: String) = loadEvents(sessionId)
 
-    /** Refreshes from the newest ordinal while retaining expanded IDs for rows that return. */
+    /** Refreshes from the newest ordinal while keeping current content visible until it succeeds. */
     fun refresh() {
+        if (_uiState.value.isClearing) return
         generation += 1L
         sessionCursor = null
         eventCursors.clear()
@@ -256,45 +297,19 @@ class HistoryViewModel(
         synchronized(eventLoading) { eventLoading.clear() }
         _uiState.update {
             it.copy(
-                sessions = emptyList(),
-                events = emptyMap(),
-                summaryEvents = emptyMap(),
-                recentJumps = emptyList(),
+                isRefreshing = true,
                 isLoadingSessions = false,
                 isLoadingNavigation = false,
-                hasMoreSessions = true,
+                loadingSessionIds = emptySet(),
                 error = null,
+                sessionsErrorFromRefresh = false,
                 navigationError = null,
+                actionError = null,
+                eventError = null,
             )
         }
         loadLatestNavigation()
-        loadMoreSessions()
-    }
-
-    fun toggleSession(sessionId: String) {
-        val row = _uiState.value.sessions.firstOrNull { it.session.id == sessionId } ?: return
-        setSessionExpanded(sessionId, !row.expanded)
-        if (!row.expanded && !row.eventsLoaded) loadEvents(sessionId)
-    }
-
-    fun setSessionExpanded(sessionId: String, expanded: Boolean) {
-        _uiState.update { state ->
-            val ids = if (expanded) setOf(sessionId) else state.expandedSessionIds - sessionId
-            state.copy(
-                expandedSessionIds = ids,
-                sessions = state.sessions.map { row ->
-                    if (row.session.id == sessionId) row.copy(expanded = expanded)
-                    else if (expanded) row.copy(expanded = false) else row
-                },
-            )
-        }
-    }
-
-    fun setCheckpointExpanded(eventId: String, expanded: Boolean) {
-        _uiState.update { state ->
-            val ids = if (expanded) state.expandedCheckpointIds + eventId else state.expandedCheckpointIds - eventId
-            state.copy(expandedCheckpointIds = ids)
-        }
+        requestSessionsPage(replace = true, before = null)
     }
 
     /** Restores only a proven coordinate. Playback/service owns pausing and recording semantics. */
@@ -326,8 +341,16 @@ class HistoryViewModel(
     }
 
     /** Clears through the service when this record is loaded, otherwise through the repository. */
-    suspend fun clear() {
-        clearHistory()
+    suspend fun clear(): Boolean = clearHistory()
+
+    fun isCurrentBookLoaded(): Boolean = playbackController.isLoaded(recordBookId, recordBook?.catalogBookId)
+
+    fun clearActionError() {
+        _uiState.update { it.copy(actionError = null) }
+    }
+
+    fun clearSessionError() {
+        _uiState.update { it.copy(eventError = null) }
     }
 
     /** Releases the workflow scope when this non-Android workflow holder is no longer needed. */
@@ -335,15 +358,21 @@ class HistoryViewModel(
         scope.cancel()
     }
 
-    private suspend fun clearHistory() {
-        if (_uiState.value.isClearing || _uiState.value.isRestoring) return
+    private suspend fun clearHistory(): Boolean {
+        if (_uiState.value.isClearing || _uiState.value.isRestoring) return false
         val clearGeneration = ++generation
-        sessionCursor = null
-        eventCursors.clear()
-        descendingEventCursors.clear()
-        eventHasMore.clear()
         synchronized(eventLoading) { eventLoading.clear() }
-        _uiState.update { it.copy(isClearing = true, recentJumps = emptyList()) }
+        _uiState.update {
+            it.copy(
+                isClearing = true,
+                actionError = null,
+                eventError = null,
+                loadingSessionIds = emptySet(),
+                isLoadingSessions = false,
+                isLoadingNavigation = false,
+                isRefreshing = false,
+            )
+        }
         val result = try {
             if (playbackController.isLoaded(recordBookId, recordBook?.catalogBookId)) {
                 playbackController.clearHistory(recordBookId)
@@ -356,24 +385,39 @@ class HistoryViewModel(
         } catch (error: Throwable) {
             Result.failure(error)
         }
-        if (clearGeneration != generation) return
-        result.fold(
+        if (clearGeneration != generation) return false
+        return result.fold(
             onSuccess = {
+                sessionCursor = null
+                eventCursors.clear()
+                descendingEventCursors.clear()
+                eventHasMore.clear()
+                synchronized(eventLoading) { eventLoading.clear() }
                 _uiState.value = _uiState.value.copy(
                     sessions = emptyList(),
                     events = emptyMap(),
                     summaryEvents = emptyMap(),
                     recentJumps = emptyList(),
-                    expandedSessionIds = emptySet(),
-                    expandedCheckpointIds = emptySet(),
+                    loadingSessionIds = emptySet(),
                     isLoadingSessions = false,
                     isLoadingNavigation = false,
-                    hasMoreSessions = false,
+                    isRefreshing = false,
+                    hasMoreSessions = true,
                     isClearing = false,
+                    error = null,
+                    sessionsErrorFromRefresh = false,
                     actionError = null,
+                    eventError = null,
+                    restoreSucceeded = false,
                 )
+                loadLatestNavigation()
+                requestSessionsPage(replace = true, before = null)
+                true
             },
-            onFailure = { error -> _uiState.update { it.copy(isClearing = false, actionError = error.message ?: "Could not clear history") } },
+            onFailure = { error ->
+                _uiState.update { it.copy(isClearing = false, actionError = error.message ?: "Could not clear history") }
+                false
+            },
         )
     }
 

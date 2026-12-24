@@ -184,6 +184,7 @@ fun StorywireApp(container: AppContainer) {
                     catalogBookId = bookId,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(Routes.PLAYER) },
+                    onRelinkRecord = { id -> navController.navigate(Routes.recordLink(id)) },
                 )
             }
             composable(Routes.RECORD_HISTORY) { entry ->
@@ -193,6 +194,7 @@ fun StorywireApp(container: AppContainer) {
                     recordBookId = recordBookId,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(Routes.PLAYER) },
+                    onRelinkRecord = { id -> navController.navigate(Routes.recordLink(id)) },
                 )
             }
             composable(Routes.PLAYER) {
@@ -274,7 +276,13 @@ fun StorywireApp(container: AppContainer) {
                     container = container,
                     recordBookId = entry.arguments?.getString("recordBookId").orEmpty(),
                     onBack = { navController.popBackStack() },
-                    onLinked = { navController.popBackStack() },
+                    onLinked = {
+                        if (navController.previousBackStackEntry?.destination?.route == Routes.RECORD_HISTORY) {
+                            navController.popBackStack(Routes.RECORD_HISTORY, inclusive = true)
+                        } else {
+                            navController.popBackStack()
+                        }
+                    },
                 )
             }
             (listOf(null) + BookView.entries).forEach { shelf ->

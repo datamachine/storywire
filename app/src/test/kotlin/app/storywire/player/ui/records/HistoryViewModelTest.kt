@@ -94,49 +94,42 @@ class HistoryViewModelTest {
     }
 
     @Test
-    fun collapsedSessionCanReopenWithoutFetchingAnotherPage() = runTest {
+    fun refreshKeepsContentVisibleUntilNewPageArrives() = runTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = listOf(session("session", 1L))
-        repository.eventPages["session" to 0L] = listOf(event("pause", "session", 1L))
         val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
-        vm.toggleSession("session")
+        val gate = CompletableDeferred<List<HistorySession>>()
+        repository.sessionGate = gate
+        val refreshed = listOf(session("session-2", 2L))
+
+        vm.refresh()
+        runCurrent()
+
+        assertTrue(vm.uiState.value.isRefreshing)
+        assertEquals("session", vm.uiState.value.sessions.single().session.id)
+        gate.complete(refreshed)
         advanceUntilIdle()
-        vm.toggleSession("session")
-        assertFalse(vm.uiState.value.sessions.single().expanded)
-        vm.toggleSession("session")
-        advanceUntilIdle()
-        assertTrue(vm.uiState.value.sessions.single().expanded)
-        assertEquals("pause", vm.uiState.value.sessions.single().events.single().id)
-        assertEquals(1, repository.eventCalls.size)
+
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals("session-2", vm.uiState.value.sessions.single().session.id)
     }
 
     @Test
-    fun refreshKeepsExpansionForStableSessionIds() = runTest {
+    fun refreshFailureKeepsLoadedContentAndMarksRefreshRetry() = runTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = listOf(session("session", 1L))
         val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
-        vm.setSessionExpanded("session", true)
+        repository.sessionFailure = IllegalStateException("offline")
+
         vm.refresh()
         advanceUntilIdle()
-        assertTrue(vm.uiState.value.expandedSessionIds.contains("session"))
-    }
 
-    @Test
-    fun checkpointExpansionIsTrackedByStableEventId() = runTest {
-        val repository = FakeRecordsRepository()
-        repository.sessionPages[null] = listOf(session("session", 1L))
-        repository.eventPages["session" to 0L] = listOf(event("checkpoint", "session", 1L, EventKind.CHECKPOINT))
-        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
-        advanceUntilIdle()
-
-        vm.loadEvents("session")
-        advanceUntilIdle()
-        vm.setCheckpointExpanded("checkpoint", true)
-        assertTrue(vm.uiState.value.expandedCheckpointIds.contains("checkpoint"))
-        vm.setCheckpointExpanded("checkpoint", false)
-        assertFalse(vm.uiState.value.expandedCheckpointIds.contains("checkpoint"))
+        assertEquals("session", vm.uiState.value.sessions.single().session.id)
+        assertEquals("offline", vm.uiState.value.error)
+        assertTrue(vm.uiState.value.sessionsErrorFromRefresh)
+        assertFalse(vm.uiState.value.isRefreshing)
     }
 
     @Test
@@ -153,19 +146,21 @@ class HistoryViewModelTest {
     }
 
     @Test
-    fun summariesLabelInterruptedAndNavigationOnlyWithoutInventingListening() = runTest {
+    fun summariesLabelInterruptedAndPositionChangesOnlyWithoutInventingListening() = runTest {
         val repository = FakeRecordsRepository()
         repository.sessionPages[null] = listOf(
+            session("both", 3L, interrupted = true, navigationOnly = true),
             session("navigation", 2L, navigationOnly = true),
             session("interrupted", 1L, interrupted = true),
         )
         val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
         advanceUntilIdle()
 
-        assertEquals("Navigation only", vm.uiState.value.sessions[0].label)
-        assertEquals("Interrupted", vm.uiState.value.sessions[1].label)
-        assertTrue(vm.uiState.value.sessions[0].isNavigationOnly)
-        assertFalse(vm.uiState.value.sessions[0].impliesListening)
+        assertEquals("Interrupted · Position changes only", vm.uiState.value.sessions[0].label)
+        assertEquals("Position changes only", vm.uiState.value.sessions[1].label)
+        assertEquals("Interrupted", vm.uiState.value.sessions[2].label)
+        assertTrue(vm.uiState.value.sessions[1].isNavigationOnly)
+        assertFalse(vm.uiState.value.sessions[1].impliesListening)
     }
 
     @Test
@@ -227,6 +222,7 @@ class HistoryViewModelTest {
         val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID)
         runCurrent()
         val clear = launch { vm.clear() }
+        repository.sessionPages.clear()
         advanceUntilIdle()
         repository.sessionGate!!.complete(stalePage)
         advanceUntilIdle()
@@ -235,6 +231,100 @@ class HistoryViewModelTest {
         assertEquals(0, repository.clearCalls)
         assertTrue(vm.uiState.value.sessions.isEmpty())
         assertFalse(vm.uiState.value.hasMoreSessions)
+    }
+
+    @Test
+    fun clearReloadsHistorySoANewActiveSessionAppears() = runTest {
+        val repository = FakeRecordsRepository()
+        val playback = FakePlayback().apply {
+            loadedRecordBookId = RECORD_BOOK_ID
+            afterClear = {
+                repository.sessionPages[null] = listOf(session("new-session", 2L))
+            }
+        }
+        val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID)
+        advanceUntilIdle()
+
+        val cleared = vm.clear()
+        advanceUntilIdle()
+
+        assertTrue(cleared)
+        assertEquals(listOf("new-session"), vm.uiState.value.sessions.map { it.session.id })
+    }
+
+    @Test
+    fun ensureSessionLoadedReusesAnAlreadyLoadedPage() = runTest {
+        val repository = FakeRecordsRepository()
+        repository.sessionPages[null] = listOf(session("session", 1L))
+        repository.eventPages["session" to 0L] = (1L..50L).map { event("e$it", "session", it) }
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
+        advanceUntilIdle()
+
+        vm.ensureSessionLoaded("session")
+        advanceUntilIdle()
+        vm.ensureSessionLoaded("session")
+        advanceUntilIdle()
+        vm.loadOlderEvents("session")
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 50L), repository.eventCalls.map { it.afterSequence })
+        assertFalse(vm.uiState.value.loadingSessionIds.contains("session"))
+    }
+
+    @Test
+    fun failedClearDuringRefreshDoesNotLeaveLoadingStateStuck() = runTest {
+        val repository = FakeRecordsRepository()
+        repository.sessionPages[null] = listOf(session("session", 1L))
+        val playback = FakePlayback().apply {
+            loadedRecordBookId = RECORD_BOOK_ID
+            clearFailure = IllegalStateException("service unavailable")
+        }
+        val vm = HistoryViewModel(repository, playback, RECORD_BOOK_ID)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<List<HistorySession>>()
+        repository.sessionGate = gate
+        vm.refresh()
+        runCurrent()
+
+        val cleared = vm.clear()
+        advanceUntilIdle()
+
+        assertFalse(cleared)
+        assertFalse(vm.uiState.value.isClearing)
+        assertFalse(vm.uiState.value.isLoadingSessions)
+        assertFalse(vm.uiState.value.isLoadingNavigation)
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals("session", vm.uiState.value.sessions.single().session.id)
+        assertEquals("service unavailable", vm.uiState.value.actionError)
+        gate.complete(emptyList())
+        advanceUntilIdle()
+        assertEquals("session", vm.uiState.value.sessions.single().session.id)
+    }
+
+    @Test
+    fun eventLoadFailureKeepsLoadedEventsAndExposesRetry() = runTest {
+        val repository = FakeRecordsRepository()
+        repository.sessionPages[null] = listOf(session("session", 1L))
+        repository.eventPages["session" to 0L] = (1L..50L).map { event("e$it", "session", it) }
+        val vm = HistoryViewModel(repository, FakePlayback(), RECORD_BOOK_ID)
+        advanceUntilIdle()
+        vm.ensureSessionLoaded("session")
+        advanceUntilIdle()
+        repository.eventFailure = IllegalStateException("events offline")
+
+        vm.loadOlderEvents("session")
+        advanceUntilIdle()
+
+        assertEquals(50, vm.uiState.value.events["session"]?.size)
+        assertEquals("events offline", vm.uiState.value.eventError)
+        assertFalse(vm.uiState.value.loadingSessionIds.contains("session"))
+
+        repository.eventFailure = null
+        repository.eventPages["session" to 50L] = listOf(event("e51", "session", 51L))
+        vm.loadOlderEvents("session")
+        advanceUntilIdle()
+        assertEquals(51, vm.uiState.value.events["session"]?.size)
+        assertNull(vm.uiState.value.eventError)
     }
 
     @Test
@@ -333,6 +423,7 @@ class HistoryViewModelTest {
         var loadedRecordBookId: String? = null
         var loadedCatalogBookId: String? = null
         var clearFailure: Throwable? = null
+        var afterClear: (() -> Unit)? = null
         var clearCalls = 0
 
         override fun isLoaded(recordBookId: String): Boolean = loadedRecordBookId == recordBookId
@@ -349,6 +440,7 @@ class HistoryViewModelTest {
         override suspend fun clearHistory(recordBookId: String): Result<Unit> {
             clearCalls += 1
             clearFailure?.let { return Result.failure(it) }
+            afterClear?.invoke()
             return Result.success(Unit)
         }
     }
@@ -358,7 +450,10 @@ class HistoryViewModelTest {
         val eventPages = mutableMapOf<Pair<String, Long>, List<HistoryEvent>>()
         var sessionGate: CompletableDeferred<List<HistorySession>>? = null
         var sessionFailure: Throwable? = null
+        var eventFailure: Throwable? = null
         var latestNavigationResult: HistoryEvent? = null
+        var sessionsAfterClear: List<HistorySession>? = null
+        private var sessionGateConsumed = false
         val sessionCalls = mutableListOf<SessionCall>()
         val eventCalls = mutableListOf<EventCall>()
         var clearCalls = 0
@@ -366,11 +461,17 @@ class HistoryViewModelTest {
         override suspend fun sessions(recordBookId: String, before: Long?, limit: Int): List<HistorySession> {
             sessionCalls += SessionCall(before, limit)
             sessionFailure?.let { throw it }
-            return sessionGate?.await() ?: sessionPages[before].orEmpty()
+            val gate = sessionGate
+            if (gate != null && !sessionGateConsumed) {
+                sessionGateConsumed = true
+                return gate.await()
+            }
+            return sessionPages[before].orEmpty()
         }
 
         override suspend fun events(sessionId: String, afterSequence: Long, limit: Int): List<HistoryEvent> {
             eventCalls += EventCall(afterSequence, limit)
+            eventFailure?.let { throw it }
             return eventPages[sessionId to afterSequence].orEmpty()
         }
 
@@ -378,6 +479,10 @@ class HistoryViewModelTest {
 
         override suspend fun clearHistory(recordBookId: String): Long {
             clearCalls += 1
+            sessionPages.clear()
+            eventPages.clear()
+            latestNavigationResult = null
+            sessionsAfterClear?.let { sessionPages[null] = it }
             return 1L
         }
 

@@ -41,7 +41,7 @@ internal fun SleepRecoveryDialog(
     fun label(position: SleepPosition) = "Part ${position.partIndex + 1} · ${formatTime(position.offsetMs)}"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Find my place") },
+        title = { Text("After your timer") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Timer started at ${label(point.start)}")
@@ -55,9 +55,9 @@ internal fun SleepRecoveryDialog(
                         SecondaryAction(modifier = Modifier.fillMaxWidth(), onClick = { onSeek(target) }) { Text("Back $minutes minutes from end") }
                     }
                 }
-                TextButton(modifier = Modifier.fillMaxWidth(), onClick = onHistory) { Text("Listening history") }
+                TextButton(modifier = Modifier.fillMaxWidth(), onClick = onHistory) { Text("Open listening history") }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Keep current position") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
