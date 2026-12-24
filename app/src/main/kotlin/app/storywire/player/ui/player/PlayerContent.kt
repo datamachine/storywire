@@ -1,6 +1,7 @@
 package app.storywire.player.ui.player
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -81,6 +82,7 @@ internal fun PlayerContent(
     inGrace: Boolean,
     onSleepRecovery: (() -> Unit)?,
     onShowChapters: () -> Unit,
+    onBookDetails: () -> Unit,
     onShowSpeed: () -> Unit,
     onShowTimer: () -> Unit,
     modifier: Modifier = Modifier,
@@ -140,7 +142,7 @@ internal fun PlayerContent(
                         modifier = Modifier.size(artworkSize),
                     )
                     Spacer(Modifier.width(20.dp))
-                    PlayerMetadata(book, locationLabel, Modifier.weight(1f))
+                    PlayerMetadata(book, locationLabel, onBookDetails, Modifier.weight(1f))
                 }
                 PlayerFeedbackHost(
                     playerState = playerFeedbackState,
@@ -355,9 +357,16 @@ private fun PlayerFeedbackHost(
 }
 
 @Composable
-private fun PlayerMetadata(book: Book, locationLabel: String, modifier: Modifier = Modifier) {
+private fun PlayerMetadata(book: Book, locationLabel: String, onBookDetails: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(book.title, textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            book.title,
+            modifier = Modifier.clickable(onClickLabel = "Book details", onClick = onBookDetails),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         book.author?.let {
             Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

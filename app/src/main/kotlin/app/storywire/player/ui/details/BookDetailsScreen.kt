@@ -1,6 +1,7 @@
 package app.storywire.player.ui.details
 
 import app.storywire.player.catalog.ListeningCatalog
+import app.storywire.player.catalog.BookView
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,6 +85,7 @@ fun BookDetailsScreen(
     onPlay: () -> Unit,
     onBookmarks: () -> Unit = {},
     onHistory: () -> Unit = {},
+    onLibraryGroup: (BookView, String) -> Unit,
     onOpenSettings: () -> Unit = {},
 ) {
     val vm: BookDetailsViewModel = viewModel(factory = BookDetailsViewModel.factory(bookId))
@@ -165,7 +167,8 @@ fun BookDetailsScreen(
                 OfflineDownloadState.NEEDS_SIGN_IN -> onOpenSettings
                 else -> startDownload
             }
-            val isCurrentBook = playingBook?.id == b.id && playbackState.isActive
+            val progress = bookDetailsProgress(b.id, b.progress, playingBook?.id, playbackState)
+            val isCurrentBook = progress?.isLive == true
             val action = playbackAction(
                 isActive = isCurrentBook,
                 isPlaying = playbackState.isPlaying,
@@ -174,8 +177,11 @@ fun BookDetailsScreen(
                 hasSavedProgress = b.progress?.let { it.hasStarted && !it.isComplete } == true,
             )
             BookDetailsContent(
+                onLibraryGroup = onLibraryGroup,
                 book = b,
                 library = container.listening,
+                progress = progress,
+                onOpenPlayer = { if (isCurrentBook) onPlay() else vm.resume() },
                 playbackAction = action,
                 onPlaybackAction = {
                     when (action) {
@@ -206,8 +212,11 @@ fun BookDetailsScreen(
 
 @Composable
 private fun BookDetailsContent(
+    onLibraryGroup: (BookView, String) -> Unit,
     library: ListeningCatalog,
     book: Book,
+    progress: BookDetailsProgress?,
+    onOpenPlayer: () -> Unit,
     playbackAction: PlaybackAction,
     onPlaybackAction: () -> Unit,
     onPlayAt: (Long) -> Unit,
@@ -221,7 +230,6 @@ private fun BookDetailsContent(
     onRemoveDownload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val progress = book.progress
     val saved by library.saved.collectAsStateWithLifecycle()
     val settings by library.settings.collectAsStateWithLifecycle()
     val profile = settings.profiles[book.id] ?: app.storywire.player.catalog.BookProfile()
@@ -237,7 +245,7 @@ private fun BookDetailsContent(
                             modifier = Modifier.size(180.dp),
                         )
                         Spacer(Modifier.width(24.dp))
-                        BookIdentity(display, Alignment.Start, Modifier.weight(1f))
+                        BookIdentity(display, onLibraryGroup, Alignment.Start, Modifier.weight(1f))
                     }
                 } else {
                     Column(
@@ -250,7 +258,7 @@ private fun BookDetailsContent(
                             title = book.title,
                             modifier = Modifier.size(180.dp),
                         )
-                        BookIdentity(display, Alignment.CenterHorizontally)
+                        BookIdentity(display, onLibraryGroup, Alignment.CenterHorizontally)
                     }
                 }
             }
@@ -268,23 +276,29 @@ private fun BookDetailsContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (progress != null && progress.hasStarted && !progress.isComplete) {
-                LinearProgressIndicator(
-                    progress = { if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f },
-                    modifier = Modifier.fillMaxWidth(),
-                    drawStopIndicator = {},
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (progress.durationMs > 0L) {
-                        "${formatTime(progress.positionMs)} of ${formatTime(progress.durationMs)}"
-                    } else {
-                        "${formatTime(progress.positionMs)} listened"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
+            if (progress != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable(onClickLabel = if (progress.isLive) "Open player" else "Resume in player", onClick = onOpenPlayer)
+                        .heightIn(min = 48.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    LinearProgressIndicator(
+                        progress = { progress.fraction },
+                        modifier = Modifier.fillMaxWidth(),
+                        drawStopIndicator = {},
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (progress.durationMs > 0L) {
+                            "${formatTime(progress.positionMs)} of ${formatTime(progress.durationMs)}"
+                        } else {
+                            "${formatTime(progress.positionMs)} listened"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val width = maxWidth / LocalDensity.current.fontScale
@@ -462,6 +476,7 @@ private fun BookDetailsContent(
 @Composable
 private fun BookIdentity(
     book: Book,
+    onLibraryGroup: (BookView, String) -> Unit,
     horizontalAlignment: Alignment.Horizontal,
     modifier: Modifier = Modifier,
 ) {
@@ -475,11 +490,12 @@ private fun BookIdentity(
                 androidx.compose.ui.text.style.TextAlign.Start
             },
         )
-        book.author?.let { author ->
+        book.author?.trim()?.takeIf { it.isNotEmpty() }?.let { author ->
             Text(
                 author,
+                modifier = Modifier.clickable { onLibraryGroup(BookView.AUTHORS, author) }.padding(vertical = 8.dp),
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.primary,
                 textAlign = if (horizontalAlignment == Alignment.CenterHorizontally) {
                     androidx.compose.ui.text.style.TextAlign.Center
                 } else {
@@ -487,12 +503,13 @@ private fun BookIdentity(
                 },
             )
         }
-        book.seriesName?.let { series ->
+        book.seriesName?.trim()?.takeIf { it.isNotEmpty() }?.let { series ->
             val position = book.seriesPosition?.let { p -> " #${p.toString().removeSuffix(".0")}" } ?: ""
             Text(
                 "$series$position",
+                modifier = Modifier.clickable { onLibraryGroup(BookView.SERIES, series) }.padding(vertical = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.primary,
                 textAlign = if (horizontalAlignment == Alignment.CenterHorizontally) {
                     androidx.compose.ui.text.style.TextAlign.Center
                 } else {

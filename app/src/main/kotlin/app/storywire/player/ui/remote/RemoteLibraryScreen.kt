@@ -91,6 +91,7 @@ fun RemoteLibraryScreen(
     onBack: () -> Unit,
     onOpenBook: (String) -> Unit,
     initialShelf: BookView? = null,
+    initialGroup: String? = null,
     onHistory: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
 ) {
@@ -114,7 +115,7 @@ fun RemoteLibraryScreen(
         )
     }
     var view by rememberSaveable { mutableStateOf(initialShelf ?: library.preference("view", BookView.TITLES)) }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable { mutableStateOf(initialGroup) }
     var directorySearch by rememberSaveable { mutableStateOf("") }
     var bookSearch by rememberSaveable { mutableStateOf("") }
     val directory = view.directory && selected == null
@@ -128,7 +129,10 @@ fun RemoteLibraryScreen(
     val sortKey = "sort.$view.$directory"
     val filterKey = "filter.$view"
     var order by rememberSaveable(sortKey) { mutableStateOf(library.preference(sortKey, Order.DEFAULT)) }
-    var filter by rememberSaveable(filterKey) { mutableStateOf(if (personal) Selection.ALL else library.preference(filterKey, Selection.ALL)) }
+    var filter by rememberSaveable(filterKey) {
+        val showAll = personal || (initialGroup != null && view == initialShelf)
+        mutableStateOf(if (showAll) Selection.ALL else library.preference(filterKey, Selection.ALL))
+    }
     fun chooseMode(next: BookView) {
         focus.clearFocus()
         if (view != next) {

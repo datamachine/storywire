@@ -1,5 +1,6 @@
 package app.storywire.player.ui.remote
 
+import app.storywire.data.local.DeviceTitle
 import app.storywire.player.catalog.BookView
 import app.storywire.player.catalog.LibraryTitle
 import app.storywire.player.catalog.ListeningBook
@@ -15,6 +16,16 @@ import app.storywire.model.source.RemoteLibraryKey
 import app.storywire.model.source.SourceAccount
 
 class RemoteLibraryScreenTest {
+    @Test
+    fun seriesGroupIncludesEveryInstallmentInOrderAndExcludesSimilarNames() {
+        fun book(id: String, series: String, number: Double) = ListeningBook(
+            LibraryTitle.Device(DeviceTitle(id, id, "Writer", series, number, null)),
+        )
+        val books = listOf(book("second", "A/B", 2.0), book("other", "A/B Stories", 1.0), book("first", "A/B", 1.0))
+        val result = browse(books, RemoteBrowseFilter.All, BookView.SERIES, "A/B", "", Selection.ALL, Order.DEFAULT)
+        assertEquals(listOf("first", "second"), result.titles.map { it.item.id })
+    }
+
     @Test
     fun compactCatalogKeepsTwoCoverColumns() {
         assertEquals(2, remoteLibraryGridColumnCount(360f))

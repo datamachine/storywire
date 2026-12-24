@@ -51,6 +51,7 @@ fun PlayerScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onLibrary: () -> Unit,
+    onBookDetails: (String) -> Unit,
     onOpenBookmarks: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
 ) {
@@ -165,6 +166,12 @@ fun PlayerScreen(
                                 expanded = showPlayerMenu,
                                 onDismissRequest = { showPlayerMenu = false },
                             ) {
+                                if (b != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Book details") },
+                                        onClick = { showPlayerMenu = false; onBookDetails(b.id) },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Book preferences") },
                                     onClick = { showPlayerMenu = false; showPreferences = true },
@@ -216,6 +223,7 @@ fun PlayerScreen(
                 onSleepRecovery = if (recovery?.stop != null && !recovery.dismissed) {
                     { showRecovery = true }
                 } else null,
+                onBookDetails = { onBookDetails(b.id) },
                 onShowChapters = { showChapters = true },
                 onShowSpeed = { showSpeed = true },
                 onShowTimer = { showTimer = true },

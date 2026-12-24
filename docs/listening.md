@@ -27,6 +27,9 @@ Use the view menu at the top of Library. Search within a directory or use
 **A–Z** to jump to a letter. Tap a group to see its books. Back returns to the
 directory. The app remembers the view and its sort and filter choices.
 
+On book details, tap the author or series name to see matching books in Library.
+The series number shows the book’s place in the series.
+
 Home shows up to 12 titles per shelf. **See all** opens the longer list.
 Recently Added uses server addition times. Recently Released uses publication
 metadata. Missing dates can exclude a title from these shelves.

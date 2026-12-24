@@ -1,5 +1,6 @@
 package app.storywire.player.ui.navigation
 
+import android.net.Uri
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.Scaffold
@@ -46,6 +47,14 @@ object Routes {
     const val PLAYER = "player"
     const val SETTINGS = "settings"
     const val REMOTE_LIBRARY = "remote-library"
+    const val GROUP_QUERY = "?group={group}"
+    fun libraryRoute(shelf: BookView?): String {
+        if (shelf == null) return REMOTE_LIBRARY
+        val route = "$REMOTE_LIBRARY/${shelf.name}"
+        return if (shelf == BookView.AUTHORS || shelf == BookView.SERIES) route + GROUP_QUERY else route
+    }
+
+    fun group(view: BookView, name: String) = "$REMOTE_LIBRARY/${view.name}?group=${Uri.encode(name)}"
     val later = "$REMOTE_LIBRARY/LATER"
     val activity = "$REMOTE_LIBRARY/HISTORY"
     const val DOWNLOADS = "downloads"
@@ -89,7 +98,8 @@ fun StorywireApp(container: AppContainer) {
                         )
                         for ((route, label, icon) in tabs) {
                             NavigationBarItem(
-                                selected = route == currentRoute,
+                                selected = route == currentRoute ||
+                                    (route == Routes.REMOTE_LIBRARY && currentRoute?.endsWith(Routes.GROUP_QUERY) == true),
                                 icon = { Icon(icon, null) },
                                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                                 onClick = {
@@ -132,8 +142,15 @@ fun StorywireApp(container: AppContainer) {
                 BookDetailsScreen(
                     container = container,
                     bookId = bookId,
+                    onLibraryGroup = { view, name -> navController.navigate(Routes.group(view, name)) },
                     onBack = { navController.popBackStack() },
-                    onPlay = { navController.navigate(Routes.PLAYER) },
+                    onPlay = {
+                        if (navController.previousBackStackEntry?.destination?.route == Routes.PLAYER) {
+                            navController.popBackStack()
+                        } else {
+                            navController.navigate(Routes.PLAYER)
+                        }
+                    },
                     onBookmarks = { navController.navigate(Routes.bookmarks(bookId)) },
                     onHistory = { navController.navigate(Routes.history(bookId)) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -178,6 +195,7 @@ fun StorywireApp(container: AppContainer) {
             }
             composable(Routes.PLAYER) {
                 PlayerScreen(
+                    onBookDetails = { id -> navController.navigate(Routes.bookDetails(id)) },
                     onLibrary = {
                         if (!navController.popBackStack(Routes.REMOTE_LIBRARY, inclusive = false)) {
                             navController.navigate(Routes.REMOTE_LIBRARY) { popUpTo(Routes.LIBRARY) }
@@ -250,11 +268,11 @@ fun StorywireApp(container: AppContainer) {
                 )
             }
             (listOf(null) + BookView.entries).forEach { shelf ->
-                val route = if (shelf == null) Routes.REMOTE_LIBRARY else "${Routes.REMOTE_LIBRARY}/${shelf.name}"
-                composable(route) {
+                composable(Routes.libraryRoute(shelf)) { entry ->
                     RemoteLibraryScreen(
                         container = container,
                         initialShelf = shelf,
+                        initialGroup = entry.arguments?.getString("group"),
                         onHistory = { navController.navigate(Routes.history(it)) },
                         onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
