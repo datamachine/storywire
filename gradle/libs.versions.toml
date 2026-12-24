@@ -1,5 +1,5 @@
 [versions]
-agp = "9.3.0"
+agp = "9.5.3"
 # Kotlin compiler version (overrides AGP 9.3.0's built-in Kotlin 2.2.10 via the root
 # buildscript classpath, so the latest AndroidX libraries' Kotlin 2.4 metadata is readable).
 kotlin = "2.4.10"
