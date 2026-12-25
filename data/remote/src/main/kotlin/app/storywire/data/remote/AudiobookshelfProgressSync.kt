@@ -7,6 +7,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToLong
 
 /** Audiobookshelf implementation of the provider-neutral progress sync contract. */
@@ -19,13 +20,17 @@ class AudiobookshelfProgressSync(
         encodeDefaults = true
         explicitNulls = false
     }
+    private val serverFinished = ConcurrentHashMap<String, Boolean>()
 
     override suspend fun fetchProgress(ref: SourceBookRef): RemoteBookProgress? {
         require(ref.account == account) { "Source account does not match the active connection" }
         val response = coordinator.authorizedRequest(
             RemoteRequest.get("me", "progress", ref.itemId),
         )
-        if (response.statusCode == 404) return null
+        if (response.statusCode == 404) {
+            serverFinished.remove(ref.itemId)
+            return null
+        }
         if (response.statusCode !in 200..299) {
             throw RemoteHttpException(response.statusCode, "progress")
         }
@@ -47,6 +52,7 @@ class AudiobookshelfProgressSync(
         }
         val positionMs = secondsToMillis(currentTime)
             ?: throw RemoteProtocolException("Audiobookshelf progress currentTime was invalid")
+        serverFinished[ref.itemId] = dto.isFinished
         return RemoteBookProgress(
             positionMs = positionMs,
             durationMs = durationMs,
@@ -64,13 +70,19 @@ class AudiobookshelfProgressSync(
             durationMs != null -> (progress.positionMs.toDouble() / durationMs.toDouble()).coerceIn(0.0, 1.0)
             else -> 0.0
         }
+        val serverWasFinished = serverFinished[ref.itemId] == true
+        val isFinishedField: Boolean? = when {
+            progress.isComplete -> true
+            serverWasFinished -> null
+            else -> false
+        }
         val body = requestJson.encodeToString(
             ProgressPushRequest.serializer(),
             ProgressPushRequest(
                 currentTime = progress.positionMs / 1_000.0,
                 duration = durationMs?.let { it / 1_000.0 },
                 progress = fraction,
-                isFinished = progress.isComplete,
+                isFinished = isFinishedField,
             ),
         )
         val response = coordinator.authorizedRequest(
@@ -79,6 +91,7 @@ class AudiobookshelfProgressSync(
         if (response.statusCode !in 200..299) {
             throw RemoteHttpException(response.statusCode, "progress")
         }
+        if (progress.isComplete) serverFinished[ref.itemId] = true
     }
 
     private fun rejectHtmlChallenge(response: RemoteResponse) {
@@ -114,5 +127,5 @@ private data class ProgressPushRequest(
     @SerialName("currentTime") val currentTime: Double,
     val duration: Double? = null,
     val progress: Double,
-    @SerialName("isFinished") val isFinished: Boolean,
+    @SerialName("isFinished") val isFinished: Boolean? = null,
 )

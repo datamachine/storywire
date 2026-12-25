@@ -32,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -105,7 +106,9 @@ fun RemoteSourcesScreen(
             if (state.rows.isEmpty()) Text("No remote sources yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             SecondaryAction(onClick = { signInId = null; vm.showAudiobookshelfForm() }, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Audiobookshelf") }
             SecondaryAction(onClick = vm::startPlex, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) { Text("Add Plex") }
-            state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (state.addMode == null) {
+                state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
             if (state.isBusy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(end = 8.dp)); Text("Updating sources…") }
         }
     }
@@ -115,6 +118,9 @@ fun RemoteSourcesScreen(
             onDismiss = vm::dismissAdd,
             onAdd = vm::addAudiobookshelf,
             source = source?.takeIf { it.provider == RemoteProvider.AUDIOBOOKSHELF },
+            errorMessage = state.errorMessage,
+            busy = state.isBusy,
+            onFieldChanged = vm::clearError,
         )
         AddSourceMode.PLEX -> PlexServerDialog(state.plexServers, state.isBusy, state.errorMessage, onDismiss = vm::dismissAdd, onSelect = vm::selectPlexServer)
         null -> Unit
@@ -186,6 +192,9 @@ private fun AudiobookshelfAddDialog(
     onDismiss: () -> Unit,
     onAdd: (String, String, String, String, Boolean) -> Unit,
     source: RemoteConnectionConfig?,
+    errorMessage: String?,
+    busy: Boolean,
+    onFieldChanged: () -> Unit,
 ) {
     var server by rememberSaveable { mutableStateOf(source?.address.orEmpty()) }
     var username by rememberSaveable { mutableStateOf(source?.username.orEmpty()) }
@@ -194,19 +203,41 @@ private fun AudiobookshelfAddDialog(
     var cleartext by rememberSaveable { mutableStateOf(false) }
     val isHttp = server.trimStart().lowercase().startsWith("http://")
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (source == null) "Add Audiobookshelf" else "Sign in to Audiobookshelf") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(server, { server = it }, shape = MaterialTheme.shapes.small, label = { Text("Server URL") }, singleLine = true)
-                OutlinedTextField(username, { username = it }, shape = MaterialTheme.shapes.small, label = { Text("Username") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, shape = MaterialTheme.shapes.small, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                OutlinedTextField(displayName, { displayName = it }, shape = MaterialTheme.shapes.small, label = { Text("Display name") }, singleLine = true)
-                if (isHttp) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(cleartext, { cleartext = it }); Text("I understand this sends credentials over HTTP.") }
+                OutlinedTextField(
+                    server,
+                    { server = it; onFieldChanged() },
+                    shape = MaterialTheme.shapes.small,
+                    label = { Text("Server URL") },
+                    supportingText = { Text("Bare hostnames use HTTPS. Enter http:// for a plain-HTTP server.") },
+                    singleLine = true,
+                )
+                OutlinedTextField(username, { username = it; onFieldChanged() }, shape = MaterialTheme.shapes.small, label = { Text("Username") }, singleLine = true)
+                OutlinedTextField(password, { password = it; onFieldChanged() }, shape = MaterialTheme.shapes.small, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                OutlinedTextField(displayName, { displayName = it; onFieldChanged() }, shape = MaterialTheme.shapes.small, label = { Text("Display name") }, singleLine = true)
+                if (isHttp) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(cleartext, { cleartext = it; onFieldChanged() }); Text("I understand this sends credentials over HTTP.") }
+                errorMessage?.let { message ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(message, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
         },
-        confirmButton = { PrimaryAction(onClick = { onAdd(server, username, password, displayName, cleartext) }, enabled = server.isNotBlank() && username.isNotBlank() && password.isNotBlank() && (!isHttp || cleartext)) { Text("Connect") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = {
+            PrimaryAction(
+                onClick = { onAdd(server, username, password, displayName, cleartext) },
+                enabled = !busy && server.isNotBlank() && username.isNotBlank() && password.isNotBlank() && (!isHttp || cleartext),
+            ) { Text(if (busy) "Connecting…" else "Connect") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
     )
 }
 

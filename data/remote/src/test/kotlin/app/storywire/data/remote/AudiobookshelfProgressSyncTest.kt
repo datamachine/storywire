@@ -114,6 +114,22 @@ class AudiobookshelfProgressSyncTest {
     }
 
     @Test
+    fun `push from a finished server item omits isFinished so the server keeps the new position`() = runBlockingTest {
+        server.enqueue(json("""{"currentTime":50.0,"duration":100.0,"isFinished":true,"lastUpdate":1}"""))
+        server.enqueue(json("{}"))
+        val sync = progressSync()
+
+        assertEquals(50_000L, sync.fetchProgress(ref)?.positionMs)
+        sync.pushProgress(ref, RemoteBookProgress(60_000L, 100_000L, isComplete = false, updatedAtMs = 2L))
+
+        server.takeRequest()
+        val patch = server.takeRequest()
+        val body = Json.parseToJsonElement(patch.body.readUtf8()).jsonObject
+        assertEquals(60.0, body.getValue("currentTime").jsonPrimitive.double, 0.0001)
+        assertFalse(body.containsKey("isFinished"))
+    }
+
+    @Test
     fun `401 refreshes the token once and retries the replayable patch`() = runBlockingTest {
         server.enqueue(MockResponse().setResponseCode(401))
         server.enqueue(json("""{"user":{"id":"user-1","accessToken":"new-access","refreshToken":"new-refresh"}}"""))

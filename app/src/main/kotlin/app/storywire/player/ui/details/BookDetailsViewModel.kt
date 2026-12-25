@@ -9,10 +9,12 @@ import app.storywire.model.Book
 import app.storywire.model.OfflineDownload
 import app.storywire.model.OfflineDownloadState
 import app.storywire.model.source.BookProgressSyncState
+import app.storywire.model.source.ProgressSyncPolicy
 import app.storywire.player.StorywireApplication
 import app.storywire.player.di.AppContainer
 import app.storywire.player.ui.player.BookLaunch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,10 +48,53 @@ class BookDetailsViewModel(
     private val _syncResolution = MutableStateFlow(ProgressSyncResolutionState())
     val syncResolution: StateFlow<ProgressSyncResolutionState> = _syncResolution.asStateFlow()
 
+    private val _checkingServerPosition = MutableStateFlow(false)
+    val checkingServerPosition: StateFlow<Boolean> = _checkingServerPosition.asStateFlow()
+
     internal val playback = BookLaunch(viewModelScope)
 
     init {
         container.requestProgressSync(bookId)
+        viewModelScope.launch { recheckInitialServerPosition() }
+    }
+
+    /**
+     * Audiobookshelf web players can delay persisting a seek. Keep checking briefly while a
+     * first-open book still has no position so a delayed server update is not missed.
+     */
+    private suspend fun recheckInitialServerPosition() {
+        val initial = container.libraryRepository.book(bookId) ?: return
+        val ref = initial.sourceRef ?: return
+        if (!container.remoteConnectionRegistry.isProgressSyncEnabled(ref.account)) return
+        val initialProgress = initial.progress
+        if (initialProgress != null && (initialProgress.hasStarted || initialProgress.isComplete)) return
+        _checkingServerPosition.value = true
+        try {
+            for (intervalMs in INITIAL_PULL_RETRY_INTERVALS_MS) {
+                delay(intervalMs)
+                val current = container.libraryRepository.book(bookId) ?: return
+                val currentRef = current.sourceRef ?: return
+                if (!container.remoteConnectionRegistry.isProgressSyncEnabled(currentRef.account)) return
+                val state = container.progressSyncRepository.state(bookId)
+                if (state?.conflict != null || state?.lastError != null) return
+                val baseline = state?.baseline
+                if (
+                    baseline != null &&
+                    (baseline.isComplete || baseline.positionMs > ProgressSyncPolicy.SYNC_POSITION_TOLERANCE_MS)
+                ) {
+                    return
+                }
+                try {
+                    container.progressSyncCoordinator.syncBookIfEnabled(bookId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Keep the screen usable; the coordinator records sync errors for display.
+                }
+            }
+        } finally {
+            _checkingServerPosition.value = false
+        }
     }
 
     fun resume() = playback.start { container.playBook(checkNotNull(book.value)) }
@@ -140,6 +185,8 @@ class BookDetailsViewModel(
     }
 
     companion object {
+        private val INITIAL_PULL_RETRY_INTERVALS_MS = longArrayOf(1_500L, 1_500L, 2_000L, 3_000L, 4_000L, 5_000L, 4_000L, 4_000L)
+
         fun factory(bookId: String) = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as StorywireApplication

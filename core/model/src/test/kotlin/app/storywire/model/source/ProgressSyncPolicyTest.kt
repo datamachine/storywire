@@ -22,14 +22,29 @@ class ProgressSyncPolicyTest {
     @Test
     fun `same position with a different completion flag is a remote completion change`() {
         val decision = ProgressSyncPolicy.evaluate(
-            local = local(10_000L, isComplete = false),
-            remote = remote(10_000L, isComplete = true, updatedAtMs = 4L),
-            baseline = SyncBaseline(10_000L, isComplete = false, syncedAtMs = 1L),
+            local = local(99_000L, isComplete = false),
+            remote = remote(99_000L, isComplete = true, updatedAtMs = 4L),
+            baseline = SyncBaseline(99_000L, isComplete = false, syncedAtMs = 1L),
             totalDurationMs = 100_000L,
         )
 
         assertEquals(
-            ProgressSyncDecision.ApplyRemote(10_000L, isComplete = true, remoteUpdatedAtMs = 4L),
+            ProgressSyncDecision.ApplyRemote(99_000L, isComplete = true, remoteUpdatedAtMs = 4L),
+            decision,
+        )
+    }
+
+    @Test
+    fun `stale remote completion flag at mid book preserves the listening position`() {
+        val decision = ProgressSyncPolicy.evaluate(
+            local = null,
+            remote = remote(50_000L, isComplete = true, updatedAtMs = 4L),
+            baseline = null,
+            totalDurationMs = 100_000L,
+        )
+
+        assertEquals(
+            ProgressSyncDecision.ApplyRemote(50_000L, isComplete = false, remoteUpdatedAtMs = 4L),
             decision,
         )
     }

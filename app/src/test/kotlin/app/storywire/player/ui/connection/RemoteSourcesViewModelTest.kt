@@ -8,6 +8,7 @@ import app.storywire.player.di.RemoteConnectionStatus
 import app.storywire.data.remote.RemoteConnectionConfig
 import app.storywire.model.source.RemoteProvider
 import java.io.IOException
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -138,6 +139,28 @@ class RemoteSourcesViewModelTest {
         assertEquals(1, gateway.cancelPlexCalls)
     }
 
+    @Test
+    fun failedServerSignInKeepsTheFormOpenWithAnErrorToCorrect() = runTest {
+        val gateway = FakeGateway(connectedState()).apply {
+            addError = SSLHandshakeException("wrong version number")
+        }
+        val vm = RemoteSourcesViewModel(gateway, FakePlexAuthorizationLauncher())
+        advanceUntilIdle()
+
+        vm.showAudiobookshelfForm()
+        vm.addAudiobookshelf("100.83.58.45:13378", "Surye", "secret", "Aurora", false)
+        advanceUntilIdle()
+
+        assertEquals(AddSourceMode.AUDIOBOOKSHELF, vm.state.value.addMode)
+        val message = vm.state.value.errorMessage
+        assertTrue(!message.isNullOrBlank())
+        assertTrue(message.orEmpty().contains("http://"))
+        assertTrue(!message.orEmpty().contains("secret"))
+
+        vm.clearError()
+        assertEquals(null, vm.state.value.errorMessage)
+    }
+
     private fun connectedState() = RemoteConnectionState(
         connections = listOf(
             RemoteConnectionStatus(
@@ -155,7 +178,9 @@ class RemoteSourcesViewModelTest {
 private class FakeGateway(initial: RemoteConnectionState) : RemoteSourcesGateway {
     override val connections = MutableStateFlow(initial)
     var cancelPlexCalls = 0
-    override suspend fun addAudiobookshelf(server: String, username: String, password: String, displayName: String, cleartextAcknowledged: Boolean) = Result.success(Unit)
+    var addError: Throwable? = null
+    override suspend fun addAudiobookshelf(server: String, username: String, password: String, displayName: String, cleartextAcknowledged: Boolean): Result<Unit> =
+        addError?.let { Result.failure(it) } ?: Result.success(Unit)
     override suspend fun beginPlexAuthorization() = Result.success(PlexAuthorizationRequest("https://plex.example/auth"))
     var servers = emptyList<PlexSourceServer>()
     override suspend fun completePlexAuthorization() = Result.success(servers)

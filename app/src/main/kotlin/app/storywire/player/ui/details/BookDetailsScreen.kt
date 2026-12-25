@@ -100,6 +100,7 @@ fun BookDetailsScreen(
     val download by vm.download.collectAsStateWithLifecycle()
     val syncState by vm.syncState.collectAsStateWithLifecycle()
     val syncResolution by vm.syncResolution.collectAsStateWithLifecycle()
+    val checkingServerPosition by vm.checkingServerPosition.collectAsStateWithLifecycle()
     val playbackState by container.playbackController.state.collectAsStateWithLifecycle()
     val playingBook by container.playbackController.currentBook.collectAsStateWithLifecycle()
     val startsDownload = download?.state == null || download?.state in setOf(
@@ -215,6 +216,7 @@ fun BookDetailsScreen(
                 onRemoveDownload = vm::removeDownload,
                 syncState = syncState,
                 syncResolution = syncResolution,
+                checkingServerPosition = checkingServerPosition,
                 onKeepLocalSync = vm::resolveKeepLocal,
                 onUseServerSync = vm::resolveUseServer,
                 onRetryProgressSync = vm::retryProgressSync,
@@ -245,6 +247,7 @@ internal fun BookDetailsContent(
     modifier: Modifier = Modifier,
     syncState: BookProgressSyncState? = null,
     syncResolution: ProgressSyncResolutionState = ProgressSyncResolutionState(),
+    checkingServerPosition: Boolean = false,
     onKeepLocalSync: () -> Unit = {},
     onUseServerSync: () -> Unit = {},
     onRetryProgressSync: () -> Unit = {},
@@ -297,6 +300,14 @@ internal fun BookDetailsContent(
             }
             syncState?.lastError?.takeIf { syncState.conflict == null }?.let { message ->
                 ProgressSyncErrorRow(message = message, onRetry = onRetryProgressSync)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (checkingServerPosition && syncState?.conflict == null && book.progress == null) {
+                Text(
+                    "Checking the server for your listening position…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(8.dp))
             }
             val labels = listOf("★".repeat(profile.rating.coerceIn(0, 5))) + profile.shelves + profile.tags.map { "#$it" }

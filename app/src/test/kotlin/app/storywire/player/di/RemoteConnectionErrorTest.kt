@@ -4,6 +4,7 @@ import app.storywire.data.remote.NotAuthenticatedException
 import app.storywire.data.remote.RemoteHttpException
 import app.storywire.data.remote.RemoteSecurityException
 import java.io.IOException
+import javax.net.ssl.SSLHandshakeException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -29,6 +30,14 @@ class RemoteConnectionErrorTest {
         assertEquals(
             "We couldn't establish a trusted secure connection to this server.",
             remoteConnectionErrorMessage(RemoteSecurityException("certificate")),
+        )
+    }
+
+    @Test
+    fun tlsMismatchExplainsHowToUseAPlainHttpServer() {
+        assertEquals(
+            "We couldn't establish an HTTPS connection. If this server uses plain HTTP, enter an http:// address and confirm the warning.",
+            remoteConnectionErrorMessage(SSLHandshakeException("wrong version number")),
         )
     }
 

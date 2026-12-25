@@ -84,7 +84,13 @@ object ProgressSyncPolicy {
             remote.positionMs
         }
 
-        if (matches(localPosition, localComplete, remote.positionMs, remote.isComplete)) {
+        val remoteComplete = remote.isComplete && (
+            totalDurationMs <= 0L ||
+                totalDurationMs == BookMath.UNKNOWN_DURATION_MS ||
+                remote.positionMs >= totalDurationMs - SYNC_POSITION_TOLERANCE_MS
+            )
+
+        if (matches(localPosition, localComplete, remote.positionMs, remoteComplete)) {
             return ProgressSyncDecision.InSync
         }
 
@@ -93,7 +99,7 @@ object ProgressSyncPolicy {
                 localPositionMs = localPosition,
                 localIsComplete = localComplete,
                 remotePositionMs = normalizedRemotePosition,
-                remoteIsComplete = remote.isComplete,
+                remoteIsComplete = remoteComplete,
                 remoteUpdatedAtMs = remote.updatedAtMs,
             ),
         )
@@ -104,12 +110,12 @@ object ProgressSyncPolicy {
             }
             return ProgressSyncDecision.ApplyRemote(
                 positionMs = normalizedRemotePosition,
-                isComplete = remote.isComplete,
+                isComplete = remoteComplete,
                 remoteUpdatedAtMs = remote.updatedAtMs,
             )
         }
 
-        val remoteUnstarted = remote.positionMs == 0L && !remote.isComplete
+        val remoteUnstarted = remote.positionMs == 0L && !remoteComplete
         val localUnstarted = !localHasStarted && !localComplete
 
         if (baseline == null) {
@@ -129,7 +135,7 @@ object ProgressSyncPolicy {
         )
         val remoteChanged = !matches(
             remote.positionMs,
-            remote.isComplete,
+            remoteComplete,
             baseline.positionMs,
             baseline.isComplete,
         )

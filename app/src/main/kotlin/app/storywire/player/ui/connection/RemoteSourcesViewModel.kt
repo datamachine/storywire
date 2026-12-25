@@ -140,6 +140,9 @@ class RemoteSourcesViewModel(
     }
 
     fun showAudiobookshelfForm() { _state.value = _state.value.copy(addMode = AddSourceMode.AUDIOBOOKSHELF, errorMessage = null) }
+    fun clearError() {
+        if (_state.value.errorMessage != null) _state.value = _state.value.copy(errorMessage = null)
+    }
     fun dismissAdd() {
         val wasPlex = _state.value.addMode == AddSourceMode.PLEX
         if (wasPlex) {
