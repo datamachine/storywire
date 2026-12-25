@@ -1,0 +1,1 @@
+Minor playback UI fix. The player controls now stay in place while audio is buffering.
