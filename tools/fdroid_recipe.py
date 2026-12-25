@@ -9,15 +9,25 @@ from prepare_release import version
 SIGNER = "bd763e6c1463fa9640291aa595a34a82f56deb84bd4a5b4c0058e05d72d0c0e1"
 
 
+def verify_signer(report):
+    # apksigner labels certificates by signer number or signature scheme.
+    marker = " certificate SHA-256 digest: "
+    fingerprints = {
+        line.split(marker, 1)[1].strip().lower()
+        for line in report.splitlines()
+        if marker in line
+    }
+    if fingerprints != {SIGNER}:
+        raise SystemExit("APK signing certificate does not match Storywire's release key")
+
+
 def main():
     metadata = Path("app/build/outputs/apk/release/output-metadata.json")
     apk, = json.loads(metadata.read_text())["elements"]
     name, code = apk["versionName"], apk["versionCode"]
     version(name)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    certificates = Path("certificate.txt").read_text().splitlines()
-    if f"Signer #1 certificate SHA-256 digest: {SIGNER}" not in certificates:
-        raise SystemExit("APK signing certificate does not match Storywire's release key")
+    verify_signer(Path("certificate.txt").read_text())
     print(f"""Categories:
   - Audiobook
 License: Apache-2.0

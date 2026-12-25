@@ -35,6 +35,7 @@ jobs:
       - name: Build and verify
         run: |
           python3 -m unittest discover -s tools/e2e -p 'test_*.py'
+          python3 -m unittest discover -s tools -p 'test_fdroid_recipe.py'
           ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug :app:assembleRelease :app:bundleRelease
           python3 tools/check_distribution.py
           python3 tools/check_release_serializers.py
