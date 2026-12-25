@@ -35,7 +35,8 @@ base64 < /secure/storywire.jks | gh secret set APK_KEYSTORE_BASE64 --env release
 2. On the reviewed `main` commit, choose **Actions → Prepare release → Run workflow**. Select the Play option to also produce a signed bundle. Workflow artifacts in this public repository can be downloaded by signed-in readers.
 3. Compare the two unsigned APK hashes in the build log and review the commit before approving the protected signing job. After verification and signing, the workflow tags the tested commit (for example, `v0.1.0`). Review the GitHub draft, edit the generated commit list, check the certificate fingerprint against your backup and test the attached APK before publishing. If draft creation fails after tagging, verify the tag commit and use the workflow's `github-v…` artifact to finish the release on that existing tag.
 4. For Play, download and unzip the `play-upload-v…` artifact and upload its AAB to Play Console. Use the same changelog for the store listing.
-5. For the first F-Droid release, follow the [submission steps](#submit-to-f-droid) below. Play enrollment can wait.
+5. For Play, release builds request native symbol tables through the Android Gradle Plugin. Verify the generated AAB includes symbols in Play Console. If it does not, upload a matching native symbols archive from the build output.
+6. For the first F-Droid release, follow the [submission steps](#submit-to-f-droid) below. Play enrollment can wait.
 
 ## Submit to F-Droid
 

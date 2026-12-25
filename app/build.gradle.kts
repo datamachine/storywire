@@ -45,6 +45,7 @@ android {
         release {
             // Keep source archives and Git checkouts byte-identical for F-Droid.
             vcsInfo.include = false
+            ndk.debugSymbolLevel = "SYMBOL_TABLE"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
