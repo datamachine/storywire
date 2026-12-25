@@ -1,0 +1,124 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      play:
+        description: Also sign an Android App Bundle for Play Console
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: storywire-release
+
+jobs:
+  build:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and verify
+        run: |
+          python3 -m unittest discover -s tools/e2e -p 'test_*.py'
+          ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug :app:assembleRelease :app:bundleRelease
+          python3 tools/check_distribution.py
+          python3 tools/check_release_serializers.py
+      - name: Compare with a clean build from the same commit
+        run: |
+          clean=$(mktemp -d)
+          git archive HEAD | tar -x -C "$clean"
+          (cd "$clean" && ./gradlew --no-daemon --no-build-cache :app:assembleRelease)
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          sha256sum "$apk" "$clean/$apk"
+          cmp "$apk" "$clean/$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: |
+            app/build/outputs/apk/release/app-release-unsigned.apk
+            app/build/outputs/apk/release/output-metadata.json
+            app/build/outputs/bundle/release/app-release.aab
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;37.0.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+          path: app/build/outputs
+      - name: Prepare release notes
+        run: |
+          tag=$(python3 tools/prepare_release.py)
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.APK_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.APK_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.APK_KEY_PASSWORD }}
+        run: bash tools/sign_release.sh apk
+      - name: Check the signing certificate and generate F-Droid metadata
+        run: python3 tools/fdroid_recipe.py > app.storywire.player.yml
+      - name: Sign Play upload bundle
+        if: inputs.play
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PLAY_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.PLAY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
+        run: bash tools/sign_release.sh play
+      - uses: actions/upload-artifact@v4
+        if: inputs.play
+        with:
+          name: play-upload-${{ env.TAG }}
+          path: Storywire-*.aab
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: github-${{ env.TAG }}
+          path: |
+            Storywire-*.apk
+            Storywire-*.apk.sha256
+            release-notes.md
+            app.storywire.player.yml
+          if-no-files-found: error
+      - name: Tag the tested commit and create a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          gh release create "$TAG" --verify-tag --draft --title "Storywire $TAG" \
+            --notes-file release-notes.md "Storywire-$TAG.apk" "Storywire-$TAG.apk.sha256"

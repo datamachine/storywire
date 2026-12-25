@@ -43,6 +43,8 @@ android {
 
     buildTypes {
         release {
+            // Keep source archives and Git checkouts byte-identical for F-Droid.
+            vcsInfo.include = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

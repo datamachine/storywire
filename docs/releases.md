@@ -1,8 +1,66 @@
 # Release checklist
 
-The repository builds one Android application, `app.storywire.player`. Play, GitHub
-and F-Droid are intended distribution channels. This guide describes preparation.
-There is no automated store publishing, release signing or payment integration.
+Storywire uses one application ID, `app.storywire.player`, and one version across
+GitHub, Google Play and F-Droid. The [release workflow](../.github/workflows/release.yml)
+creates a public tag and a draft GitHub Release. The first F-Droid submission and Play uploads are manual.
+
+## Set up signing once
+
+Choose the app signing identity before shipping. For compatible GitHub and Play
+updates, supply the GitHub app signing key when enrolling in
+[Play App Signing](https://developer.android.com/studio/publish/app-signing).
+Use a separate upload key for Play bundles. Keep secure offline backups.
+
+Create a GitHub Actions environment named `release`, restrict deployments to
+`main` and configure trusted reviewers. Add these environment secrets for
+each signing identity. Use the Play column only if building Play uploads.
+
+| Value | GitHub APK | Play upload |
+| --- | --- | --- |
+| Base64 keystore | `APK_KEYSTORE_BASE64` | `PLAY_KEYSTORE_BASE64` |
+| Key alias | `APK_KEY_ALIAS` | `PLAY_KEY_ALIAS` |
+| Store password | `APK_STORE_PASSWORD` | `PLAY_STORE_PASSWORD` |
+| Key password | `APK_KEY_PASSWORD` | `PLAY_KEY_PASSWORD` |
+
+For example, from a trusted machine with GitHub CLI authenticated, upload
+an existing keystore without printing it to the terminal.
+
+```sh
+base64 < /secure/storywire.jks | gh secret set APK_KEYSTORE_BASE64 --env release
+```
+
+## Run a release
+
+1. Complete the candidate checks below. Commit a plain-text summary of up to 500 characters in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. See the [first release](../fastlane/metadata/android/en-US/changelogs/1.txt). Use a stable `major.minor.patch` name and increase both version fields for every subsequent release across all channels.
+2. On the reviewed `main` commit, choose **Actions → Prepare release → Run workflow**. Select the Play option to also produce a signed bundle. Workflow artifacts in this public repository can be downloaded by signed-in readers.
+3. Compare the two unsigned APK hashes in the build log and review the commit before approving the protected signing job. After verification and signing, the workflow tags the tested commit (for example, `v0.1.0`). Review the GitHub draft, edit the generated commit list, check the certificate fingerprint against your backup and test the attached APK before publishing. If draft creation fails after tagging, verify the tag commit and use the workflow's `github-v…` artifact to finish the release on that existing tag.
+4. For Play, download and unzip the `play-upload-v…` artifact and upload its AAB to Play Console. Use the same changelog for the store listing.
+5. For the first F-Droid release, follow the [submission steps](#submit-to-f-droid) below. Play enrollment can wait.
+
+## Submit to F-Droid
+
+The build job compares the normal APK with a second build from a fresh source
+archive with the Gradle build cache disabled. Release builds omit embedded Git
+metadata so both inputs produce the same APK. The signing job preserves ZIP
+alignment so [F-Droid can copy the signature](https://f-droid.org/docs/Reproducible_Builds/).
+It checks the signing certificate against the public SHA-256 fingerprint in
+[the recipe generator](../tools/fdroid_recipe.py). Stop and investigate a mismatch
+before changing this fingerprint.
+
+1. Publish the reviewed GitHub draft. Check that the APK is downloadable without authentication. F-Droid needs the signed APK and its matching public source commit.
+2. Download the `github-v…` workflow artifact. Copy `app.storywire.player.yml` into `metadata/` in a fork of [fdroiddata](https://gitlab.com/fdroid/fdroiddata). This file identifies the exact commit, the signed APK URL, the expected signer and the version tag pattern.
+3. Run these checks from the fdroiddata checkout with fdroidserver installed.
+
+```sh
+fdroid lint app.storywire.player
+fdroid build --test app.storywire.player
+```
+
+4. Follow [F-Droid's submission guide](https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/) to open a merge request. Describe optional Plex access and explain that local playback works without an account. Confirm the F-Droid builder reproduces the published APK. Local comparison alone cannot verify the server toolchain.
+5. Once accepted, keep publishing stable tags and the matching APKs at the same URLs. Monitor F-Droid's update checks. A public tag can be detected while the GitHub release is still a draft.
+
+Keep the [English listing](../fastlane/metadata/android/en-US/) and screenshots
+current in the tagged source. Only use sanitized example libraries.
 
 ## Store artwork
 

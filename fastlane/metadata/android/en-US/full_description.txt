@@ -1,0 +1,7 @@
+Pick a folder of audiobooks on your Android device and start listening. No account or server is required.
+
+Browse your library while another book plays. Search by author, title or narrator, jump between chapters and adjust narration speed. Set a sleep timer for bedtime or use headset controls while you walk.
+
+Mark a passage with a bookmark, add a note and return to it later. Storywire keeps listening records on your device. Export them for backup before changing devices.
+
+If you run a media server, connect to Audiobookshelf or Plex to stream books and download them for offline listening. Plex is an optional proprietary service. You can also opt in to syncing playback progress with Audiobookshelf.
