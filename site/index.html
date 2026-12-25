@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Storywire – Open source audiobook player for Android</title>
+    <meta name="description" content="Listen to audiobooks from local files, Plex and Audiobookshelf on Android. Download books for offline listening and keep your progress on your device.">
+    <link rel="canonical" href="https://storywire.app/">
+    <link rel="icon" href="icon.png">
+    <link rel="icon" href="icon-dark.png" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="style.css">
+    <script defer src="gallery.js"></script>
+</head>
+<body>
+    <header>
+        <a class="brand" href="./">
+            <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="icon-dark.png">
+                <img src="icon.png" alt="" width="54" height="54">
+            </picture>
+            Storywire
+        </a>
+        <nav>
+            <a href="https://github.com/datamachine/storywire/blob/main/docs/listening.md">Guide</a>
+            <a href="privacy.html">Privacy</a>
+            <a href="https://github.com/datamachine/storywire">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .7a11.6 11.6 0 0 0-3.7 22.6c.6.1.8-.2.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.2-3.1 0 0 1-.3 3.3 1.2a11 11 0 0 1 6 0C17.5 4.8 18.5 5 18.5 5c.7 1.7.3 2.9.2 3.2.8.8 1.2 1.9 1.2 3.2 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.3c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"/></svg>
+                GitHub
+            </a>
+        </nav>
+    </header>
+    <main>
+        <section class="hero">
+            <div>
+                <h1>Stories connected<br><em>in sound.</em></h1>
+                <p>Storywire is an audiobook player for Android. Listen to local files, Plex and Audiobookshelf in one library.</p>
+                <div class="stores">
+                    <a href="https://play.google.com/store/apps/details?id=app.storywire.player">
+                        <svg viewBox="0 0 24 26" aria-hidden="true">
+                            <path fill="#38baff" d="M2 1 14 13 2 25Q1 25 1 23V3Q1 1 2 1"/>
+                            <path fill="#32d582" d="M2 1Q3 0 5 1L18 8.5 14 13Z"/>
+                            <path fill="#ff4754" d="M2 25Q3 26 5 25L18 17.5 14 13Z"/>
+                            <path fill="#ffcd32" d="m14 13 4-4.5 5 3q2 1.5 0 3l-5 3Z"/>
+                        </svg>Google Play
+                    </a>
+                    <a href="https://f-droid.org/packages/app.storywire.player/">
+                        <svg viewBox="0 0 24 26" aria-hidden="true">
+                            <path d="m5 1 4 6m10-6-4 6" stroke="#71aa2e" stroke-width="2"/>
+                            <rect x="2" y="5" width="20" height="20" rx="3" fill="#238bc5"/>
+                            <path d="M2 12V8Q2 5 5 5H19Q22 5 22 8V12Z" fill="#8ac63f"/>
+                            <path d="M6 9h3m6 0h3" stroke="white" stroke-width="2"/>
+                            <circle cx="12" cy="18" r="4" fill="none" stroke="white" stroke-width="2"/>
+                        </svg>F-Droid
+                    </a>
+                </div>
+                <small>Android 7.0+ &nbsp; · &nbsp; Free and open source</small>
+            </div>
+            <figure aria-label="App screenshots">
+                <div class="phone">
+                    <picture>
+                        <source media="(prefers-color-scheme: dark)" srcset="player-dark.webp">
+                        <img src="player.webp" width="720" height="1600" alt="Player with chapter timeline and playback controls for A Tale of Two Cities">
+                    </picture>
+                    <picture>
+                        <source media="(prefers-color-scheme: dark)" srcset="library-dark.webp">
+                        <img hidden src="library.webp" width="720" height="1600" alt="Searchable library of books with covers and listening times">
+                    </picture>
+                    <picture>
+                        <source media="(prefers-color-scheme: dark)" srcset="home-dark.webp">
+                        <img hidden src="home.webp" width="720" height="1600" alt="Home screen with a book to resume and titles to rediscover">
+                    </picture>
+                </div>
+                <figcaption>
+                    <button aria-label="Previous screenshot">←</button>
+                    <span aria-live="polite">Player</span>
+                    <button aria-label="Next screenshot">→</button>
+                </figcaption>
+            </figure>
+        </section>
+        <section class="features" aria-label="Listening features">
+            <div>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg>
+                <h2>Listen offline</h2>
+                <p>Download a book while you listen. Storywire checks every file and switches to the local copy without interrupting playback.</p>
+            </div>
+            <div>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v6l3 2"/></svg>
+                <h2>Find your place</h2>
+                <p>Undo an accidental skip or play a 12-second preview from your listening history before jumping back.</p>
+            </div>
+            <div>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5q0-2 2-2h14v18H6a2 2 0 0 1-2-2Zm0 14q0-2 2-2h14M10 3v9l3-2 3 2V3"/></svg>
+                <h2>Keep story notes</h2>
+                <p>Jot down characters, places and plot twists. When you rewind, notes from later in the book stay hidden.</p>
+            </div>
+        </section>
+    </main>
+    <footer>
+        <a href="privacy.html">Privacy policy</a>
+        <a href="https://github.com/datamachine/storywire/releases">GitHub releases</a>
+        <a href="https://github.com/datamachine/storywire/issues">Report an issue</a>
+    </footer>
+</body>
+</html>
