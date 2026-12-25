@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -217,7 +218,10 @@ internal fun PlayerContent(
             state.playbackSpeed,
             ticking = state.isPlaying && scrubPosition == null,
         )
-        val finishBase = if (showFinishTimes && state.isPlaying) System.currentTimeMillis() else null
+        var wasPlaying by remember(book.id) { mutableStateOf(false) }
+        if (!state.isBuffering) SideEffect { wasPlaying = state.isPlaying }
+        val keepFinishTimes = state.isPlaying || (state.isBuffering && wasPlaying)
+        val finishBase = if (showFinishTimes && keepFinishTimes) System.currentTimeMillis() else null
         val inlineFinish = finishBase != null && fitsFinishColumn(this@BoxWithConstraints.maxWidth.value - 48f, LocalDensity.current.fontScale)
         if (inlineFinish && (duration > 0L || state.wholeBookDurationMs > 0L)) {
             TimeColumns("", "Elapsed", "Remaining", "Finish", header = true)
@@ -233,10 +237,6 @@ internal fun PlayerContent(
         }
         if (onSleepRecovery != null) {
             TextButton(onClick = onSleepRecovery) { Text("Sleep timer ended · Find my place") }
-        }
-        if (state.isBuffering) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text("Buffering…", style = MaterialTheme.typography.bodySmall)
         }
         if (state.hasError) Column {
             Text(state.errorMessage ?: "Playback could not continue.", color = MaterialTheme.colorScheme.error)

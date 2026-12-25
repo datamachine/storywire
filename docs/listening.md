@@ -166,6 +166,9 @@ it jumps to the previous chapter. **Next** jumps to the next chapter.
 The player shows the embedded chapter title when available. Without chapter
 markers, these controls use individual files. Book time remaining appears separately.
 
+When a skip needs time to load, a spinner appears inside the play button
+so the skip controls stay in place.
+
 The Chapter and Book rows update together once per listening second.
 Elapsed time follows the audio, so it can skip a second at faster speeds or
 repeat one at slower speeds. Remaining time counts down in listening time.

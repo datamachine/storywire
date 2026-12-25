@@ -3,6 +3,7 @@ package app.storywire.player.ui.player
 import android.net.Uri
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -15,6 +16,7 @@ import app.storywire.model.BookPart
 import app.storywire.model.Chapter
 import app.storywire.model.PlaybackResource
 import app.storywire.playback.PlaybackState
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -24,14 +26,38 @@ class PlayerContentTest {
 
     @Test
     fun primaryControlsAndToolsRemainReachableAtLargeFontScale() {
+        showPlayer(fontScale = 2f) { sampleState() }
+
+        compose.onNodeWithContentDescription("Pause").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Skip back 30 seconds").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Skip forward 30 seconds").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Bookmark").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Chapters").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("1.25×").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Timer").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun skipControlsStayInPlaceWhileBuffering() {
+        val state = mutableStateOf(sampleState())
+        showPlayer(fontScale = 1f, showFinishTimes = true) { state.value }
+        val skip = compose.onNodeWithContentDescription("Skip forward 30 seconds")
+        skip.performScrollTo().assertIsDisplayed()
+        val before = skip.fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { state.value = sampleState().copy(isPlaying = false, isBuffering = true) }
+        compose.onNodeWithContentDescription("Loading…").assertIsDisplayed()
+        assertEquals(before, skip.fetchSemanticsNode().boundsInRoot)
+    }
+
+    private fun showPlayer(fontScale: Float, showFinishTimes: Boolean = false, state: () -> PlaybackState) {
         compose.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = fontScale)) {
                 MaterialTheme {
                     PlayerContent(
                         book = sampleBook(),
-                        state = sampleState(),
-                        showFinishTimes = false,
+                        state = state(),
+                        showFinishTimes = showFinishTimes,
                         sleepRemainingMs = 0L,
                         skipIntervalMs = 30_000L,
                         forwardMs = 30_000L,
@@ -49,14 +75,6 @@ class PlayerContentTest {
                 }
             }
         }
-
-        compose.onNodeWithContentDescription("Pause").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Skip back 30 seconds").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Skip forward 30 seconds").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Bookmark").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Chapters").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("1.25×").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Timer").performScrollTo().assertIsDisplayed()
     }
 
     private fun sampleBook() = Book(
