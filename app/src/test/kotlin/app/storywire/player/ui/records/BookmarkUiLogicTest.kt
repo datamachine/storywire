@@ -51,7 +51,7 @@ class BookmarkUiLogicTest {
             MediaLayout.fromParts(listOf(LayoutPart("part-1", 5_000L), LayoutPart("part-2", 8_000L))),
         )
 
-        assertEquals("Part 2 · 0:01", bookmarkPositionLabel(bookmark, null, record))
+        assertEquals("Chapter 2 · 0:01", bookmarkPositionLabel(bookmark, null, record))
     }
 
     @Test

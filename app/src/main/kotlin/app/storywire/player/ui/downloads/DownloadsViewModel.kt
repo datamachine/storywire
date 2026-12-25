@@ -54,11 +54,11 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
                     when {
                         book == null -> TravelCheck(title, "Book information missing")
                         row.state != OfflineDownloadState.DOWNLOADED && row.errorCategory != "MISSING_FILE" ->
-                            TravelCheck(title, "Incomplete · ${row.completedParts} of ${row.totalParts} parts")
+                            TravelCheck(title, "Incomplete · ${row.completedParts} of ${row.totalParts} files")
                         !container.downloadCoordinator.verify(book) -> {
                             val damaged = repository.damagedPartNumbers(book, row.generation)
                             TravelCheck(title, if (damaged.isEmpty()) "Check download status"
-                                else "Missing or damaged parts · " + damaged.joinToString())
+                                else "Missing or damaged files · " + damaged.joinToString())
                         }
                         repository.find(book.id)?.generation != row.generation -> TravelCheck(title, "Download changed")
                         else -> {

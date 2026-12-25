@@ -37,7 +37,7 @@ class PlaybackComparisonTests(unittest.TestCase):
 
     def test_extracts_elapsed_from_player_and_miniplayer_labels(self):
         nodes = [
-            {"text": "Part 2 · 02.mp3", "desc": "", "bounds": ""},
+            {"text": "Chapter 2 · 02.mp3", "desc": "", "bounds": ""},
             {"text": "0:07", "desc": "", "bounds": ""},
             {"text": "-0:53", "desc": "", "bounds": ""},
         ]
@@ -55,10 +55,10 @@ class PlaybackComparisonTests(unittest.TestCase):
         self.assertEqual(30, elapsed_from_nodes([{"text": "0:30 listened", "desc": ""}]))
 
     def test_part_label_requires_part_number_and_file_name(self):
-        self.assertTrue(part_label_matches("Part 2 · 02.mp3", 2))
-        self.assertTrue(part_label_matches("Part 2 · 02.mp3", 2, "02.mp3"))
+        self.assertTrue(part_label_matches("Chapter 2 · 02.mp3", 2))
+        self.assertTrue(part_label_matches("Chapter 2 · 02.mp3", 2, "02.mp3"))
         self.assertFalse(part_label_matches("02.mp3", 2))
-        self.assertFalse(part_label_matches("Part 3 · 03.mp3", 2))
+        self.assertFalse(part_label_matches("Chapter 3 · 03.mp3", 2))
 
 
 class DeviceParsingTests(unittest.TestCase):

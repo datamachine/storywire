@@ -26,21 +26,9 @@ internal fun bookmarkPositionLabel(
     catalogBook: Book?,
     recordBook: RecordBook?,
 ): String {
-    val partIndex = catalogBook?.parts?.indexOfFirst { it.id == bookmark.position.partId }
-        ?.takeIf { it >= 0 }
-        ?: recordBook?.layout?.parts?.indexOfFirst { it.id == bookmark.position.partId }
-            ?.takeIf { it >= 0 }
-    val title = partIndex?.let { index ->
-        catalogBook?.parts?.getOrNull(index)?.title?.trim()?.takeIf { it.isNotEmpty() }
-            ?.takeUnless { AUDIO_FILE_NAME_PATTERN.matches(it) || it.equals(catalogBook.title, ignoreCase = true) }
-    }
-    val location = partIndex?.let { index ->
-        "Part ${index + 1}${title?.let { " · $it" }.orEmpty()}"
-    } ?: "Saved position"
+    val location = historyLocationLabel(bookmark.position, catalogBook, recordBook?.layout)
     return "$location · ${formatTime(bookmark.position.offsetMs)}"
 }
-
-private val AUDIO_FILE_NAME_PATTERN = Regex("(?i)^.+\\.(aac|flac|m4a|m4b|mp3|ogg|wav)$")
 
 /** Hidden bookmark feedback collapses so the player does not show an empty panel. */
 internal fun bookmarkFeedbackSlotHeightDp(hasMessage: Boolean): Int = if (hasMessage) 64 else 0

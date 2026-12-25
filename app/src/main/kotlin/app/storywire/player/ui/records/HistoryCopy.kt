@@ -24,7 +24,7 @@ internal fun historyEventPhrase(event: HistoryEvent): String = when (event.kind)
     EventKind.COMPLETE -> "Finished"
     EventKind.CHECKPOINT -> "Auto-saved"
     EventKind.SEEK -> when (event.reason) {
-        "part" -> "Changed part"
+        "part" -> "Changed chapter"
         "chapter" -> "Moved to a chapter"
         else -> "Moved to a new position"
     }

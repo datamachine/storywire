@@ -135,7 +135,7 @@ def parse_clock_seconds(value):
 def part_label_matches(label, part_number, filename=None):
     """Return whether a redesigned player location label identifies a part."""
     expected_file = filename or f"{part_number:02d}.mp3"
-    pattern = rf"\bpart\s+{part_number}\b.*\b{re.escape(expected_file)}\b"
+    pattern = rf"\bchapter\s+{part_number}\b.*\b{re.escape(expected_file)}\b"
     return re.search(pattern, label, re.IGNORECASE) is not None
 
 
@@ -272,7 +272,7 @@ def main(argv=None):
 
     tap_labels("FoundationBook")
     check("Details shows whole-book duration", wait_labels("1m", "1:00", timeout=15))
-    check("Details lists 3 parts", wait_labels("03.mp3", timeout=15))
+    check("Details lists 3 chapters", wait_labels("03.mp3", timeout=15))
     screenshot("03_details.png")
     tap_labels("Play", "Resume", "Play Book", "Resume Book")
     check("Player shows first part", wait_for_part(1, timeout=15))

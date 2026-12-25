@@ -352,7 +352,6 @@ fun PlayerScreen(
             separateShake = personal.controls(b.id).shake != null,
             favoriteMinutes = personal.routine(b.id).favoriteMinutes,
             boundaries = b.sleepBoundaries(state.wholeBookPositionMs),
-            useParts = usesParts(b),
             onBoundary = { container.stopAtChapter(it); showTimer = false },
             onPreferences = { showTimer = false; showPreferences = true },
             onSettings = container::saveShakeSettings,
@@ -382,7 +381,7 @@ fun PlayerScreen(
         }
         SleepRecoveryDialog(
             point = recovery,
-            durations = b.parts.map { it.durationMs },
+            book = b,
             onSeek = { target ->
                 if (container.playbackController.currentBookId() == b.id) {
                     container.playbackController.seekToPart(target.partIndex, target.offsetMs, cause = "sleep_recovery")

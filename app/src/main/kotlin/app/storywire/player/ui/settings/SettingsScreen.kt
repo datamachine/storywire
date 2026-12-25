@@ -155,7 +155,7 @@ fun SettingsScreen(
             SwitchSetting(
                 "Skip by time",
                 transport.skipInsteadOfParts,
-                "Use headset next and previous buttons to skip by time instead of changing parts.",
+                "Use headset next and previous buttons to skip by time instead of switching audio files.",
             ) { updateTransport(transport.copy(skipInsteadOfParts = it)) }
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 SwitchSetting(

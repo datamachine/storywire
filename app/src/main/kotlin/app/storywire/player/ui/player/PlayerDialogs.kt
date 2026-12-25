@@ -1,5 +1,7 @@
 package app.storywire.player.ui.player
 
+import app.storywire.player.ui.hasFileChapters
+import app.storywire.player.ui.listeningChapters
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -89,16 +91,8 @@ internal fun ChaptersDialog(
     onSeek: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val useParts = usesParts(book)
-    val entries = if (!useParts) book.chapters
-    else book.parts.mapIndexed { i, part ->
-        app.storywire.model.Chapter(
-            id = part.id,
-            title = part.title,
-            startMs = book.wholeBookPosition(i, 0L),
-            endMs = book.wholeBookPosition(i, part.durationMs.coerceAtLeast(0L)),
-        )
-    }
+    val useParts = book.hasFileChapters()
+    val entries = book.listeningChapters()
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = chapterSheetInitialIndex(
             useParts = useParts,
@@ -111,7 +105,7 @@ internal fun ChaptersDialog(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        val heading = if (useParts) "Parts" else "Chapters"
+        val heading = "Chapters"
         SheetHeader(title = "$heading (${entries.size})", onDismiss = onDismiss)
         LazyColumn(
             state = listState,
@@ -290,7 +284,6 @@ private fun SheetHeader(title: String, onDismiss: () -> Unit) {
 internal fun TimerDialog(
     favoriteMinutes: Int,
     boundaries: List<Long>,
-    useParts: Boolean,
     onBoundary: (Long) -> Unit,
     separateShake: Boolean,
     onPreferences: () -> Unit,
@@ -329,7 +322,7 @@ internal fun TimerDialog(
         }
         OptionGrid(TIMER_OPTIONS_MINUTES, { "$it min" }, { false }, onSelect)
         if (boundaries.isNotEmpty()) {
-            val unit = if (useParts) "part" else "chapter"
+            val unit = "chapter"
             Text("Stop at the end of", style = MaterialTheme.typography.titleSmall)
             OptionGrid((1..minOf(3, boundaries.size)).toList(), {
                 if (it == 1) "This $unit" else "$it ${unit}s"
@@ -353,8 +346,6 @@ private fun TimerHint(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-internal fun usesParts(book: Book): Boolean = book.chapters.isEmpty() ||
-    (book.parts.size > 1 && book.chapters.size == book.parts.size && book.chapters.map { it.title } == book.parts.map { it.title })
 
 @Composable
 private fun ShakeOptions(settings: ShakeSettings, onSettings: (ShakeSettings) -> Unit) {

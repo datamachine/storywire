@@ -1,5 +1,8 @@
 package app.storywire.player.ui.player
 
+import app.storywire.player.ui.hasChapterList
+import app.storywire.player.ui.hasFileChapters
+import app.storywire.player.ui.listeningChapters
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,7 +96,7 @@ internal fun PlayerContent(
     onRetryBookmark: () -> Unit = {},
     onEditBookmark: (app.storywire.model.records.Bookmark) -> Unit = {},
 ) {
-    val useParts = remember(book) { usesParts(book) }
+    val useParts = remember(book) { book.hasFileChapters() }
     val section = if (useParts) {
         partSection(state, book.parts.getOrNull(state.currentPartIndex)?.durationMs ?: -1L, book.partCount)
     } else {
@@ -102,15 +105,15 @@ internal fun PlayerContent(
     val duration = section.durationMs
     var scrubPosition by remember(book.id, section.start) { mutableStateOf<Float?>(null) }
     val shownPosition = scrubPosition?.toLong() ?: section.elapsedMs
-    val unit = if (useParts) "Part" else "Chapter"
+    val showChapters = book.hasChapterList
+    val showNavigation = showChapters || (book.chapters.firstOrNull()?.startMs ?: 0L) > 0L
+    val unit = if (showNavigation) "Chapter" else "Book"
     val previousTarget = section.previousTarget(state.isPlaying)
-    val locationLabel = if (useParts) {
-        val title = book.parts.getOrNull(state.currentPartIndex)?.title.orEmpty()
-        if (book.partCount == 1 && title.equals(book.title, ignoreCase = true)) {
-            ""
-        } else {
-            "Part ${state.currentPartIndex + 1}" + title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-        }
+    val locationLabel = if (!showChapters) "" else if (useParts) {
+        val index = state.currentPartIndex
+        val title = remember(book, index) { book.listeningChapters().getOrNull(index)?.title }
+        val ordinal = "Chapter ${index + 1}"
+        if (title == null || title == ordinal) ordinal else "$ordinal · $title"
     } else {
         val index = state.currentChapterIndex
         chapterLabel(index, index?.let { book.chapters.getOrNull(it)?.title })
@@ -175,7 +178,6 @@ internal fun PlayerContent(
 
         Spacer(Modifier.height(16.dp))
 
-        val showNavigation = if (useParts) book.partCount > 0 else book.chapters.isNotEmpty()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (showNavigation) {
                 IconButton(
@@ -220,7 +222,7 @@ internal fun PlayerContent(
         if (inlineFinish && (duration > 0L || state.wholeBookDurationMs > 0L)) {
             TimeColumns("", "Elapsed", "Remaining", "Finish", header = true)
         }
-        if (duration > 0L) {
+        if (duration > 0L && (showNavigation || state.wholeBookDurationMs <= 0L)) {
             ListeningTimeRow(unit, shownPosition, duration, clock, finishBase, inlineFinish)
         }
         if (state.wholeBookDurationMs > 0L) {
@@ -292,7 +294,7 @@ internal fun PlayerContent(
                 onBookmark,
                 enabled = bookmarkActionEnabled(bookmarkState),
             )
-            BookTool(Icons.AutoMirrored.Outlined.List, if (useParts) "Parts" else "Chapters", onShowChapters)
+            if (showChapters) BookTool(Icons.AutoMirrored.Outlined.List, "Chapters", onShowChapters)
             BookTool(Icons.Outlined.Speed, formatSpeed(state.playbackSpeed), onShowSpeed)
             BookTool(
                 Icons.Outlined.Bedtime,

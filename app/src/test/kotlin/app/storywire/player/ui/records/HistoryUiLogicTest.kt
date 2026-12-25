@@ -68,7 +68,7 @@ class HistoryUiLogicTest {
 
     @Test
     fun sessionSummarySharesLocationOnlyWithinTheSamePart() {
-        assertEquals("Part 1 · 0:05 → 1:38", historySessionPositionSummary("Part 1 · 0:05", "Part 1 · 1:38"))
+        assertEquals("Chapter 1 · 0:05 → 1:38", historySessionPositionSummary("Chapter 1 · 0:05", "Chapter 1 · 1:38"))
         assertEquals("No saved position", historySessionPositionSummary(null, null))
     }
 
@@ -238,7 +238,7 @@ class HistoryUiLogicTest {
         )
         val saved = SavedPosition("record", "opaque-part-id", 42_000L, 42_000L, "layout")
 
-        assertEquals("Part 1 · Opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+        assertEquals("Chapter 1 · Opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
     }
 
     @Test
@@ -259,7 +259,7 @@ class HistoryUiLogicTest {
         )
         val saved = SavedPosition("record", "opaque-part-id", 42_000L, 42_000L, "layout")
 
-        assertEquals("Part 1 · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+        assertEquals("Chapter 1 · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
     }
 
     @Test
@@ -267,7 +267,7 @@ class HistoryUiLogicTest {
         val saved = SavedPosition("record", "opaque-part-id", 42_000L, null, "layout")
         val layout = MediaLayout.fromParts(listOf(LayoutPart("other-part", 20_000L), LayoutPart("opaque-part-id", 20_000L)))
 
-        assertEquals("Part 2 · 0:42", historyPositionLabel(saved, null, layout))
+        assertEquals("Chapter 2 · 0:42", historyPositionLabel(saved, null, layout))
     }
 
     @Test
@@ -279,8 +279,8 @@ class HistoryUiLogicTest {
 
     @Test
     fun sessionPositionSummaryCollapsesIdenticalEndpoints() {
-        assertEquals("Part 1 · 0:42", historySessionPositionSummary("Part 1 · 0:42", "Part 1 · 0:42"))
-        assertEquals("Part 1 · 0:42 → Part 2 · 1:03", historySessionPositionSummary("Part 1 · 0:42", "Part 2 · 1:03"))
+        assertEquals("Chapter 1 · 0:42", historySessionPositionSummary("Chapter 1 · 0:42", "Chapter 1 · 0:42"))
+        assertEquals("Chapter 1 · 0:42 → Chapter 2 · 1:03", historySessionPositionSummary("Chapter 1 · 0:42", "Chapter 2 · 1:03"))
     }
 
     @Test

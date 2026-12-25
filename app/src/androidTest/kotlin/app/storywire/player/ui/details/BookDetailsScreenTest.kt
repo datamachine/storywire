@@ -61,7 +61,8 @@ class BookDetailsScreenTest {
         compose.onNodeWithText("Favorite").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Bookmarks").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("History").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Chapter 1").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Chapters").assertDoesNotExist()
+        compose.onNodeWithText("Chapter 1").assertDoesNotExist()
     }
 
     private fun sampleBook() = Book(

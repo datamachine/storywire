@@ -2,6 +2,7 @@ package app.storywire.player.ui.records
 
 import app.storywire.player.ui.formatTime
 import app.storywire.model.Book
+import app.storywire.player.ui.hasFileChapters
 import app.storywire.model.records.EventKind
 import app.storywire.model.records.HistoryEvent
 import app.storywire.model.records.HistorySession
@@ -87,16 +88,16 @@ fun historyPositionLabel(
 internal fun historyLocationLabel(
     position: SavedPosition,
     catalogBook: Book?,
-    layout: MediaLayout,
+    layout: MediaLayout?,
 ): String {
-    val partIndex = layout.parts.indexOfFirst { it.id == position.partId }
-        .takeIf { it >= 0 }
+    val partIndex = layout?.parts?.indexOfFirst { it.id == position.partId }
+        ?.takeIf { it >= 0 }
         ?: catalogBook?.parts?.indexOfFirst { it.id == position.partId }?.takeIf { it >= 0 }
     val wholeBookMs = position.wholeBookMs ?: partIndex?.let { index ->
         catalogBook?.wholeBookPosition(index, position.offsetMs)
     }
     val chapter = catalogBook
-        ?.takeIf { !historyUsesParts(it) }
+        ?.takeIf { !it.hasFileChapters() }
         ?.chapters
         ?.withIndex()
         ?.firstOrNull { (index, chapter) ->
@@ -107,8 +108,8 @@ internal fun historyLocationLabel(
         "Chapter ${index + 1}${value.title.trim().takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()}"
     } ?: partIndex?.let { index ->
         val title = catalogBook?.parts?.getOrNull(index)?.title?.let(::historyPartTitle)
-            ?.takeUnless { it.equals(catalogBook.title, ignoreCase = true) }
-        "Part ${index + 1}${title?.let { " · $it" }.orEmpty()}"
+            ?.takeUnless { it.equals(catalogBook.title, ignoreCase = true) || it == "Part ${index + 1}" }
+        "Chapter ${index + 1}${title?.let { " · $it" }.orEmpty()}"
     } ?: "Saved position"
     return location
 }
@@ -121,9 +122,6 @@ private fun historyPartTitle(title: String): String? {
 }
 
 private val AUDIO_FILE_NAME_PATTERN = Regex("(?i)^.+\\.(aac|flac|m4a|m4b|mp3|ogg|wav)$")
-
-private fun historyUsesParts(book: Book): Boolean = book.chapters.isEmpty() ||
-    (book.parts.size > 1 && book.chapters.size == book.parts.size && book.chapters.map { it.title } == book.parts.map { it.title })
 
 /** Avoid repeating an identical start/end coordinate in compact session summaries. */
 fun historySessionPositionSummary(start: String?, last: String?): String = when {

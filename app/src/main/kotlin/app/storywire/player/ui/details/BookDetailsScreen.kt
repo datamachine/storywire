@@ -1,5 +1,8 @@
 package app.storywire.player.ui.details
 
+import app.storywire.player.ui.hasChapterList
+import app.storywire.player.ui.hasFileChapters
+import app.storywire.player.ui.listeningChapters
 import app.storywire.player.catalog.ListeningCatalog
 import app.storywire.player.catalog.BookView
 import androidx.compose.foundation.clickable
@@ -457,21 +460,13 @@ internal fun BookDetailsContent(
             }
         }
 
-        val useParts = book.chapters.isEmpty() || (book.parts.size > 1 && book.chapters.size == book.parts.size && book.chapters.map { it.title } == book.parts.map { it.title })
-        val entries = if (!useParts) book.chapters
-        else book.parts.mapIndexed { i, part ->
-            app.storywire.model.Chapter(
-                id = part.id,
-                title = part.title,
-                startMs = book.wholeBookPosition(i, 0L),
-                endMs = book.wholeBookPosition(i, part.durationMs.coerceAtLeast(0L)),
-            )
-        }
-        if (entries.isNotEmpty()) {
+        if (book.hasChapterList) {
+            val useParts = book.hasFileChapters()
+            val entries = book.listeningChapters()
             item {
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    if (!useParts) "Chapters" else "Parts",
+                    "Chapters",
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -505,7 +500,7 @@ internal fun BookDetailsContent(
                         }
                     }
                     if ((useParts && currentPartIndex == index) || (!useParts && currentChapterIndex == index)) {
-                        Icon(Icons.Filled.Check, contentDescription = "Current ${if (useParts) "part" else "chapter"}")
+                        Icon(Icons.Filled.Check, contentDescription = "Current chapter")
                     }
                 }
                 HorizontalDivider()

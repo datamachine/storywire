@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import app.storywire.player.ui.components.PrimaryAction
 import app.storywire.player.ui.components.SecondaryAction
 import app.storywire.player.ui.formatTime
+import app.storywire.player.ui.hasFileChapters
 import app.storywire.data.local.SleepPosition
 import app.storywire.data.local.SleepRecovery
 import app.storywire.model.BookMath
@@ -33,12 +34,17 @@ internal fun rewindFromStop(stop: SleepPosition, durations: List<Long>, amountMs
 @Composable
 internal fun SleepRecoveryDialog(
     point: SleepRecovery,
-    durations: List<Long>,
+    book: app.storywire.model.Book,
     onSeek: (SleepPosition) -> Unit,
     onHistory: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    fun label(position: SleepPosition) = "Part ${position.partIndex + 1} · ${formatTime(position.offsetMs)}"
+    val durations = book.parts.map { it.durationMs }
+    fun label(position: SleepPosition): String {
+        val time = formatTime(position.offsetMs)
+        if (book.hasFileChapters()) return "Chapter ${position.partIndex + 1} · $time"
+        return formatTime(book.wholeBookPosition(position.partIndex, position.offsetMs))
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("After your timer") },

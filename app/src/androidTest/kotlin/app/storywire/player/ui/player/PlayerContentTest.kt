@@ -77,7 +77,10 @@ class PlayerContentTest {
                 resource = PlaybackResource.Local(Uri.parse("file:///tmp/compose-book.mp3")),
             ),
         ),
-        chapters = listOf(Chapter("compose-chapter-1", "Chapter 1", 0L, 600_000L)),
+        chapters = listOf(
+            Chapter("compose-chapter-1", "Chapter 1", 0L, 300_000L),
+            Chapter("compose-chapter-2", "Chapter 2", 300_000L, 600_000L),
+        ),
         progress = null,
         addedAtMs = 1L,
         lastPlayedAtMs = null,

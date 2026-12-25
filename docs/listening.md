@@ -14,7 +14,7 @@ use **+** on Home or **Settings → Manage remote sources**.
 | Audiobookshelf | Enter the server URL and your account credentials. Select the libraries you want to browse. |
 
 For a new Plex server with one library named Audiobooks, Storywire selects it
-automatically. Plex music albums represent books and tracks represent parts.
+automatically. Plex music albums represent books and tracks represent audio files.
 You can enable more than one server. The source name distinguishes titles with
 the same name.
 
@@ -133,7 +133,7 @@ The Today view lets you save a daily goal in minutes. Clear it to disable it.
 - Plex series come from numbered sort or display titles such as `Northern Lights, Book 10 - First Snow`. Dated issues can group by publication.
 - Some Plex audiobook agents put narrators in Style tags. Storywire reads those tags, album collections and smart collections with one album mood rule. More complex smart rules are unsupported.
 - A book can appear in several genres. Books with no genre appear in Uncategorized.
-- Chapter support varies by file. Storywire extracts embedded M4B/ID3 chapter markers on local import and also reads them during playback of single-file remote or offline books when the server does not supply chapters. Without chapter markers, a multi-file book uses parts.
+- Chapter support varies by file. Storywire extracts embedded M4B/ID3 chapter markers on local import and also reads them during playback of single-file remote or offline books when the server does not supply chapters. Without markers, each audio file counts as one chapter. Book details and the player show a chapter list only when there are at least two chapters. The list can appear after playback starts if Storywire discovers embedded markers.
 
 ## Listening profiles
 
@@ -168,11 +168,11 @@ Tap the speed in Now listening and drag the slider, tap a quick preset
 set per-book speed from **0.25× to 4× in 0.05× steps** (**0.5× to 3×** during
 scheduled bedtime). Release the slider to apply. Choose **Use default speed for
 this book** to follow **Settings → Playback → Default speed** again. Turn on
-**Settings → Playback → Show finish times** to see when the current chapter or
-part and the whole book will finish. Estimates assume continuous playback at
+**Settings → Playback → Show finish times** to see when the current chapter
+and the whole book will finish. Estimates assume continuous playback at
 the current speed and hide when paused. This setting is off by default.
 
-Immediately after scrubbing, skipping, jumping to a chapter or part, context
+Immediately after scrubbing, skipping, jumping to a chapter, context
 rewinding, using sleep recovery or seeking from external controls, a temporary
 **Undo** bar appears in Now listening. Tap **Undo** to return to your prior
 position and playback state. The bar stays visible longer if Android
@@ -217,7 +217,7 @@ give this book separate shake settings or customize bedtime. Tap **Save**.
 to device defaults. Edit shake behavior in **Timer**.
 
 In **Timer**, choose a duration or stop at the end of the current chapter
-or one of the next two. Books without chapter markers use known part
+or one of the next two. Books without chapter markers use known file
 boundaries. A chapter stop follows the position through pauses and speed
 changes. Extending it switches to a timed countdown. While a timer is active,
 tap **+5 min** in the timer menu to add five minutes without shaking the phone.
@@ -244,7 +244,7 @@ the timer menu to close the window early.
 
 After expiry, tap **Find my place** to open **After your timer** and return to
 the start or end of the timer, or go back five or ten minutes from its end.
-Rewind options depend on known part lengths. Opening the choices leaves
+Rewind options depend on known file lengths. Opening the choices leaves
 playback in place; **Close** keeps your current position. Choose **Open
 listening history** to inspect saved positions. You can also reach the choices
 through **Timer** after dismissing the reminder or restarting the app. Timer
@@ -278,7 +278,7 @@ at the current read position. This works while the network is still available.
 
 Before travelling, open **Downloads → Check travel readiness**. The last check shows
 how many downloads passed, their known duration at normal speed and the storage
-they use. Expand the last check to see missing or damaged parts, chapter lists
+they use. Expand the last check to see missing or damaged files, chapter lists
 and cover availability. Recheck after changing downloads. The
 storage summary separates completed audio from temporary files. Use **Repair**
 while connected to download a damaged book again.
@@ -292,7 +292,7 @@ downloads can remain separate. Removing a connection leaves the server's files i
 
 Set **Skip back** and **Skip forward** separately in **Settings → Playback**.
 Enable **Skip by time** to use headset next and previous buttons for those
-intervals instead of part changes. The context rewind setting also applies
+intervals instead of file changes. The context rewind setting also applies
 after eligible audio focus interruptions.
 
 On Android 13 or later, you can opt into **Resume on Bluetooth**. After a

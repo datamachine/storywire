@@ -35,7 +35,7 @@ class HistoryCopyTest {
         assertEquals("Started listening", historyEventPhrase(event(EventKind.START)))
         assertEquals("Paused", historyEventPhrase(event(EventKind.PAUSE)))
         assertEquals("Auto-saved", historyEventPhrase(event(EventKind.CHECKPOINT)))
-        assertEquals("Changed part", historyEventPhrase(event(EventKind.SEEK, reason = "part")))
+        assertEquals("Changed chapter", historyEventPhrase(event(EventKind.SEEK, reason = "part")))
         assertEquals("Moved to a new position", historyEventPhrase(event(EventKind.SEEK, reason = "scrub")))
         assertEquals("Rewound after a break", historyEventPhrase(event(EventKind.RECOVERY, reason = "context_rewind")))
         assertEquals("Undid a position change", historyEventPhrase(event(EventKind.RECOVERY, reason = "undo")))
