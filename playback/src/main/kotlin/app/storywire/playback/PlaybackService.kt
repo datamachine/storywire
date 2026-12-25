@@ -529,7 +529,19 @@ class PlaybackService : MediaLibraryService() {
                     positionMs = RecordingCommands.partOffsetMs(args),
                     cause = RecordingCommands.cause(args),
                 )
-                val event = recording.recordedSeek(seek).getOrElse {
+                val expectedId = RecordingCommands.expectedCatalogBookId(args)
+                val event = recording.recordedSeek(seek) {
+                    when {
+                        expectedId == null -> true
+                        recording.currentBook()?.id != expectedId -> false
+                        !RecordingCommands.automatic(args) -> true
+                        else -> {
+                            val latest = dependencies.recordingBook(expectedId)
+                            latest != null && latest.progress?.updatedAtMs == RecordingCommands.expectedUpdatedAtMs(args) &&
+                                recording.captureSnapshot()?.playWhenReady == false
+                        }
+                    }
+                }.getOrElse {
                     return SessionResult(SessionError.ERROR_IO)
                 }
                 SessionResult(SessionResult.RESULT_SUCCESS, RecordingCommands.success(event.id))

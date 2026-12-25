@@ -10,6 +10,7 @@ import app.storywire.model.source.ProgressSyncPolicy
 import app.storywire.model.source.RemoteBookProgress
 import app.storywire.model.source.SourceAccount
 import app.storywire.model.source.SourceBookRef
+import app.storywire.playback.PlaybackNavigationEvent
 import app.storywire.player.di.remoteConnectionErrorMessage
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -29,7 +30,13 @@ interface ProgressSyncConnections {
 interface ProgressSyncPlayback {
     fun currentBookId(): String?
     fun isActivelyPlaying(bookId: String): Boolean
-    suspend fun moveToPositionPaused(bookId: String, positionMs: Long, cause: String): Result<Unit>
+    suspend fun moveToPositionPaused(
+        bookId: String,
+        positionMs: Long,
+        cause: String,
+        automatic: Boolean = false,
+        expectedUpdatedAtMs: Long? = null,
+    ): Result<Unit>
 }
 
 /**
@@ -41,7 +48,7 @@ class ProgressSyncCoordinator(
     private val repository: ProgressSyncRepository,
     private val connections: ProgressSyncConnections,
     private val bookProvider: suspend (String) -> Book?,
-    private val restoreProgress: suspend (PlaybackProgress) -> Unit,
+    private val applyServerProgress: suspend (PlaybackProgress?, PlaybackProgress) -> Boolean,
     private val bookIdsForConnection: suspend (String) -> List<String>,
     private val playback: ProgressSyncPlayback,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -50,6 +57,11 @@ class ProgressSyncCoordinator(
     private val lastAttemptAtMs = ConcurrentHashMap<String, Long>()
     private val inFlightLock = Any()
     private val inFlightJobs = mutableMapOf<String, MutableSet<Job>>()
+
+    suspend fun onNavigationCompleted(event: PlaybackNavigationEvent) {
+        if (event.cause == "context_rewind" || event.cause == "server_sync") return
+        onLocalProgressChanged(event.bookId, isTerminalOrPaused = !event.wasPlaying)
+    }
 
     suspend fun onLocalProgressChanged(bookId: String, isTerminalOrPaused: Boolean) {
         val book = bookProvider(bookId) ?: return
@@ -165,7 +177,9 @@ class ProgressSyncCoordinator(
                 partIndex = BookMath.partIndexForPosition(durations, target),
                 partPositionMs = BookMath.offsetInPart(durations, target),
             )
-            restoreProgress(restored)
+            if (!applyServerProgress(book.progress, restored)) {
+                return@withLock syncFailure("Your position changed. Review the conflict again.")
+            }
             if (!stillEligible(bookId, ref)) {
                 return@withLock syncFailure("Progress sync changed before the position could be applied")
             }
@@ -277,17 +291,31 @@ class ProgressSyncCoordinator(
             if (stillEligible(bookId, ref)) repository.recordError(bookId, remoteConnectionErrorMessage(error))
             return
         }
+        mergeProgress(bookId, ref, fetched, retryOnChange = true)
+    }
+
+    private suspend fun mergeProgress(
+        bookId: String,
+        ref: SourceBookRef,
+        fetched: RemoteBookProgress?,
+        retryOnChange: Boolean,
+    ) {
         if (!stillEligible(bookId, ref)) return
         val book = bookProvider(bookId) ?: return
         if (book.sourceRef != ref) return
         val currentSync = connections.progressSyncFor(ref.account) ?: return
+        val state = repository.state(bookId)
+        val baseline = state?.baseline
+        if (fetched == null && baseline != null && (baseline.positionMs > 0L || baseline.isComplete)) {
+            repository.recordError(bookId, "Server position is unavailable. Retry to check again.")
+            return
+        }
         val remote = fetched ?: RemoteBookProgress(
             positionMs = 0L,
             durationMs = null,
             isComplete = false,
             updatedAtMs = 0L,
         )
-        val state = repository.state(bookId)
         val activelyPlaying = playback.currentBookId() == bookId && playback.isActivelyPlaying(bookId)
         val local = book.progress
         val pendingAtMs = state?.pendingLocalUpdatedAtMs
@@ -346,7 +374,11 @@ class ProgressSyncCoordinator(
                 if (!stillEligible(bookId, ref)) return
                 val latestBook = bookProvider(bookId) ?: return
                 if (latestBook.sourceRef != ref) return
-                val pendingTimestamp = repository.state(bookId)?.pendingLocalUpdatedAtMs
+                if (latestBook.progress != local) {
+                    if (retryOnChange) mergeProgress(bookId, ref, fetched, retryOnChange = false)
+                    return
+                }
+                val pendingTimestamp = local?.updatedAtMs
                 if (playback.currentBookId() == bookId) {
                     if (playback.isActivelyPlaying(bookId)) {
                         repository.recordConflict(
@@ -358,7 +390,13 @@ class ProgressSyncCoordinator(
                         )
                         return
                     }
-                    val moved = playback.moveToPositionPaused(bookId, decision.positionMs, "server_sync")
+                    val moved = playback.moveToPositionPaused(
+                        bookId,
+                        decision.positionMs,
+                        "server_sync",
+                        automatic = true,
+                        expectedUpdatedAtMs = local?.updatedAtMs,
+                    )
                     if (moved.isFailure) {
                         val message = "Playback could not move to the server position"
                         if (stillEligible(bookId, ref)) repository.recordError(bookId, message)
@@ -382,17 +420,19 @@ class ProgressSyncCoordinator(
                     }
                     val durations = latestBook.parts.map { it.durationMs }
                     val now = clock()
-                    restoreProgress(
-                        PlaybackProgress(
-                            bookId = bookId,
-                            positionMs = target,
-                            durationMs = latestBook.totalDurationMs,
-                            isComplete = decision.isComplete,
-                            updatedAtMs = now,
-                            partIndex = BookMath.partIndexForPosition(durations, target),
-                            partPositionMs = BookMath.offsetInPart(durations, target),
-                        ),
+                    val restored = PlaybackProgress(
+                        bookId = bookId,
+                        positionMs = target,
+                        durationMs = latestBook.totalDurationMs,
+                        isComplete = decision.isComplete,
+                        updatedAtMs = now,
+                        partIndex = BookMath.partIndexForPosition(durations, target),
+                        partPositionMs = BookMath.offsetInPart(durations, target),
                     )
+                    if (!applyServerProgress(local, restored)) {
+                        if (retryOnChange) mergeProgress(bookId, ref, fetched, retryOnChange = false)
+                        return
+                    }
                     if (!stillEligible(bookId, ref)) return
                     repository.recordSynced(
                         bookId = bookId,

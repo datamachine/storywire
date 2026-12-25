@@ -33,6 +33,11 @@ class LocalLibraryRepository(
     fun listeningStates() = dao.listeningStates()
     fun listeningEvents(since: Long) = dao.listeningEvents(since)
 
+    suspend fun applyServerProgress(
+        expected: app.storywire.model.PlaybackProgress?,
+        progress: app.storywire.model.PlaybackProgress,
+    ): Boolean = CatalogMapper.run { dao.applyServerProgress(expected?.toEntity(), progress.toEntity()) }
+
     suspend fun restoreProgress(progress: app.storywire.model.PlaybackProgress) {
         dao.saveProgressIfPresent(app.storywire.data.local.db.ProgressEntity(
             bookId = progress.bookId, positionMs = progress.positionMs, durationMs = progress.durationMs,

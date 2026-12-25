@@ -93,6 +93,35 @@ class RecordingPlayerTest {
     }
 
     @Test
+    fun staleServerSeekDoesNotRecordOrDispatch() = runTest {
+        val trace = mutableListOf<String>()
+        val repository = TraceRecordsRepository(trace)
+        val coordinator = RecordingCoordinator(
+            repository = repository,
+            clock = FixedRecordingClock,
+            idSupplier = { "generated" },
+            scope = backgroundScope,
+        )
+        val book = fixtureBook()
+        val target = FakeRecordingPlayerDispatch(book, trace)
+        val dispatcher = RecordingNavigationDispatcher(
+            coordinator = coordinator,
+            target = target,
+            scope = backgroundScope,
+            clock = FixedRecordingClock,
+            operationTimeoutMs = 10_000L,
+        )
+        dispatcher.load(book)
+        dispatcher.observeCurrent()
+        val result = dispatcher.seek(
+            RecordingSeekRequest.absolute("server", 0, 2_000L, "server_sync"),
+        ) { false }
+
+        assertTrue(result.isFailure)
+        assertTrue(trace.isEmpty())
+    }
+
+    @Test
     fun persistencePrecedesDispatchAndMatchingCallbackFinalizesOnce() = runTest {
         val trace = mutableListOf<String>()
         val repository = TraceRecordsRepository(trace)

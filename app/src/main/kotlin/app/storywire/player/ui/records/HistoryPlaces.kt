@@ -53,7 +53,6 @@ internal fun historySavedPositions(state: HistoryUiState): List<HistorySavedPosi
         val session = row.session
         val eventsById = LinkedHashMap<String, HistoryEvent>()
         for (event in state.summaryEvents[session.id].orEmpty()) eventsById[event.id] = event
-        for (event in row.events) eventsById[event.id] = event
         for (event in jumpsBySession[session.id].orEmpty()) eventsById[event.id] = event
         val events = eventsById.values.sortedWith(
             compareByDescending<HistoryEvent> { it.sequence }.thenBy { it.id },
@@ -129,7 +128,11 @@ internal fun historySavedPositions(state: HistoryUiState): List<HistorySavedPosi
 
 private fun historyLatestPhrase(event: HistoryEvent, endpoint: HistoryPositionEndpoint): String =
     if (event.kind == EventKind.SEEK || event.kind == EventKind.RECOVERY) {
-        if (endpoint == HistoryPositionEndpoint.DESTINATION) "Moved here" else "Before an attempt"
+        when {
+            endpoint != HistoryPositionEndpoint.DESTINATION -> "Before an attempt"
+            event.reason == "server_sync" -> historyEventPhrase(event)
+            else -> "Moved here"
+        }
     } else {
         historyEventPhrase(event)
     }

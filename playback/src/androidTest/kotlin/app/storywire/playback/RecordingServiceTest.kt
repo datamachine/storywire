@@ -20,6 +20,25 @@ import org.junit.runner.RunWith
 class RecordingServiceTest {
 
     @Test
+    fun automaticServerSeekCarriesTheExpectedBookAndOptionalProgressVersion() {
+        for (version in listOf(null, 0L, 42L)) {
+            val args = RecordingCommands.seek(
+                operationId = "operation",
+                partIndex = 1,
+                partOffsetMs = 200L,
+                cause = "server_sync",
+                expectedBookId = "book",
+                automatic = true,
+                expectedUpdatedAtMs = version,
+            )
+            assertEquals("book", RecordingCommands.expectedCatalogBookId(args))
+            assertTrue(RecordingCommands.automatic(args))
+            assertEquals(version, RecordingCommands.expectedUpdatedAtMs(args))
+        }
+        assertFalse(RecordingCommands.automatic(RecordingCommands.seek("manual", 0, 0L, "scrub")))
+    }
+
+    @Test
     fun mediaSessionItemsExposeOnlyStableBookAndPartIdentity() {
         val book = localBook()
 

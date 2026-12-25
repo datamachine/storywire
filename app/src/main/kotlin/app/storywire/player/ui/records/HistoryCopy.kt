@@ -24,6 +24,7 @@ internal fun historyEventPhrase(event: HistoryEvent): String = when (event.kind)
     EventKind.COMPLETE -> "Finished"
     EventKind.CHECKPOINT -> "Auto-saved"
     EventKind.SEEK -> when (event.reason) {
+        "server_sync" -> if (event.status == OperationStatus.COMPLETED) "Updated from Audiobookshelf" else "Audiobookshelf sync"
         "part" -> "Changed chapter"
         "chapter" -> "Moved to a chapter"
         else -> "Moved to a new position"
@@ -39,7 +40,7 @@ internal fun historyEventPhrase(event: HistoryEvent): String = when (event.kind)
 internal fun historyEventReasonLabel(reason: String?): String? {
     val value = reason?.trim().orEmpty()
     return when {
-        value.isEmpty() || value == "user" -> null
+        value.isEmpty() || value == "user" || value == "server_sync" -> null
         value in setOf("part", "chapter", "scrub", "skip", "context_rewind", "undo", "restore") -> null
         value == "bookmark" -> "Opened a bookmark"
         value == "sleep_recovery" -> "Returned from a sleep timer"

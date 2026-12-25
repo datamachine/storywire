@@ -1,7 +1,9 @@
-Pick a folder of audiobooks on your Android device and start listening. No account or server is required.
+Storywire is a full-featured audiobook player for Android. Bring together the books on your phone and the ones on your own Plex or Audiobookshelf server in one library.
 
-Browse your library while another book plays. Search by author, title or narrator, jump between chapters and adjust narration speed. Set a sleep timer for bedtime or use headset controls while you walk.
+Start with a folder on your device, no account required. If you host your own collection, stream books from your server or download them for offline listening. You can use both sources side by side.
 
-Mark a passage with a bookmark, add a note and return to it later. Storywire keeps listening records on your device. Export them for backup before changing devices.
+Browse by author, narrator or series, and explore your next read while the current one plays. Adjust the narration speed, jump between chapters, save favorite passages and set a sleep timer. Storywire remembers where you left off in each book.
 
-If you run a media server, connect to Audiobookshelf or Plex to stream books and download them for offline listening. Plex is an optional proprietary service. You can also opt in to syncing playback progress with Audiobookshelf.
+Your bookmarks, notes and listening history stay on your device. You can export them for backup and choose whether to sync playback progress with Audiobookshelf.
+
+Plex is an optional proprietary service.

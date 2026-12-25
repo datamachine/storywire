@@ -113,7 +113,12 @@ internal class RecordingNavigationDispatcher(
         coordinator.checkpoint(position)
     }
 
-    suspend fun seek(request: RecordingSeekRequest): Result<HistoryEvent> = operations.withLock {
+    suspend fun seek(
+        request: RecordingSeekRequest,
+        canSeek: suspend () -> Boolean = { true },
+    ): Result<HistoryEvent> = operations.withLock {
+        // Recheck after earlier navigation has persisted its destination.
+        if (!canSeek()) return@withLock Result.failure(IllegalStateException("Playback position changed"))
         seekLocked(request)
     }
 

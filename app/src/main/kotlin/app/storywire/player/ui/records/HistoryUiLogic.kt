@@ -82,7 +82,40 @@ fun historyPositionLabel(
     catalogBook: Book?,
     layout: MediaLayout,
 ): String {
-    return "${historyLocationLabel(position, catalogBook, layout)} · ${formatTime(position.offsetMs)}"
+    return "${historyLocationLabel(position, catalogBook, layout)} · ${historyPositionTime(position, layout)}"
+}
+
+internal fun historyPositionTime(position: SavedPosition, layout: MediaLayout): String {
+    if (layout.parts.size == 1) return formatTime(position.offsetMs)
+    position.wholeBookMs?.takeIf { it >= 0L }?.let { return formatTime(it) }
+    val index = layout.parts.indexOfFirst { it.id == position.partId }
+    if (index < 0) return formatTime(position.offsetMs)
+    var elapsed = position.offsetMs
+    for (part in layout.parts.take(index)) {
+        val duration = part.durationMs?.takeIf { it > 0L }
+            ?: return "${formatTime(position.offsetMs)} into chapter ${index + 1}"
+        elapsed += duration
+    }
+    return formatTime(elapsed)
+}
+
+/** Count only recorded playing intervals, ending an interrupted session at its last evidence. */
+internal fun historyListeningMs(events: List<HistoryEvent>): Long {
+    var started: Long? = null
+    var elapsed = 0L
+    for (event in events) {
+        if (event.status != OperationStatus.COMPLETED) continue
+        when (event.kind) {
+            EventKind.START, EventKind.RESUME -> if (started == null) started = event.atMs
+            EventKind.PAUSE, EventKind.STOP, EventKind.COMPLETE -> {
+                started?.let { elapsed += (event.atMs - it).coerceAtLeast(0L) }
+                started = null
+            }
+            else -> Unit
+        }
+    }
+    started?.let { elapsed += (events.last().atMs - it).coerceAtLeast(0L) }
+    return elapsed
 }
 
 internal fun historyLocationLabel(
@@ -284,6 +317,7 @@ data class HistorySessionSummary(
     val startPosition: SavedPosition?,
     val lastPosition: SavedPosition?,
     val eventKinds: List<EventKind>,
+    val listeningMs: Long = 0L,
     val label: String = historySessionLabel(session),
     val isNavigationOnly: Boolean = session.navigationOnly,
     val impliesListening: Boolean = !session.navigationOnly,

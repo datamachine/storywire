@@ -1,6 +1,7 @@
 package app.storywire.playback
 
 import android.content.Context
+import android.media.AudioManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -39,10 +40,15 @@ suspend fun previewPosition(
             }
             else -> MediaItems.forBook(book)
         }
+        val audio = context.getSystemService(AudioManager::class.java) ?: error("Audio unavailable")
         val player = builder.build()
+        val listener = AudioManager.OnAudioFocusChangeListener { change ->
+            if (change < 0) player.pause()
+        }
+        var focused = false
         try {
             player.setAudioAttributes(AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
-                .setUsage(C.USAGE_MEDIA).build(), true)
+                .setUsage(C.USAGE_MEDIA).build(), false)
             player.setHandleAudioBecomingNoisy(true)
             val clip = items[position.partIndex].buildUpon().setClippingConfiguration(
                 androidx.media3.common.MediaItem.ClippingConfiguration.Builder()
@@ -52,6 +58,11 @@ suspend fun previewPosition(
             ).build()
             player.setMediaItem(clip)
             player.prepare()
+            // Temporary focus lets the main session resume only if it still has play intent.
+            @Suppress("DEPRECATION")
+            val result = audio.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            focused = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            check(focused) { "Preview audio focus denied" }
             player.play()
             var started = false
             check(withTimeoutOrNull(35_000L) {
@@ -67,6 +78,8 @@ suspend fun previewPosition(
             } == true)
         } finally {
             player.release()
+            @Suppress("DEPRECATION")
+            if (focused) audio.abandonAudioFocus(listener)
         }
     } finally {
         if (session != null) withContext(NonCancellable) { remote.closeSession(session) }

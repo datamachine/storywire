@@ -171,7 +171,7 @@ private fun SessionDetailContent(
             val summary = historySessionPositionSummary(start, last)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    historySessionTimeRange(session),
+                    historySessionHeading(row),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
@@ -421,6 +421,7 @@ private fun PositionActionRow(
     actions: PositionActionContext,
 ) {
     val enabled = actions.isEnabled(position)
+    val preview = actions.preview(position)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -429,12 +430,16 @@ private fun PositionActionRow(
         Text(
             "$label · ${actions.location(position)}",
             style = MaterialTheme.typography.bodyMedium,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = when {
+                preview.previewing -> MaterialTheme.colorScheme.primary
+                enabled -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
             modifier = Modifier.weight(1f),
         )
         if (enabled) {
             HistoryPositionActions(
-                preview = actions.preview(position),
+                preview = preview,
                 enabled = true,
                 onPreview = { actions.onPreview(position) },
                 onGo = { actions.onGo(position) },

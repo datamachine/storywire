@@ -79,6 +79,20 @@ class ProgressSyncPersistenceTest {
         assertEquals(5_000L, database.catalogDao().bookWithRelations("book")?.progress?.single()?.positionMs)
     }
 
+    @Test
+    fun serverPullPreservesListeningOrderAndRejectsAStalePosition() = runBlocking {
+        val catalog = database.catalogDao()
+        catalog.upsertBook(book("book").copy(lastPlayedAtMs = 42L))
+        val initial = ProgressEntity("book", 4_000L, 10_000L, isComplete = false, updatedAtMs = 50L)
+        assertTrue(catalog.applyServerProgress(null, initial))
+        val seek = initial.copy(positionMs = 6_000L, updatedAtMs = 60L)
+        catalog.upsertProgress(seek)
+        assertFalse(catalog.applyServerProgress(initial, initial.copy(positionMs = 8_000L)))
+        val row = checkNotNull(catalog.bookWithRelations("book"))
+        assertEquals(seek, row.progress.single())
+        assertEquals(42L, row.book.lastPlayedAtMs)
+    }
+
     private fun book(id: String) = BookEntity(
         id = id,
         title = id,

@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -70,7 +72,6 @@ import app.storywire.player.ui.components.CoverImage
 import app.storywire.player.ui.components.PrimaryAction
 import app.storywire.player.ui.components.SecondaryAction
 import app.storywire.player.ui.components.ShelfTabs
-import app.storywire.player.ui.formatTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -223,6 +224,8 @@ private fun HistoryContent(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var tabIndex by rememberSaveable(recordBook.id) { mutableIntStateOf(0) }
+    val savedList = rememberLazyListState()
+    val sessionsList = rememberLazyListState()
     val tab = HistoryTab.entries[tabIndex.coerceIn(0, HistoryTab.entries.lastIndex)]
     var selectedSessionId by rememberSaveable(recordBook.id) { mutableStateOf<String?>(null) }
     var showClearDialog by remember(recordBook.id) { mutableStateOf(false) }
@@ -235,7 +238,7 @@ private fun HistoryContent(
     val title = catalogBook?.title ?: recordBook.title
     val author = catalogBook?.author ?: recordBook.author
     val quickPosition = remember(state.recentJumps) { historyQuickPosition(state) }
-    val savedPositions = remember(state.sessions, state.summaryEvents, state.events, state.recentJumps) {
+    val savedPositions = remember(state.sessions, state.summaryEvents, state.recentJumps) {
         historySavedPositions(state)
     }
     val selectedSession = selectedSessionId?.let { id -> state.sessions.firstOrNull { it.session.id == id } }
@@ -268,7 +271,9 @@ private fun HistoryContent(
         previewPreparing = true
         previewJob = scope.launch {
             try {
-                if (container.playbackController.state.value.isPlaying) container.playbackController.pause()
+                if (vm.isCurrentBookLoaded() && container.playbackController.state.value.isPlaying) {
+                    container.playbackController.pause()
+                }
                 val point = PositionResolver.resolve(position, recordBook.layout) as? PositionResolution.Resolved
                     ?: error("Preview unavailable")
                 coroutineScope {
@@ -319,6 +324,7 @@ private fun HistoryContent(
     }
 
     fun requestRestore(position: SavedPosition) {
+        if (previewKey != null) container.playbackController.pause()
         stopPreview()
         scope.launch {
             vm.clearActionError()
@@ -477,12 +483,16 @@ private fun HistoryContent(
                         options = HistoryTab.entries,
                         current = tab,
                         label = { it.label },
-                        onSelect = { tabIndex = it.ordinal },
+                        onSelect = {
+                            if (it != tab) stopPreview()
+                            tabIndex = it.ordinal
+                        },
                     )
                 }
                 Box(Modifier.weight(1f)) {
                     when (tab) {
                         HistoryTab.SAVED_POSITIONS -> SavedPositionsTab(
+                            listState = savedList,
                             state = state,
                             quickPosition = quickPosition,
                             savedPositions = savedPositions,
@@ -499,6 +509,7 @@ private fun HistoryContent(
                             onGo = ::requestRestore,
                         )
                         HistoryTab.SESSIONS -> SessionsTab(
+                            listState = sessionsList,
                             state = state,
                             catalogBook = catalogBook,
                             recordBook = recordBook,
@@ -539,6 +550,7 @@ private fun HistoryContent(
 
 @Composable
 private fun SavedPositionsTab(
+    listState: LazyListState,
     state: HistoryUiState,
     quickPosition: HistoryQuickPosition?,
     savedPositions: List<HistorySavedPosition>,
@@ -569,11 +581,13 @@ private fun SavedPositionsTab(
 
     fun formatPosition(position: SavedPosition): String =
         historyPositionLabel(position, catalogBook, recordBook.layout)
+    val dayGroups = remember(savedPositions) { historyDayGroups(savedPositions) }
     fun location(position: SavedPosition): String =
         historyLocationLabel(position, catalogBook, recordBook.layout)
 
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -601,6 +615,7 @@ private fun SavedPositionsTab(
                 )
                 PreviousPositionCard(
                     quick = quick,
+                    time = historyPositionTime(quick.origin, recordBook.layout),
                     formatPosition = ::formatPosition,
                     unavailableReason = unavailableReason,
                     isRestoring = isRestoring,
@@ -609,28 +624,33 @@ private fun SavedPositionsTab(
             }
         }
         if (savedPositions.isNotEmpty()) {
-            items(
-                items = savedPositions,
-                key = { item ->
-                    "${item.session.id}:${item.event.id}:${item.isSessionStart}:${item.isNavigationOrigin}:" +
-                        "${item.position.partId}:${item.position.offsetMs / 1000L}"
-                },
-            ) { item ->
-                val enabled = !isRestoring && historyPositionUnavailableReason(
-                    position = item.position,
-                    layout = recordBook.layout,
-                    isRetained = state.isRetained,
-                    isUnavailable = state.isUnavailable || catalogBook == null,
-                ) == null
-                SavedPositionRow(
-                    location = location(item.position),
-                    time = formatTime(item.position.offsetMs),
-                    context = "${item.phrase} · ${historyDateTimeShort(item.atMs)}",
-                    preview = historyPreviewView(item.position, previewKey, previewPreparing, previewRemainingMs),
-                    enabled = enabled,
-                    onPreview = { onPreview(item.position) },
-                    onGo = { onGo(item.position) },
-                )
+            for ((day, positions) in dayGroups) {
+                item(key = "day:$day:${positions.first().event.id}") {
+                    Text(day, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                items(
+                    items = positions,
+                    key = { item ->
+                        "${item.session.id}:${item.event.id}:${item.isSessionStart}:${item.isNavigationOrigin}:" +
+                            "${item.position.partId}:${item.position.offsetMs / 1000L}"
+                    },
+                ) { item ->
+                    val enabled = !isRestoring && historyPositionUnavailableReason(
+                        position = item.position,
+                        layout = recordBook.layout,
+                        isRetained = state.isRetained,
+                        isUnavailable = state.isUnavailable || catalogBook == null,
+                    ) == null
+                    SavedPositionRow(
+                        location = location(item.position),
+                        time = historyPositionTime(item.position, recordBook.layout),
+                        context = "${item.phrase} · ${historyRowTime(item.atMs, day)}",
+                        preview = historyPreviewView(item.position, previewKey, previewPreparing, previewRemainingMs),
+                        enabled = enabled,
+                        onPreview = { onPreview(item.position) },
+                        onGo = { onGo(item.position) },
+                    )
+                }
             }
         } else if (quickPosition == null) {
             item(key = "saved-positions-empty") {
@@ -655,6 +675,7 @@ private fun SavedPositionsTab(
 
 @Composable
 private fun SessionsTab(
+    listState: LazyListState,
     state: HistoryUiState,
     catalogBook: Book?,
     recordBook: RecordBook,
@@ -675,6 +696,7 @@ private fun SessionsTab(
         historyPositionLabel(position, catalogBook, recordBook.layout)
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -723,6 +745,7 @@ private fun SessionsTab(
 
 @Composable
 private fun PreviousPositionCard(
+    time: String,
     quick: HistoryQuickPosition,
     formatPosition: (SavedPosition) -> String,
     unavailableReason: String?,
@@ -776,7 +799,7 @@ private fun PreviousPositionCard(
                 } else {
                     Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Go back to ${formatTime(quick.origin.offsetMs)}")
+                    Text("Go back to $time")
                 }
             }
             if (unavailableReason != null) {
@@ -803,7 +826,7 @@ private fun SavedPositionRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (preview.previewing) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
@@ -811,19 +834,13 @@ private fun SavedPositionRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        location,
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(time, style = MaterialTheme.typography.titleSmall)
-                }
+                Text(
+                    location,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(time, style = MaterialTheme.typography.titleSmall)
                 Text(
                     context,
                     style = MaterialTheme.typography.bodySmall,
@@ -866,7 +883,7 @@ private fun SessionRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(historySessionTimeRange(row.session), style = MaterialTheme.typography.titleMedium)
+                Text(historySessionHeading(row), style = MaterialTheme.typography.titleMedium)
                 Text(
                     if (positionSummary == "No saved position") row.label else "${row.label} · $positionSummary",
                     style = MaterialTheme.typography.bodyMedium,

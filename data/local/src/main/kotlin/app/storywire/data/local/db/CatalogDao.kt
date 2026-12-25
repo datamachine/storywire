@@ -94,6 +94,17 @@ interface CatalogDao {
     @Query("SELECT EXISTS(SELECT 1 FROM books WHERE id = :bookId)")
     suspend fun bookExists(bookId: String): Boolean
 
+    @Query("SELECT * FROM progress WHERE bookId = :bookId")
+    suspend fun progressForBook(bookId: String): ProgressEntity?
+
+    /** A server pull must not replace a seek committed since the merge decision. */
+    @Transaction
+    suspend fun applyServerProgress(expected: ProgressEntity?, progress: ProgressEntity): Boolean {
+        if (!bookExists(progress.bookId) || progressForBook(progress.bookId) != expected) return false
+        upsertProgress(progress)
+        return true
+    }
+
     @Transaction
     suspend fun saveProgressIfPresent(progress: ProgressEntity) {
         if (bookExists(progress.bookId)) upsertProgress(progress)

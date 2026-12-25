@@ -246,10 +246,7 @@ interface RecordsDao {
         SELECT candidate.* FROM history_events candidate
         WHERE candidate.sessionId IN (:sessionIds)
           AND (
-            candidate.sequence = (
-              SELECT MIN(firstEvent.sequence) FROM history_events firstEvent
-              WHERE firstEvent.sessionId = candidate.sessionId
-            )
+            candidate.kind != 'CHECKPOINT'
             OR candidate.sequence = (
               SELECT MAX(newest.sequence) FROM history_events newest
               WHERE newest.sessionId = candidate.sessionId

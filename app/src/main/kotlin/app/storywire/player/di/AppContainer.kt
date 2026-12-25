@@ -96,11 +96,18 @@ class AppContainer(context: Context) {
             bookId: String,
             positionMs: Long,
             cause: String,
+            automatic: Boolean,
+            expectedUpdatedAtMs: Long?,
         ): Result<Unit> {
             if (playbackController.currentBookId() != bookId) {
                 return Result.failure(IllegalStateException("Book is not loaded"))
             }
-            return playbackController.moveToPositionPaused(positionMs, cause)
+            return playbackController.moveToPositionPaused(
+                positionMs,
+                cause,
+                automatic = automatic,
+                expectedUpdatedAtMs = expectedUpdatedAtMs,
+            )
         }
     }
 
@@ -247,7 +254,7 @@ class AppContainer(context: Context) {
             repository = progressSyncRepository,
             connections = remoteConnectionRegistry,
             bookProvider = { bookId -> libraryRepository.book(bookId) },
-            restoreProgress = { progress -> libraryRepository.restoreProgress(progress) },
+            applyServerProgress = libraryRepository::applyServerProgress,
             bookIdsForConnection = { connectionId -> libraryRepository.bookIdsForSource(connectionId) },
             playback = progressSyncPlayback,
         )
@@ -337,7 +344,12 @@ class AppContainer(context: Context) {
             }
         }
         applicationScope.launch {
-            playbackController.navigationEvents.collect { sleepTimer.cancelGrace() }
+            playbackController.navigationEvents.collect { event ->
+                sleepTimer.cancelGrace()
+                applicationScope.launch {
+                    progressSyncCoordinator.onNavigationCompleted(event)
+                }
+            }
         }
         applicationScope.launch {
             downloadCoordinator.reconcile()

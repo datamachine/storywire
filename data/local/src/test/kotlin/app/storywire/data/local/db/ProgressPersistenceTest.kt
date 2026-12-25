@@ -25,6 +25,7 @@ class ProgressPersistenceTest {
         var exists = false
         var saved: ProgressEntity? = null
         override suspend fun bookExists(bookId: String) = exists
+        override suspend fun progressForBook(bookId: String) = saved
         override suspend fun upsertProgress(progress: ProgressEntity) { saved = progress }
         override fun listeningEvents(since: Long): Flow<List<ListeningEvent>> = flowOf(emptyList())
         override fun listeningStates(): Flow<List<ListeningState>> = flowOf(emptyList())

@@ -10,7 +10,7 @@ import app.storywire.model.BookMath
 object PlaybackPolicy {
 
     /** A book is complete when within this many ms of the end of the final part. */
-    const val COMPLETION_THRESHOLD_MS = 5_000L
+    const val COMPLETION_THRESHOLD_MS = BookMath.COMPLETION_THRESHOLD_MS
 
     fun isComplete(book: Book, wholeBookPositionMs: Long): Boolean {
         val total = book.totalDurationMs

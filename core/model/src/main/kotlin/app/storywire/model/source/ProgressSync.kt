@@ -87,7 +87,7 @@ object ProgressSyncPolicy {
         val remoteComplete = remote.isComplete && (
             totalDurationMs <= 0L ||
                 totalDurationMs == BookMath.UNKNOWN_DURATION_MS ||
-                remote.positionMs >= totalDurationMs - SYNC_POSITION_TOLERANCE_MS
+                remote.positionMs >= totalDurationMs - BookMath.COMPLETION_THRESHOLD_MS
             )
 
         if (matches(localPosition, localComplete, remote.positionMs, remoteComplete)) {

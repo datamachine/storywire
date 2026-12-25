@@ -110,6 +110,7 @@ class RecordsPersistenceTest {
                 StorywireDatabase.MIGRATION_9_10,
                 StorywireDatabase.MIGRATION_10_11,
                 StorywireDatabase.MIGRATION_11_12,
+                StorywireDatabase.MIGRATION_12_13,
             )
             .build()
         records = RoomRecordsRepository(database) { "personal-migrated" }
@@ -150,6 +151,19 @@ class RecordsPersistenceTest {
         assertEquals(generation + 1L, nextGeneration)
         assertFalse(records.append(fixtureEvent("late", "session-1", 2L), generation, null))
         assertTrue(records.sessions(personal.id, null, 50).isEmpty())
+    }
+
+    @Test
+    fun summariesIncludeMiddleMovesAndPauseBoundariesButSkipIntermediateCheckpoints() = runBlocking {
+        val personal = attachFixture()
+        val generation = records.beginSession(fixtureSession(personal.id, "session"))
+        val kinds = listOf(EventKind.START, EventKind.CHECKPOINT, EventKind.SEEK, EventKind.PAUSE, EventKind.RESUME, EventKind.CHECKPOINT)
+        for ((index, kind) in kinds.withIndex()) {
+            val event = fixtureEvent("event-$index", "session", index + 1L).copy(kind = kind)
+            assertTrue(records.append(event, generation, null))
+        }
+        val summary = records.sessionSummaryEvents(listOf("session")).getValue("session")
+        assertEquals(listOf(1L, 3L, 4L, 5L, 6L), summary.map { it.sequence })
     }
 
     @Test

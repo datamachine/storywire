@@ -267,7 +267,7 @@ class HistoryUiLogicTest {
         val saved = SavedPosition("record", "opaque-part-id", 42_000L, null, "layout")
         val layout = MediaLayout.fromParts(listOf(LayoutPart("other-part", 20_000L), LayoutPart("opaque-part-id", 20_000L)))
 
-        assertEquals("Chapter 2 · 0:42", historyPositionLabel(saved, null, layout))
+        assertEquals("Chapter 2 · 1:02", historyPositionLabel(saved, null, layout))
     }
 
     @Test
@@ -316,6 +316,59 @@ class HistoryUiLogicTest {
         assertTrue(result.isFailure)
         assertEquals(0, restoreCalls)
         assertTrue(!openedPlayer)
+    }
+
+    @Test
+    fun openingDetailPagesDoesNotChangeSavedPositions() {
+        val session = HistorySession("session", "book", 0, null, false, false)
+        val row = HistorySessionRow(session)
+        val state = HistoryUiState(
+            sessions = listOf(row),
+            summaryEvents = mapOf(session.id to listOf(event("start", 1, EventKind.START), event("stop", 5, EventKind.STOP))),
+        )
+        val loaded = row.copy(events = listOf(event("extra", 3, EventKind.SEEK)))
+        assertEquals(historySavedPositions(state), historySavedPositions(state.copy(sessions = listOf(loaded))))
+    }
+
+    @Test
+    fun multipartTimeUsesBookClockOrNamesThePartWhenLengthsAreUnknown() {
+        val layout = MediaLayout.fromParts(listOf(LayoutPart("first", null), LayoutPart("part", 90_000L)))
+        val point = position(42_000L)
+        assertEquals("2:00:42", historyPositionTime(point.copy(wholeBookMs = 7_242_000L), layout))
+        assertEquals("0:42 into chapter 2", historyPositionTime(point.copy(wholeBookMs = null), layout))
+    }
+
+    @Test
+    fun sessionDurationExcludesPausedTimeAndNavigation() {
+        val events = listOf(
+            event("start", 1, EventKind.START),
+            event("pause", 4, EventKind.PAUSE),
+            event("move", 8, EventKind.SEEK),
+            event("resume", 10, EventKind.RESUME),
+            event("checkpoint", 15, EventKind.CHECKPOINT),
+        )
+        assertEquals(8_000L, historyListeningMs(events))
+        assertEquals(0L, historyListeningMs(listOf(events[2])))
+    }
+
+    @Test
+    fun dayHeadingsKeepSessionOrderWhenTheClockChanges() {
+        val now = java.util.Calendar.getInstance().apply { set(2026, 11, 24, 12, 0) }
+        val item = placesFor(event("start", 1, EventKind.START)).single()
+        val positions = listOf(0, 1, 0, 3).map { daysAgo ->
+            val day = (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -daysAgo) }
+            item.copy(atMs = day.timeInMillis)
+        }
+        val groups = historyDayGroups(positions, now)
+        assertEquals(listOf("Today", "Yesterday", "Today", "Earlier"), groups.map { it.first })
+        assertEquals(positions, groups.flatMap { it.second })
+    }
+
+    @Test
+    fun serverMovesUseOneDescriptiveLabel() {
+        val sync = event("sync", 1, EventKind.SEEK).copy(reason = "server_sync")
+        assertEquals("Updated from Audiobookshelf", historyEventPhrase(sync))
+        assertEquals(null, historyEventReasonLabel(sync.reason))
     }
 
     private fun event(id: String, sequence: Long, kind: EventKind): HistoryEvent =

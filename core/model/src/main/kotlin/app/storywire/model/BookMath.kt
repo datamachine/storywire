@@ -14,6 +14,7 @@ package app.storywire.model
  *    final offset.
  */
 object BookMath {
+    const val COMPLETION_THRESHOLD_MS = 5_000L
     const val UNKNOWN_DURATION_MS = -1L
 
     /** Whole-book duration: sum of part durations, or [UNKNOWN_DURATION_MS] if any is unknown. */

@@ -67,6 +67,13 @@ or clears server progress; and a stale push response cannot clear a newer local
 pending write. Bookmarks, notes, history, shelves, ratings, reviews and
 listening profiles stay strictly device-owned.
 
+Room compares the saved progress with the merge input in the same transaction
+that applies a server position. A concurrent edit triggers one fresh merge.
+For loaded books, the playback service checks the book, progress timestamp and
+paused state inside the navigation queue before an automatic seek. Playback
+and sync share a five-second completion threshold. Position comparisons use
+a separate three-second tolerance.
+
 ## Where to change behavior
 
 | Change | Start here | Check |

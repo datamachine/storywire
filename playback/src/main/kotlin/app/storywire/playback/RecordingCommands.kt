@@ -30,6 +30,8 @@ internal object RecordingCommands {
     private const val RECORD_BOOK_ID = "record_book_id"
     private const val OPERATION_ID = "operation_id"
     private const val EXPECTED_CATALOG_BOOK_ID = "expected_catalog_book_id"
+    private const val AUTOMATIC = "automatic"
+    private const val EXPECTED_UPDATED_AT = "expected_updated_at"
     private const val STOP_APPLIED = "stop_applied"
     private const val PART_ID = "part_id"
     private const val PART_INDEX = "part_index"
@@ -73,7 +75,22 @@ internal object RecordingCommands {
         putBoolean(START_PLAYING, startPlaying)
     }
 
-    fun seek(operationId: String, partIndex: Int, partOffsetMs: Long, cause: String) = Bundle().apply {
+    fun automatic(bundle: Bundle): Boolean = bundle.getBoolean(AUTOMATIC)
+    fun expectedUpdatedAtMs(bundle: Bundle): Long? =
+        if (bundle.containsKey(EXPECTED_UPDATED_AT)) bundle.getLong(EXPECTED_UPDATED_AT) else null
+
+    fun seek(
+        operationId: String,
+        partIndex: Int,
+        partOffsetMs: Long,
+        cause: String,
+        expectedBookId: String? = null,
+        automatic: Boolean = false,
+        expectedUpdatedAtMs: Long? = null,
+    ) = Bundle().apply {
+        expectedBookId?.let { putString(EXPECTED_CATALOG_BOOK_ID, it) }
+        if (automatic) putBoolean(AUTOMATIC, true)
+        expectedUpdatedAtMs?.let { putLong(EXPECTED_UPDATED_AT, it) }
         putString(OPERATION_ID, required(operationId, "operation ID"))
         putInt(PART_INDEX, partIndex.coerceAtLeast(0))
         putLong(PART_OFFSET_MS, partOffsetMs.coerceAtLeast(0L))

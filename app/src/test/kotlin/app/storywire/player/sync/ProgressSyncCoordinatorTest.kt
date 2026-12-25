@@ -14,6 +14,7 @@ import app.storywire.model.source.SourceBookRef
 import app.storywire.model.source.SourcePartRef
 import app.storywire.model.source.SyncBaseline
 import app.storywire.model.source.SyncConflict
+import app.storywire.playback.PlaybackNavigationEvent
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -416,6 +417,68 @@ class ProgressSyncCoordinatorTest {
         assertNull(repository.state(bookId)?.conflict)
     }
 
+    @Test
+    fun `a seek committed during a pull survives and becomes a conflict`() = runTest {
+        val repository = FakeProgressSyncRepository()
+        repository.recordSynced(bookId, account.connectionId, 10_000L, false, 1L, null)
+        val library = FakeLibrary().apply {
+            books[bookId] = book(local(10_000L, 1L))
+            beforeApply = {
+                books[bookId] = book(local(25_000L, 3L))
+                repository.markPendingPush(bookId, account.connectionId, 3L)
+            }
+        }
+        val remote = FakeRemoteProgressSync(account).apply {
+            progress = RemoteBookProgress(40_000L, 100_000L, false, 2L)
+        }
+        coordinator(library, repository, FakeConnections(remote), FakePlayback()).syncBook(bookId)
+
+        assertTrue(library.restored.isEmpty())
+        val state = checkNotNull(repository.state(bookId))
+        assertEquals(3L, state.pendingLocalUpdatedAtMs)
+        assertEquals(40_000L, state.conflict?.remotePositionMs)
+    }
+
+    @Test
+    fun `only an explicit zero resets an established server position`() = runTest {
+        val repository = FakeProgressSyncRepository()
+        repository.recordSynced(bookId, account.connectionId, 10_000L, false, 1L, null)
+        val library = FakeLibrary().apply { books[bookId] = book(local(10_000L, 1L)) }
+        val remote = FakeRemoteProgressSync(account)
+        val coordinator = coordinator(library, repository, FakeConnections(remote), FakePlayback())
+
+        coordinator.syncBook(bookId)
+        assertTrue(library.restored.isEmpty())
+        assertEquals(0, remote.pushCalls)
+        assertEquals(10_000L, repository.state(bookId)?.baseline?.positionMs)
+        assertNotNull(repository.state(bookId)?.lastError)
+
+        remote.progress = RemoteBookProgress(0L, 100_000L, false, 2L)
+        coordinator.syncBook(bookId)
+        assertEquals(0L, library.restored.single().positionMs)
+        assertNull(repository.state(bookId)?.lastError)
+    }
+
+    @Test
+    fun `paused scrubs and history restores queue offline and send the latest position`() = runTest {
+        val repository = FakeProgressSyncRepository()
+        val library = FakeLibrary()
+        val remote = FakeRemoteProgressSync(account).apply { fetchError = IOException("offline") }
+        val coordinator = coordinator(library, repository, FakeConnections(remote), FakePlayback())
+        for ((index, cause) in listOf("scrub", "bookmark").withIndex()) {
+            val position = 20_000L + index * 10_000L
+            library.books[bookId] = book(local(position, position))
+            coordinator.onNavigationCompleted(
+                PlaybackNavigationEvent(bookId, cause, position, 0, position, cause, wasPlaying = false),
+            )
+            assertEquals(position, repository.state(bookId)?.pendingLocalUpdatedAtMs)
+        }
+        remote.fetchError = null
+        coordinator.flushPending()
+        assertEquals(30_000L, remote.pushed.single().positionMs)
+        assertFalse(checkNotNull(repository.state(bookId)).pendingPush)
+    }
+
     private fun coordinator(
         library: FakeLibrary,
         repository: FakeProgressSyncRepository,
@@ -426,7 +489,7 @@ class ProgressSyncCoordinatorTest {
         repository = repository,
         connections = connections,
         bookProvider = { id -> library.books[id] },
-        restoreProgress = { progress -> library.restore(progress) },
+        applyServerProgress = library::applyServerProgress,
         bookIdsForConnection = { connectionId ->
             library.books.values
                 .filter { it.sourceRef?.account?.connectionId == connectionId }
@@ -480,10 +543,15 @@ private class FakeLibrary {
     val books = mutableMapOf<String, Book>()
     val restored = mutableListOf<PlaybackProgress>()
 
-    fun restore(progress: PlaybackProgress) {
+    var beforeApply: suspend () -> Unit = {}
+
+    suspend fun applyServerProgress(expected: PlaybackProgress?, progress: PlaybackProgress): Boolean {
+        beforeApply()
+        val existing = books[progress.bookId] ?: return false
+        if (existing.progress != expected) return false
         restored += progress
-        val existing = books[progress.bookId] ?: return
-        books[progress.bookId] = existing.copy(progress = progress, lastPlayedAtMs = progress.updatedAtMs)
+        books[progress.bookId] = existing.copy(progress = progress)
+        return true
     }
 }
 
@@ -540,6 +608,8 @@ private class FakePlayback : ProgressSyncPlayback {
         bookId: String,
         positionMs: Long,
         cause: String,
+        automatic: Boolean,
+        expectedUpdatedAtMs: Long?,
     ): Result<Unit> {
         moves += Triple(bookId, positionMs, cause)
         return moveResult

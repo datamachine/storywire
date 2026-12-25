@@ -448,6 +448,7 @@ class HistoryViewModel(
             startPosition = first?.origin,
             lastPosition = last?.actual ?: last?.origin,
             eventKinds = sorted.map { it.kind },
+            listeningMs = if (session.navigationOnly) 0L else historyListeningMs(sorted),
         )
     }
 

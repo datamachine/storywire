@@ -83,6 +83,19 @@ class ListeningRoutineTest {
                     player.state.first { !it.isPlaying && !it.isBuffering }
                 }
                 assertTrue(player.currentWholeBookPosition() in 2450L..3300L)
+
+                player.play()
+                withTimeout(5_000L) { player.state.first { it.isPlaying } }
+                val other = book.copy(id = "$id-preview", title = "Another book")
+                previewPosition(
+                    app,
+                    other,
+                    PositionResolution.Resolved(0, 6_000),
+                    container.offlinePlaybackResolver,
+                    container.remoteConnectionRegistry.playbackResolver,
+                ) { assertFalse(player.state.value.isPlaying) }
+                withTimeout(5_000L) { player.state.first { it.isPlaying } }
+                assertEquals(id, player.currentBookId())
             }
         } finally {
             withContext(Dispatchers.Main) {

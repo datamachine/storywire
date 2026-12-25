@@ -30,7 +30,13 @@ Progress stays on this device first. For an Audiobookshelf connection, turn on
 listening positions directly with your own server. It is off by default for
 every connection; Plex progress sync is not available yet. Turning it on checks
 each book without immediately overwriting either side. Playing, pausing and
-seeking work offline, and changes queue for the next connection.
+seeking work offline. Changes queue for the next connection, including seeks
+and history restores made while paused. Background imports leave the order of
+recently played books on this device unchanged.
+
+If a previously synced server position disappears, Storywire keeps your place
+and offers a retry. An explicit reset to the beginning on the server still
+counts as a change.
 
 If both this device and the server moved since the last check, Storywire keeps
 your local place and shows **Server has a different position** on book details
@@ -184,13 +190,20 @@ reversed, the **Previous position** card shows where you moved from and to.
 Tap **Go back to …** to return there; the player opens paused and the move is
 recorded so you can return again.
 
-**Saved positions** lists earlier positions newest first. Use the play button
-on a row to preview up to 12 seconds without changing your saved position or
-current progress; starting a preview pauses playback if it is playing. A
-remote sample may use data if there is no verified download. Use **Go** to
-move playback there and open the player paused. **Sessions** lists listening
-sessions and position changes. Open a session to see its recorded events,
-expand auto-saved ranges, and preview or go to individual positions. Use
+**Saved positions** groups places under Today, Yesterday and Earlier. Times
+use the whole book clock when available. If earlier file lengths are unknown,
+the label names the chapter and shows the time within it. Opening session details
+keeps the list and its scroll position intact.
+
+Tap the play button to preview up to 12 seconds. The active row is highlighted
+and shows a countdown. Previewing the current book pauses it. If another book
+was playing, it resumes when the preview ends unless playback was stopped or
+paused. A remote sample may use data if there is no verified download. Use
+**Go** to move playback there and open the player paused.
+
+**Sessions** shows listening time excluding pauses, alongside the recorded
+positions. Open a session to inspect moves, including Audiobookshelf updates,
+expand grouped auto-saves, and preview or go to individual positions. Use
 **Clear history…** in the top menu to delete this book's saved positions and
 sessions; bookmarks and your current listening position stay. Listening
 insights no longer include the cleared sessions.

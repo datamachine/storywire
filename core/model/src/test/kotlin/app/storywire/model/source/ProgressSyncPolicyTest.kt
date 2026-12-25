@@ -8,6 +8,17 @@ import org.junit.Test
 
 class ProgressSyncPolicyTest {
     @Test
+    fun `a finished book four seconds from the end stays finished after a round trip`() {
+        val decision = ProgressSyncPolicy.evaluate(
+            local = local(96_000L, isComplete = true),
+            remote = remote(96_000L, isComplete = true),
+            baseline = SyncBaseline(96_000L, isComplete = true, syncedAtMs = 1L),
+            totalDurationMs = 100_000L,
+        )
+        assertEquals(ProgressSyncDecision.InSync, decision)
+    }
+
+    @Test
     fun `positions within the deadband and matching completion count as in sync`() {
         val decision = ProgressSyncPolicy.evaluate(
             local = local(10_000L, isComplete = false),
