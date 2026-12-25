@@ -7,6 +7,7 @@ import app.storywire.model.Book
 import app.storywire.model.BookPart
 import app.storywire.model.PlaybackProgress
 import app.storywire.model.PlaybackResource
+import app.storywire.model.TransportSettings
 import app.storywire.model.records.Bookmark
 import app.storywire.model.records.HistoryEvent
 import app.storywire.model.records.HistorySession
@@ -295,17 +296,122 @@ class PlaybackCommandPolicyTest {
         }
     }
 
-    private fun playerProxy(): Player = Proxy.newProxyInstance(
+    @Test
+    fun skipByTimeNavigationKeepsNextAndPreviousAvailableAtPlaylistBoundaries() {
+        assertEquals(
+            setOf(
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            ),
+            PlaybackCommandPolicy.skipByTimeNavigationCommands(
+                skipInsteadOfParts = true,
+                canSeekForward = true,
+                canSeekBack = true,
+            ),
+        )
+        assertTrue(
+            PlaybackCommandPolicy.skipByTimeNavigationCommands(
+                skipInsteadOfParts = false,
+                canSeekForward = true,
+                canSeekBack = true,
+            ).isEmpty(),
+        )
+        assertTrue(
+            PlaybackCommandPolicy.skipByTimeNavigationCommands(
+                skipInsteadOfParts = true,
+                canSeekForward = true,
+                canSeekBack = false,
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun skipByTimeAdvertisesNextAndPreviousWhenTheLastPartHasNoAdjacentParts() = runTest {
+        val recording = RecordingPlayer(
+            delegate = playerProxy(
+                setOf(
+                    Player.COMMAND_PLAY_PAUSE,
+                    Player.COMMAND_SEEK_BACK,
+                    Player.COMMAND_SEEK_FORWARD,
+                ),
+            ),
+            coordinator = RecordingCoordinator(UnusedRecordsRepository, scope = backgroundScope),
+            scope = backgroundScope,
+            dispatchOverride = TestDispatch(mutableListOf()),
+            transport = { TransportSettings(skipInsteadOfParts = true) },
+        )
+        try {
+            assertTrue(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+            assertTrue(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+            assertTrue(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+            assertTrue(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
+        } finally {
+            recording.close()
+        }
+    }
+
+    @Test
+    fun partNavigationLeavesNextUnavailableWhenTheLastPartHasNoAdjacentParts() = runTest {
+        val recording = RecordingPlayer(
+            delegate = playerProxy(
+                setOf(
+                    Player.COMMAND_PLAY_PAUSE,
+                    Player.COMMAND_SEEK_BACK,
+                    Player.COMMAND_SEEK_FORWARD,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                ),
+            ),
+            coordinator = RecordingCoordinator(UnusedRecordsRepository, scope = backgroundScope),
+            scope = backgroundScope,
+            dispatchOverride = TestDispatch(mutableListOf()),
+            transport = { TransportSettings(skipInsteadOfParts = false) },
+        )
+        try {
+            assertFalse(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+            assertFalse(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+            assertTrue(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+        } finally {
+            recording.close()
+        }
+    }
+
+    @Test
+    fun skipByTimeLeavesNextAndPreviousUnavailableWhenMediaIsNotSeekable() = runTest {
+        val recording = RecordingPlayer(
+            delegate = playerProxy(setOf(Player.COMMAND_PLAY_PAUSE)),
+            coordinator = RecordingCoordinator(UnusedRecordsRepository, scope = backgroundScope),
+            scope = backgroundScope,
+            dispatchOverride = TestDispatch(mutableListOf()),
+            transport = { TransportSettings(skipInsteadOfParts = true) },
+        )
+        try {
+            assertFalse(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+            assertFalse(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+            assertFalse(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+            assertFalse(recording.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
+        } finally {
+            recording.close()
+        }
+    }
+
+    private fun playerProxy(
+        availableCommands: Set<Int> = emptySet(),
+    ): Player = Proxy.newProxyInstance(
         Player::class.java.classLoader,
         arrayOf(Player::class.java),
-    ) { _, method, _ ->
-        when (method.returnType) {
-            Boolean::class.javaPrimitiveType -> false
-            Int::class.javaPrimitiveType -> 0
-            Long::class.javaPrimitiveType -> 0L
-            Float::class.javaPrimitiveType -> 0f
-            Double::class.javaPrimitiveType -> 0.0
-            else -> null
+    ) { _, method, args ->
+        when (method.name) {
+            "isCommandAvailable" -> (args!![0] as Int) in availableCommands
+            else -> when (method.returnType) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                Float::class.javaPrimitiveType -> 0f
+                Double::class.javaPrimitiveType -> 0.0
+                else -> null
+            }
         }
     } as Player
 

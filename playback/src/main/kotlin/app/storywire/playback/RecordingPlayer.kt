@@ -211,12 +211,16 @@ internal class RecordingPlayer(
         }
     }
 
-    suspend fun recordedSeek(request: RecordingSeekRequest): Result<HistoryEvent> {
+    suspend fun recordedSeek(
+        request: RecordingSeekRequest,
+        canSeek: suspend () -> Boolean = { true },
+    ): Result<HistoryEvent> = navigation.seek(request) {
+        if (!canSeek()) return@seek false
         if (request.cause != "context_rewind") {
             breakStartedAtMs = null
             explicitPositionSelected = true
         }
-        return navigation.seek(request)
+        true
     }
 
     suspend fun undo(operationId: String): Result<HistoryEvent> = navigation.undo(operationId)
@@ -246,10 +250,22 @@ internal class RecordingPlayer(
     // the negotiated player commands, but keep the forwarding player safe if a caller reaches it
     // directly or a stale controller invokes a command after reconnecting.
     override fun isCommandAvailable(command: Int): Boolean =
-        !PlaybackCommandPolicy.isPlaylistMutation(command) && super.isCommandAvailable(command)
+        !PlaybackCommandPolicy.isPlaylistMutation(command) &&
+            (super.isCommandAvailable(command) || command in skipByTimeNavigationCommands())
 
-    override fun getAvailableCommands(): Player.Commands =
-        PlaybackCommandPolicy.withoutPlaylistMutation(super.getAvailableCommands())
+    override fun getAvailableCommands(): Player.Commands {
+        val commands = PlaybackCommandPolicy.withoutPlaylistMutation(super.getAvailableCommands())
+        val skipCommands = skipByTimeNavigationCommands()
+        if (skipCommands.isEmpty()) return commands
+        return commands.buildUpon().apply { skipCommands.forEach(::add) }.build()
+    }
+
+    private fun skipByTimeNavigationCommands(): Set<Int> =
+        PlaybackCommandPolicy.skipByTimeNavigationCommands(
+            skipInsteadOfParts = transport?.invoke()?.skipInsteadOfParts == true,
+            canSeekForward = super.isCommandAvailable(Player.COMMAND_SEEK_FORWARD),
+            canSeekBack = super.isCommandAvailable(Player.COMMAND_SEEK_BACK),
+        )
 
     override fun setMediaItems(mediaItems: List<MediaItem>) = rejectPlaylistMutation()
 
