@@ -63,8 +63,10 @@ On book details, tap the author or series name to see matching books in Library.
 The series number shows the book’s place in the series.
 
 Home shows up to 12 titles per shelf. **See all** opens the longer list.
-Recently Added uses server addition times. Recently Released uses publication
-metadata. Missing dates can exclude a title from these shelves.
+Recently Added sorts local imports by import time and server titles by the
+date they were added to the server, newest first. Android Auto uses the same
+order. Recently Released uses publication metadata. Missing dates can exclude
+a title from these shelves.
 
 Next in Series looks for the next available numbered installment after a
 completed book in the same source library. Starting a later book suppresses

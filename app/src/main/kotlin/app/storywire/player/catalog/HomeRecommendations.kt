@@ -22,7 +22,7 @@ internal fun shelfBooks(
     val books = all.filter { it.listed }
     return when (view) {
         BookView.NEXT -> nextBooks(books)
-        BookView.ADDED -> books.filter { it.summary?.sourceAddedAtSeconds != null }.sortedByDescending { it.summary?.sourceAddedAtSeconds }
+        BookView.ADDED -> books.filter { it.addedAtMs != null }.sortedByDescending { it.addedAtMs }
         BookView.RELEASED -> books.filter { it.release != null }.sortedByDescending { it.release }
         BookView.LATER -> books.filter { it.queued != null }.sortedBy { it.queued }
         BookView.FAVORITES -> books.filter { it.favorite }

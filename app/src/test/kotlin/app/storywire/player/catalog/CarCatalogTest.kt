@@ -1,11 +1,38 @@
 package app.storywire.player.catalog
 
 import app.storywire.data.local.DeviceTitle
+import app.storywire.data.local.IndexedSourceBook
 import app.storywire.data.local.db.ListeningState
+import app.storywire.model.source.SourceAccount
+import app.storywire.model.source.SourceBookRef
+import app.storywire.model.source.SourceBookSummary
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CarCatalogTest {
+    @Test
+    fun recentlyAddedInterleavesLocalImportsWithServerAdditionsNewestFirst() {
+        fun local(id: String, addedAtMs: Long) = ListeningBook(
+            item = LibraryTitle.Device(DeviceTitle(id, id, null, null, null, null)),
+            state = ListeningState(
+                id, null, 10L, isComplete = false, started = false, downloaded = false, addedAtMs = addedAtMs,
+            ),
+        )
+        val summary = SourceBookSummary(
+            SourceBookRef(SourceAccount("server", "user"), "library", "item"),
+            "Remote",
+            author = null,
+            sourceAddedAtSeconds = 2L,
+        )
+        val remote = ListeningBook(LibraryTitle.Remote(IndexedSourceBook(summary, "Server", "Library")))
+        val books = listOf(
+            local("Older", 1_999L), remote, local("Newer", 2_001L), local("Undated", 0L),
+            local("Hidden", 3_000L).copy(profile = BookProfile(hidden = true)),
+        )
+
+        assertEquals(listOf("Newer", "Remote", "Older"), carCatalog(books).getValue("recent").map { it.title })
+    }
+
     @Test
     fun equalTitlesRemainDistinctAndQueueAndSeriesUseTheirOwnOrder() {
         fun row(id: String, order: Double, queued: Int, offline: Boolean) = ListeningBook(

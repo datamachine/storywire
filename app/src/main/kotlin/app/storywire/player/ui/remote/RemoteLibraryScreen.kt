@@ -473,8 +473,8 @@ fun RemoteLibraryScreen(
                                 if (view == BookView.SERIES || view == BookView.EDITIONS) summary?.narrators?.takeIf { it.isNotEmpty() }?.let { Text(it.joinToString()) }
                                 val info = listOfNotNull(
                                     book.duration?.let(::formatDurationReadable),
-                                    if (view == BookView.ADDED) summary?.sourceAddedAtSeconds?.let {
-                                        java.text.DateFormat.getDateInstance().format(java.util.Date(it * 1000L))
+                                    if (view == BookView.ADDED) book.addedAtMs?.let {
+                                        java.text.DateFormat.getDateInstance().format(java.util.Date(it))
                                     } else book.release,
                                 )
                                 if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.labelSmall)

@@ -19,6 +19,11 @@ internal data class ListeningBook(
     val remote = (item as? LibraryTitle.Remote)?.entry
     val device = (item as? LibraryTitle.Device)?.entry
     val summary = remote?.summary
+    val addedAtMs = if (device != null) {
+        state?.addedAtMs?.takeIf { it > 0 }
+    } else {
+        summary?.sourceAddedAtSeconds?.times(1_000L)
+    }
     val author = summary?.author ?: device?.author
     val duration = state?.durationMs?.takeIf { it > 0 } ?: summary?.durationMs
     val year = summary?.releaseYear ?: summary?.releaseDate?.take(4)?.toIntOrNull()
