@@ -475,12 +475,6 @@ internal fun BookDetailsContent(
                     modifier = Modifier.fillMaxWidth().clickable { if (useParts) onPlayPart(index) else onPlayAt(entry.startMs) }.padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "${index + 1}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(32.dp),
-                    )
                     Column(Modifier.weight(1f)) {
                         Text(
                             entry.title,

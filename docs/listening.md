@@ -165,8 +165,11 @@ much silence will be skipped.
 In Now listening, drag the bar to seek within the current chapter. **Previous**
 restarts the chapter. At the start or during the first second of playback,
 it jumps to the previous chapter. **Next** jumps to the next chapter.
-The player shows the embedded chapter title when available. Without chapter
-markers, these controls use individual files. Book time remaining appears separately.
+The player and chapter list keep the chapter titles supplied with the book. If a prologue,
+author’s note and introduction precede **Chapter 1**, the fourth entry still
+reads **Chapter 1**. Without embedded markers, navigation uses individual
+files. Unnamed entries use a label such as **Track 4 of 48**. Book time
+remaining appears separately.
 
 When a skip needs time to load, a spinner appears inside the play button
 so the skip controls stay in place.
@@ -340,8 +343,9 @@ resume the last book when no query is given or start a unique matching title.
 The phone manages playback and downloads.
 
 Add **Storywire** through your launcher's widget picker. Tap the title to open
-the app. The controls skip, play or pause, save a bookmark and toggle a
-timer. It defaults to 15 minutes. Change **Widget timer** in bedtime defaults
+the app. Taller widgets also show the current chapter or track. The controls
+skip, play or pause, save a bookmark and toggle a timer.
+It defaults to 15 minutes. Change **Widget timer** in bedtime defaults
 or book preferences. Resize vertically to show artwork, a progress bar and
 remaining listening time at the selected speed.
 

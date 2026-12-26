@@ -6,7 +6,7 @@ import app.storywire.playback.partSection
 import app.storywire.playback.hasChapterNavigation
 import app.storywire.player.ui.hasChapterList
 import app.storywire.playback.hasFileChapters
-import app.storywire.player.ui.listeningChapters
+import app.storywire.playback.sectionTitle
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -114,14 +114,8 @@ internal fun PlayerContent(
     val showNavigation = book.hasChapterNavigation()
     val unit = if (showNavigation) "Chapter" else "Book"
     val previousTarget = section.previousTarget(state.isPlaying)
-    val locationLabel = if (!showChapters) "" else if (useParts) {
-        val index = state.currentPartIndex
-        val title = remember(book, index) { book.listeningChapters().getOrNull(index)?.title }
-        val ordinal = "Chapter ${index + 1}"
-        if (title == null || title == ordinal) ordinal else "$ordinal · $title"
-    } else {
-        val index = state.currentChapterIndex
-        chapterLabel(index, index?.let { book.chapters.getOrNull(it)?.title })
+    val locationLabel = remember(book, state.currentPartIndex, state.currentChapterIndex) {
+        if (showNavigation) book.sectionTitle(state.currentPartIndex, state.currentChapterIndex) else ""
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {

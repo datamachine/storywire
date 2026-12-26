@@ -1,6 +1,8 @@
 package app.storywire.player
 
 import android.app.PendingIntent
+import app.storywire.playback.sectionTitle
+import app.storywire.playback.hasChapterNavigation
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -110,6 +112,10 @@ class ListeningWidget : AppWidgetProvider() {
             val state = player.state.value
             val position = if (active != null) state.wholeBookPositionMs else book?.progress?.positionMs ?: 0L
             val duration = book?.totalDurationMs ?: 0L
+            val chapter = book?.takeIf { it.hasChapterNavigation() }?.let {
+                val part = if (active != null) state.currentPartIndex else it.progress?.partIndex ?: it.partIndexForPosition(position)
+                it.sectionTitle(part, it.chapters.indexOfLast { marker -> marker.startMs <= position }.takeIf { index -> index >= 0 })
+            }
             val speed = if (active != null) state.playbackSpeed else book?.let { container.bookSpeed(it.id) } ?: 1f
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), flags)
@@ -126,6 +132,8 @@ class ListeningWidget : AppWidgetProvider() {
             ids.forEach { id ->
                 val large = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= 125
                 val views = RemoteViews(context.packageName, R.layout.listening_widget)
+                views.setViewVisibility(R.id.chapter, if (large && chapter != null) View.VISIBLE else View.GONE)
+                views.setTextViewText(R.id.chapter, chapter)
                 views.setTextViewText(R.id.title, book?.title ?: "Storywire")
                 views.setTextViewText(R.id.position, if (book == null) "Open library" else
                     formatTime(position) + if (duration > 0) " / ${formatTime(duration)}" else "")

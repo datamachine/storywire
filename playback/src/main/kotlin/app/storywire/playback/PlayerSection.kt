@@ -67,3 +67,24 @@ fun Book.hasFileChapters(): Boolean {
 
 fun Book.hasChapterNavigation(): Boolean =
     (if (chapters.isEmpty()) parts.size else chapters.size) > 1 || (chapters.firstOrNull()?.startMs ?: 0L) > 0L
+
+private val audioFilename = Regex("(?i).+\\.(aac|flac|m4a|m4b|mp3|ogg|opus|wav)")
+private val trackNumber = Regex("(?i)(?:track\\s*)?0*\\d+")
+
+/** A position in the file list is not a chapter number supplied by the author. */
+fun sectionLabel(index: Int?, title: String?, count: Int, file: Boolean = false): String {
+    if (index == null) return "Introduction"
+    val raw = title.orEmpty().trim()
+    val name = if (file && audioFilename.matches(raw)) raw.substringBeforeLast('.').trim() else raw
+    val placeholder = file && (name.equals("Part ${index + 1}", true) ||
+        trackNumber.matches(name))
+    if (name.isNotEmpty() && name != "Chapter" && !placeholder) return name
+    return "Track ${index + 1} of $count"
+}
+
+fun Book.sectionTitle(partIndex: Int, chapterIndex: Int?): String = if (hasFileChapters()) {
+    val name = parts.getOrNull(partIndex)?.title?.takeUnless { it.equals(title, ignoreCase = true) }
+    sectionLabel(partIndex, name, parts.size, file = true)
+} else {
+    sectionLabel(chapterIndex, chapterIndex?.let { chapters.getOrNull(it)?.title }, chapters.size)
+}

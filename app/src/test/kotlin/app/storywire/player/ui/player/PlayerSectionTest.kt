@@ -1,5 +1,6 @@
 package app.storywire.player.ui.player
 
+import app.storywire.playback.sectionLabel
 import app.storywire.playback.PlayerSeek
 import app.storywire.playback.chapterSection
 import app.storywire.playback.partSection
@@ -23,9 +24,11 @@ class PlayerSectionTest {
 
     @Test
     fun embeddedTitleTakesPrecedenceOverMarkerNumber() {
-        assertEquals("Chapter Five", chapterLabel(7, "Chapter Five"))
-        assertEquals("Prologue", chapterLabel(0, "Prologue"))
-        assertEquals("Chapter 8", chapterLabel(7, " "))
+        assertEquals("Chapter Five", sectionLabel(7, "Chapter Five", 10))
+        assertEquals("Chapter 1", sectionLabel(3, "Chapter 1", 10, file = true))
+        assertEquals("Chapter 1", sectionLabel(3, "Chapter 1.mp3", 10, file = true))
+        assertEquals("Prologue", sectionLabel(0, "Prologue", 10))
+        assertEquals("Track 8 of 10", sectionLabel(7, " ", 10))
     }
 
     @Test

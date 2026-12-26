@@ -3,6 +3,7 @@ package app.storywire.player.ui.records
 import app.storywire.player.ui.formatTime
 import app.storywire.model.Book
 import app.storywire.playback.hasFileChapters
+import app.storywire.playback.sectionLabel
 import app.storywire.model.records.EventKind
 import app.storywire.model.records.HistoryEvent
 import app.storywire.model.records.HistorySession
@@ -137,24 +138,15 @@ internal fun historyLocationLabel(
             wholeBookMs != null && wholeBookMs >= chapter.startMs &&
                 (wholeBookMs < chapter.endMs || (index == catalogBook.chapters.lastIndex && wholeBookMs <= chapter.endMs))
         }
-    val location = chapter?.let { (index, value) ->
-        "Chapter ${index + 1}${value.title.trim().takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()}"
+    return chapter?.let { (index, value) ->
+        sectionLabel(index, value.title, catalogBook.chapters.size)
     } ?: partIndex?.let { index ->
-        val title = catalogBook?.parts?.getOrNull(index)?.title?.let(::historyPartTitle)
-            ?.takeUnless { it.equals(catalogBook.title, ignoreCase = true) || it == "Part ${index + 1}" }
-        "Chapter ${index + 1}${title?.let { " · $it" }.orEmpty()}"
+        val name = catalogBook?.parts?.getOrNull(index)?.title?.takeUnless { it.equals(catalogBook.title, true) }
+        val count = layout?.parts?.takeIf { it.getOrNull(index)?.id == position.partId }?.size
+            ?: catalogBook?.parts?.size ?: return "Saved position"
+        sectionLabel(index, name, count, file = true)
     } ?: "Saved position"
-    return location
 }
-
-/** File names do not add useful context when the ordinal already identifies the part. */
-private fun historyPartTitle(title: String): String? {
-    val trimmed = title.trim()
-    if (trimmed.isEmpty() || AUDIO_FILE_NAME_PATTERN.matches(trimmed)) return null
-    return trimmed
-}
-
-private val AUDIO_FILE_NAME_PATTERN = Regex("(?i)^.+\\.(aac|flac|m4a|m4b|mp3|ogg|wav)$")
 
 /** Avoid repeating an identical start/end coordinate in compact session summaries. */
 fun historySessionPositionSummary(start: String?, last: String?): String = when {

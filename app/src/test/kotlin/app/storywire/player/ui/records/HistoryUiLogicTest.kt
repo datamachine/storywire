@@ -238,7 +238,7 @@ class HistoryUiLogicTest {
         )
         val saved = SavedPosition("record", "opaque-part-id", 42_000L, 42_000L, "layout")
 
-        assertEquals("Chapter 1 · Opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+        assertEquals("Opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
     }
 
     @Test
@@ -249,7 +249,7 @@ class HistoryUiLogicTest {
         )
         val saved = SavedPosition("record", "opaque-part-id", 42_000L, 10_000L, "layout")
 
-        assertEquals("Chapter 1 · The opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+        assertEquals("The opening · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
     }
 
     @Test
@@ -259,7 +259,7 @@ class HistoryUiLogicTest {
         )
         val saved = SavedPosition("record", "opaque-part-id", 42_000L, 42_000L, "layout")
 
-        assertEquals("Chapter 1 · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
+        assertEquals("Track 1 of 1 · 0:42", historyPositionLabel(saved, book, layoutFor(book)))
     }
 
     @Test
@@ -267,7 +267,7 @@ class HistoryUiLogicTest {
         val saved = SavedPosition("record", "opaque-part-id", 42_000L, null, "layout")
         val layout = MediaLayout.fromParts(listOf(LayoutPart("other-part", 20_000L), LayoutPart("opaque-part-id", 20_000L)))
 
-        assertEquals("Chapter 2 · 1:02", historyPositionLabel(saved, null, layout))
+        assertEquals("Track 2 of 2 · 1:02", historyPositionLabel(saved, null, layout))
     }
 
     @Test

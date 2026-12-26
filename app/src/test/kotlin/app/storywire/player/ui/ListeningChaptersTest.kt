@@ -36,7 +36,7 @@ class ListeningChaptersTest {
     @Test
     fun listAppearsOnlyWhenMultipleMarkersAreDiscovered() {
         assertFalse(book.hasChapterList)
-        assertEquals("Chapter 1", book.listeningChapters().single().title)
+        assertEquals("Track 1 of 1", book.listeningChapters().single().title)
         val first = Chapter("one", "Opening", 0, 20_000)
         assertFalse(book.copy(chapters = listOf(first)).hasChapterList)
         val markers = listOf(first, Chapter("two", "Ending", 20_000, 60_000))
@@ -53,6 +53,6 @@ class ListeningChaptersTest {
         assertTrue(multi.hasChapterList)
         assertTrue(multi.hasFileChapters())
         assertEquals(listOf("a", "b"), multi.listeningChapters().map { it.id })
-        assertEquals("Chapter 2", multi.listeningChapters().last().title)
+        assertEquals("Track 2 of 2", multi.listeningChapters().last().title)
     }
 }

@@ -142,7 +142,7 @@ class AudiobookshelfMapper(
             }
             Chapter(
                 id = "${SourceIdentity.bookId(ref)}:chapter:$index",
-                title = chapter.title?.takeIf { it.isNotBlank() } ?: "Chapter ${index + 1}",
+                title = chapter.title?.takeIf { it.isNotBlank() } ?: "Track ${index + 1} of ${sorted.size}",
                 startMs = start,
                 endMs = end.coerceAtLeast(start),
             )

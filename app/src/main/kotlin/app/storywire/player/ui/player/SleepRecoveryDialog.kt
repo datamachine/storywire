@@ -15,6 +15,7 @@ import app.storywire.player.ui.components.PrimaryAction
 import app.storywire.player.ui.components.SecondaryAction
 import app.storywire.player.ui.formatTime
 import app.storywire.playback.hasFileChapters
+import app.storywire.playback.sectionTitle
 import app.storywire.data.local.SleepPosition
 import app.storywire.data.local.SleepRecovery
 import app.storywire.model.BookMath
@@ -42,7 +43,7 @@ internal fun SleepRecoveryDialog(
     val durations = book.parts.map { it.durationMs }
     fun label(position: SleepPosition): String {
         val time = formatTime(position.offsetMs)
-        if (book.hasFileChapters()) return "Chapter ${position.partIndex + 1} · $time"
+        if (book.hasFileChapters()) return "${book.sectionTitle(position.partIndex, null)} · $time"
         return formatTime(book.wholeBookPosition(position.partIndex, position.offsetMs))
     }
     AlertDialog(

@@ -29,7 +29,7 @@ internal fun embeddedChapters(bookId: String, durationMs: Long, markers: List<Ch
         val end = marker.endMs.takeIf { it > marker.startMs && (limit == null || it <= limit) }
         Chapter(
             id = "$bookId:chapter:$index",
-            title = marker.title?.trim()?.takeIf { it.isNotBlank() } ?: "Chapter ${index + 1}",
+            title = marker.title?.trim()?.takeIf { it.isNotBlank() } ?: "Track ${index + 1} of ${ordered.size}",
             startMs = marker.startMs,
             endMs = end ?: limit ?: marker.startMs,
         )
