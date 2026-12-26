@@ -1,6 +1,8 @@
 package app.storywire.player
 
 import android.app.Application
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -43,7 +45,16 @@ class StorywireApplication : Application(), PlaybackServiceDependencies {
         it.profiles[bookId]?.audio ?: it.audio
     }.distinctUntilChanged()
 
-    override fun carCatalog() = container.listening.snapshots.map {
+    // The browser and its concurrent cover requests share one live catalog subscription.
+    internal val carBooks by lazy {
+        container.listening.snapshots.shareIn(
+            container.applicationScope,
+            SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+            replay = 1,
+        )
+    }
+
+    override fun carCatalog() = carBooks.map {
         app.storywire.player.catalog.carCatalog(it)
     }.flowOn(Dispatchers.Default)
 

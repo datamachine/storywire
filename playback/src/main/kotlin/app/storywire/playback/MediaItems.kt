@@ -1,5 +1,6 @@
 package app.storywire.playback
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -28,59 +29,19 @@ object MediaItems {
         }
         return session.parts.mapIndexed { index, part ->
             val stablePart = book.parts[index]
-            val metadata = metadata(
-                title = part.title,
-                author = book.author,
-                albumTitle = book.title,
-                trackNumber = index + 1,
-                extras = identityExtras(book.id, stablePart.id),
-            )
-            MediaItem.Builder()
-                .setMediaId(stablePart.id)
-                .setUri(part.uri)
-                .setMediaMetadata(metadata)
-                .build()
+            item(book, stablePart.id, index, part.title, part.uri)
         }
     }
 
     fun forBook(book: Book): List<MediaItem> = book.parts.mapIndexed { index, part ->
-        val metadata = MediaMetadata.Builder()
-            .setTitle(part.title)
-            .setArtist(book.author)
-            .setAlbumTitle(book.title)
-            .setTrackNumber(index + 1)
-            .setIsBrowsable(false)
-            .setIsPlayable(true)
-            .setExtras(identityExtras(book.id, part.id))
-            .apply { book.cover?.let { setArtworkUri(it) } }
-            .build()
-
-        MediaItem.Builder()
-            .setMediaId(part.id)
-            .setUri(part.resource.localUriOrNull())
-            .setMediaMetadata(metadata)
-            .build()
+        item(book, part.id, index, part.title, part.resource.localUriOrNull())
     }
 
     /** Builds a playlist from the verified local realization of every catalog part. */
-    fun forLocalBook(book: Book, uris: List<android.net.Uri>): List<MediaItem> {
+    fun forLocalBook(book: Book, uris: List<Uri>): List<MediaItem> {
         require(uris.size == book.parts.size) { "Offline audio part count changed" }
         return book.parts.mapIndexed { index, part ->
-            val metadata = MediaMetadata.Builder()
-                .setTitle(part.title)
-                .setArtist(book.author)
-                .setAlbumTitle(book.title)
-                .setTrackNumber(index + 1)
-                .setIsBrowsable(false)
-                .setIsPlayable(true)
-                .setExtras(identityExtras(book.id, part.id))
-                .apply { book.cover?.let { setArtworkUri(it) } }
-                .build()
-            MediaItem.Builder()
-                .setMediaId(part.id)
-                .setUri(uris[index])
-                .setMediaMetadata(metadata)
-                .build()
+            item(book, part.id, index, part.title, uris[index])
         }
     }
 
@@ -90,21 +51,23 @@ object MediaItems {
     internal fun partId(item: MediaItem): String? =
         item.mediaMetadata.extras?.getString(PART_ID)
 
-    private fun metadata(
-        title: String,
-        author: String?,
-        albumTitle: String,
-        trackNumber: Int,
-        extras: Bundle,
-    ) = MediaMetadata.Builder()
-        .setTitle(title)
-        .setArtist(author)
-        .setAlbumTitle(albumTitle)
-        .setTrackNumber(trackNumber)
-        .setIsBrowsable(false)
-        .setIsPlayable(true)
-        .setExtras(extras)
-        .build()
+    private fun item(book: Book, partId: String, index: Int, title: String, uri: Uri): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(book.author)
+            .setAlbumTitle(book.title)
+            .setTrackNumber(index + 1)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setExtras(identityExtras(book.id, partId))
+            .setArtworkUri(book.cover?.takeIf { it.scheme == "content" })
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(partId)
+            .setUri(uri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
 
     private fun identityExtras(catalogBookId: String, partId: String) = Bundle().apply {
         putString(CATALOG_BOOK_ID, catalogBookId)

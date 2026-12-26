@@ -48,8 +48,7 @@ fun CoverImage(
             onError = { failed = true },
         )
     } else {
-        val palette = listOf(0xFF131735, 0xFF22294F, 0xFF2B2D42, 0xFF214577, 0xFF392951)
-        val color = Color(palette[(title.hashCode() and Int.MAX_VALUE) % palette.size])
+        val color = Color(app.storywire.player.jacketColor(title))
         BoxWithConstraints(
             modifier = modifier.clip(shape).background(color),
         ) {

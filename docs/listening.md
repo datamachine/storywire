@@ -319,7 +319,9 @@ within five minutes with the same book loaded. If Android hides the route or
 the player is no longer ready, press Play yourself.
 
 Android Auto offers Continue Listening, Downloads, Listen Later, Favorites,
-Recently Added, Authors and Series. A Bookmark action is available on hosts
+Recently Added, Authors and Series. Book lists and the player show cover art
+when available. If a cover is missing or unavailable, Storywire creates a
+jacket with the book title. A Bookmark action is available on hosts
 that display custom controls. Voice search intents (`MEDIA_PLAY_FROM_SEARCH`)
 resume the last book when no query is given or start a unique matching title.
 The phone manages playback and downloads.

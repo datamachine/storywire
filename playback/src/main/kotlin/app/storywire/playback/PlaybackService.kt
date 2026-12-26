@@ -2,6 +2,7 @@ package app.storywire.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import androidx.media3.common.AudioAttributes
@@ -48,6 +49,13 @@ import kotlinx.coroutines.withContext
 /** Owns playable media, recording order, and authenticated source sessions. */
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
+    private val artworkRoot by lazy { Uri.parse("content://$packageName.carart/books") }
+
+    // Only the player-facing copy uses the car provider. Keep the original cover in storage.
+    private fun Book.forMediaSession() = copy(
+        cover = artworkRoot.buildUpon().appendPath("now-playing").appendPath(id).build(),
+    )
+
     private val catalog = MutableStateFlow<Map<String, List<CarEntry>>>(emptyMap())
     private lateinit var catalogPlayer: CatalogPlayer
     private val carBookmark = SessionCommand("app.storywire.CAR_BOOKMARK", Bundle.EMPTY)
@@ -183,7 +191,7 @@ class PlaybackService : MediaLibraryService() {
                                     offline.completedGeneration(id).first() != generation
                                 ) return@withTransitionIfActive
                                 val direct = owner.directSource.takeIf { it.publish(parts.map { part -> part.uri }, files) }
-                                if (direct != null || recording.switchToDownload(book, MediaItems.forLocalBook(book, files))) {
+                                if (direct != null || recording.switchToDownload(book, MediaItems.forLocalBook(book.forMediaSession(), files))) {
                                     completedSource = direct
                                     withContext(kotlinx.coroutines.NonCancellable) {
                                         remotePlayback = null
@@ -260,6 +268,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        revokeUriPermission(artworkRoot, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         disconnectRouteMonitor?.invoke()
         if (::dependencies.isInitialized) dependencies.onPlaybackStopped()
         // Invalidate queued transitions before waiting for the boundary. A transition that is
@@ -332,7 +341,7 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?,
         ) = Futures.immediateFuture(
-            if (canBrowse(session, browser)) LibraryResult.ofItem(carRoot.mediaItem(), params)
+            if (canBrowse(session, browser)) LibraryResult.ofItem(carRoot.mediaItem(artworkRoot), params)
             else LibraryResult.ofError<MediaItem>(SessionError.ERROR_PERMISSION_DENIED),
         )
 
@@ -355,7 +364,7 @@ class PlaybackService : MediaLibraryService() {
                 }
                 val start = (page.toLong() * pageSize).coerceAtMost(rows.size.toLong()).toInt()
                 val end = (start.toLong() + pageSize).coerceAtMost(rows.size.toLong()).toInt()
-                result.set(LibraryResult.ofItemList(rows.subList(start, end).map { it.mediaItem() }, params))
+                result.set(LibraryResult.ofItemList(rows.subList(start, end).map { it.mediaItem(artworkRoot) }, params))
             }
             return result
         }
@@ -370,7 +379,7 @@ class PlaybackService : MediaLibraryService() {
                     .firstOrNull { it.id == mediaId }
             return Futures.immediateFuture(
                 if (row == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
-                else LibraryResult.ofItem(row.mediaItem(), null),
+                else LibraryResult.ofItem(row.mediaItem(artworkRoot), null),
             )
         }
 
@@ -426,6 +435,13 @@ class PlaybackService : MediaLibraryService() {
                 PlaybackCommandPolicy.withoutPlaylistMutation(defaults.availablePlayerCommands),
             )
             if (canBrowse(session, controller)) {
+                if (controller.uid != applicationInfo.uid) {
+                    grantUriPermission(
+                        controller.packageName,
+                        artworkRoot,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+                    )
+                }
                 builder.setAvailablePlayerCommands(defaults.availablePlayerCommands.buildUpon()
                     .add(Player.COMMAND_SET_MEDIA_ITEM).remove(Player.COMMAND_CHANGE_MEDIA_ITEMS).build())
                 builder.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(carBookmark).build())
@@ -654,8 +670,8 @@ class PlaybackService : MediaLibraryService() {
         val sourceRef = book.sourceRef
         val localParts = dependencies.offlinePlaybackResolver()?.localParts(book)
         val prepared = when {
-            localParts != null -> PreparedPlaylist(MediaItems.forLocalBook(book, localParts), null, null)
-            sourceRef == null -> PreparedPlaylist(MediaItems.forBook(book), null, null)
+            localParts != null -> PreparedPlaylist(MediaItems.forLocalBook(book.forMediaSession(), localParts), null, null)
+            sourceRef == null -> PreparedPlaylist(MediaItems.forBook(book.forMediaSession()), null, null)
             else -> {
                 val resolver = dependencies.remotePlaybackResolver()
                     ?: error("Remote playback is not configured")
@@ -663,7 +679,7 @@ class PlaybackService : MediaLibraryService() {
                 require(resolved.book == sourceRef) { "Remote playback returned a different book" }
                 require(resolved.parts.isNotEmpty()) { "Remote playback returned no parts" }
                 PreparedPlaylist(
-                    items = MediaItems.forResolvedSession(book, resolved),
+                    items = MediaItems.forResolvedSession(book.forMediaSession(), resolved),
                     resolver = resolver,
                     session = resolved,
                 )
@@ -748,7 +764,7 @@ class PlaybackService : MediaLibraryService() {
                         val book = dependencies.recordingBook(expectedCatalogBookId)
                             ?: error("Remote book is no longer in the catalog")
                         val files = dependencies.offlinePlaybackResolver()?.localParts(book)
-                        if (files != null && recording.switchToDownload(book, MediaItems.forLocalBook(book, files))) {
+                        if (files != null && recording.switchToDownload(book, MediaItems.forLocalBook(book.forMediaSession(), files))) {
                             remotePlayback = null
                             runCatching { resolver.closeSession(expected.session) }
                             return@withTransitionIfActive
@@ -760,7 +776,7 @@ class PlaybackService : MediaLibraryService() {
                         transitionGuard.checkActive()
                         remotePlayback = RemoteSessionIdentity(resolver, resolved, book.id)
                         recording.replacePlaylist(
-                            MediaItems.forResolvedSession(book, resolved),
+                            MediaItems.forResolvedSession(book.forMediaSession(), resolved),
                             partIndex.coerceIn(0, resolved.parts.lastIndex),
                             partOffsetMs,
                             speed,

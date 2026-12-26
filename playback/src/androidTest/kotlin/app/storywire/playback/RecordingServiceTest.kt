@@ -70,6 +70,33 @@ class RecordingServiceTest {
     }
 
     @Test
+    fun browseStreamingAndOfflineItemsUseTheSameContentArtwork() {
+        val root = Uri.parse("content://app.storywire.player.carart/books")
+        val ref = SourceBookRef(SourceAccount("connection", "user"), "library", "item")
+        val part = SourcePartRef(ref, "part")
+        val id = "source:book/one"
+        val cover = root.buildUpon().appendPath(id).build()
+        val book = localBook().copy(id = id, cover = cover)
+        val entry = CarEntry("book/$id", book.title, playable = true)
+        val session = ResolvedPlaybackSession(
+            id = "session",
+            book = ref,
+            parts = listOf(ResolvedPlaybackPart(part, Uri.parse("https://server/audio"), "Part", 60_000L)),
+            dataSourceFactory = DataSource.Factory { error("not opened") },
+        )
+        val items = listOf(
+            entry.mediaItem(root),
+            MediaItems.forBook(book).single(),
+            MediaItems.forLocalBook(book, listOf(Uri.parse("file:///offline"))).single(),
+            MediaItems.forResolvedSession(book, session).single(),
+        )
+        items.forEach { assertEquals(cover, it.mediaMetadata.artworkUri) }
+        assertEquals(null, carRoot.mediaItem(root).mediaMetadata.artworkUri)
+        val unsafe = book.copy(cover = Uri.parse("https://server/cover?token=private"))
+        assertEquals(null, MediaItems.forResolvedSession(unsafe, session).single().mediaMetadata.artworkUri)
+    }
+
+    @Test
     fun resolvedRemoteItemsRejectQueryBearingUrisBeforeMediaItemCreation() {
         val sourceBook = SourceBookRef(SourceAccount("connection", "user"), "library", "item")
         val sourcePart = SourcePartRef(sourceBook, "audio")
