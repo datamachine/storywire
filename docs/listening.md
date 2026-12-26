@@ -321,8 +321,21 @@ the player is no longer ready, press Play yourself.
 Android Auto offers Continue Listening, Downloads, Listen Later, Favorites,
 Recently Added, Authors and Series. Book lists and the player show cover art
 when available. If a cover is missing or unavailable, Storywire creates a
-jacket with the book title. A Bookmark action is available on hosts
-that display custom controls. Voice search intents (`MEDIA_PLAY_FROM_SEARCH`)
+jacket with the book title.
+
+In the Maps dashboard and full player, the subtitle shows the time left in
+the whole book in audio minutes when the duration is known. The full player’s
+timeline shows the current file. The back and forward controls use your
+configured skip intervals, even across files. **Skip by time** still controls
+the headset keys independently.
+
+The full player also offers **Previous chapter** and **Next chapter** for
+books with chapter markers or multiple files. Previous restarts the current
+chapter. Tap it again at the start or within the first second of playback
+to go back one chapter. Next moves to the next marker or file. Some hosts
+put chapter controls and **Bookmark** in the overflow menu.
+
+Voice search intents (`MEDIA_PLAY_FROM_SEARCH`)
 resume the last book when no query is given or start a unique matching title.
 The phone manages playback and downloads.
 

@@ -42,6 +42,7 @@ interface PlaybackServiceDependencies : PlaybackRecordDependencies {
     fun carCatalog(): Flow<Map<String, List<CarEntry>>> = emptyFlow()
     suspend fun carSelection(bookId: String): CarSelection? = null
     fun transport(): TransportSettings = TransportSettings()
+    fun transportChanges(): Flow<TransportSettings> = kotlinx.coroutines.flow.flowOf(transport())
     fun extendFromHeadset(): Boolean = false
     fun bedtimeVolume(): Flow<Float> = emptyFlow()
     fun listeningAudio(bookId: String): Flow<app.storywire.model.ListeningAudio> = emptyFlow()

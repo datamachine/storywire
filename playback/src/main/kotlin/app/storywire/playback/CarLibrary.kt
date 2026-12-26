@@ -1,8 +1,10 @@
 package app.storywire.playback
 
 import android.net.Uri
+import androidx.media3.common.FlagSet
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import app.storywire.model.Book
 
 data class CarEntry(val id: String, val title: String, val subtitle: String? = null, val playable: Boolean = false)
@@ -35,6 +37,42 @@ internal val carFolders = listOf(
 /** Only the library callback may resolve an opaque catalog selection. Never accept controller URIs. */
 @androidx.media3.common.util.UnstableApi
 internal class CatalogPlayer(player: RecordingPlayer) : androidx.media3.common.ForwardingPlayer(player) {
+    private val metadataListeners = mutableSetOf<Player.Listener>()
+    private var dashboardTime: String? = null
+
+    override fun addListener(listener: Player.Listener) {
+        super.addListener(listener)
+        metadataListeners.add(listener)
+    }
+
+    override fun removeListener(listener: Player.Listener) {
+        super.removeListener(listener)
+        metadataListeners.remove(listener)
+    }
+
+    override fun getMediaMetadata(): MediaMetadata {
+        val metadata = super.getMediaMetadata()
+        val time = dashboardTime ?: return metadata
+        val subtitle = listOfNotNull(time, metadata.artist).joinToString(" · ")
+        return metadata.buildUpon()
+            .setDisplayTitle(metadata.displayTitle ?: metadata.title)
+            .setSubtitle(subtitle)
+            .build()
+    }
+
+    // The compact car dashboard omits the numeric timeline. Update the session only,
+    // without replacing playlist items or changing the underlying book metadata.
+    fun setDashboardTime(time: String?) {
+        if (dashboardTime == time) return
+        dashboardTime = time
+        val metadata = mediaMetadata
+        val events = Player.Events(FlagSet.Builder().add(Player.EVENT_MEDIA_METADATA_CHANGED).build())
+        metadataListeners.toList().forEach {
+            it.onMediaMetadataChanged(metadata)
+            it.onEvents(this, events)
+        }
+    }
+
     val handledSelection = MediaItem.Builder().setMediaId("storywire:handled").build()
 
     override fun getAvailableCommands() = super.getAvailableCommands().buildUpon()

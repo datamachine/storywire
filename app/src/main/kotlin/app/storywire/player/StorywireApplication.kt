@@ -37,6 +37,8 @@ class StorywireApplication : Application(), PlaybackServiceDependencies {
 
     override fun transport() = container.activeTransport.value
 
+    override fun transportChanges() = container.activeTransport
+
     override fun extendFromHeadset() = container.extendFromHeadset()
 
     override fun bedtimeVolume() = container.bedtime.map { (it?.volumePercent ?: 100) / 100f }.distinctUntilChanged()
