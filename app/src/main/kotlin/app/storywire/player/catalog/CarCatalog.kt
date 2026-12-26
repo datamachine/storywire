@@ -2,10 +2,13 @@ package app.storywire.player.catalog
 
 import app.storywire.playback.CarEntry
 
+internal fun carSearch(books: List<ListeningBook>, query: String) = entries(homeSearch(books, query))
+
+private fun entries(rows: List<ListeningBook>) = rows.map {
+    CarEntry("book/${it.item.id}", it.item.title, it.author, playable = true)
+}
+
 internal fun carCatalog(books: List<ListeningBook>): Map<String, List<CarEntry>> = buildMap {
-    fun entries(rows: List<ListeningBook>) = rows.map {
-        CarEntry("book/${it.item.id}", it.item.title, it.author, playable = true)
-    }
     put("continue", entries(shelfBooks(books, BookView.PLAYING)))
     put("offline", entries(shelfBooks(books, BookView.DOWNLOADED)))
     put("queue", entries(shelfBooks(books, BookView.LATER)))

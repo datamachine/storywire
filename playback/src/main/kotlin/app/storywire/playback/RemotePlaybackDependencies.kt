@@ -41,6 +41,8 @@ interface PlaybackServiceDependencies : PlaybackRecordDependencies {
     suspend fun onEmbeddedChapters(book: Book, chapters: List<app.storywire.model.Chapter>) {}
     fun carCatalog(): Flow<Map<String, List<CarEntry>>> = emptyFlow()
     suspend fun carSelection(bookId: String): CarSelection? = null
+    suspend fun lastSelection(): CarSelection? = null
+    suspend fun carSearch(query: String): List<CarEntry> = emptyList()
     fun transport(): TransportSettings = TransportSettings()
     fun transportChanges(): Flow<TransportSettings> = kotlinx.coroutines.flow.flowOf(transport())
     fun extendFromHeadset(): Boolean = false

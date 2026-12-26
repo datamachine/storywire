@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import app.storywire.model.Book
+import app.storywire.playback.CarSelection
 import app.storywire.model.ShakeSettings
 import app.storywire.model.OfflineNetworkPolicy
 
@@ -535,9 +536,25 @@ class AppContainer(context: Context) {
 
     /** Restores the most recently played, unfinished book (paused) on app start. */
     suspend fun restoreLastBook() = operations.withLock {
-        remoteConnectionRegistry.awaitRestored()
         playbackController.connect()
         if (restored || playbackController.state.value.isActive) return@withLock
+        val selection = lastSelection() ?: run { restored = true; return@withLock }
+        if (playbackController.state.value.isActive) return@withLock
+        playbackController.play(
+            selection.book, selection.positionMs, startPlaying = false,
+            resumePartIndex = selection.partIndex,
+            resumePartPositionMs = selection.partOffsetMs,
+            speed = selection.speed,
+        ).onFailure { failure ->
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            // An unavailable book must not block startup. Keep its progress for a manual retry.
+            android.util.Log.w("Storywire", "Could not prepare the last book during startup")
+        }
+        restored = true
+    }
+
+    internal suspend fun lastSelection(): CarSelection? {
+        remoteConnectionRegistry.awaitRestored()
         val books = libraryRepository.observeBooks().first()
         val last = books
             .filter { it.progress?.let { progress -> progress.hasStarted && !progress.isComplete } == true }
@@ -551,30 +568,30 @@ class AppContainer(context: Context) {
                 }
             }
             .maxByOrNull { it.lastPlayedAtMs ?: 0L }
-            ?: run { restored = true; return@withLock }
-        val saved = last.progress
+            ?: return null
+        return resumeSelection(last)
+    }
+
+    internal suspend fun resumeSelection(book: Book): CarSelection {
+        val saved = book.progress?.takeUnless { it.isComplete }
         val originalStart = saved?.positionMs ?: 0L
-        val contextLastActiveAt = libraryRepository.contextRewindLastActiveAt(last.id)
+        val contextLastActiveAt = libraryRepository.contextRewindLastActiveAt(book.id)
         val start = contextRewindResumePosition(
             positionMs = originalStart,
-            durationMs = last.totalDurationMs,
+            durationMs = book.totalDurationMs,
             lastPlayedAtMs = contextLastActiveAt,
             nowMs = System.currentTimeMillis(),
             enabled = contextRewindEnabled,
             explicitPosition = false,
         )
-        val adjusted = start != originalStart
-        playbackController.play(last, start, startPlaying = false,
-            resumePartIndex = if (adjusted && last.totalDurationMs != app.storywire.model.BookMath.UNKNOWN_DURATION_MS) {
-                last.partIndexForPosition(start)
-            } else saved?.partIndex,
-            resumePartPositionMs = if (adjusted) last.offsetInPart(start) else saved?.partPositionMs,
-            speed = bookSpeed(last.id)).onFailure { failure ->
-            if (failure is kotlinx.coroutines.CancellationException) throw failure
-            // An unavailable book must not block startup. Keep its progress for a manual retry.
-            android.util.Log.w("Storywire", "Could not prepare the last book during startup")
-        }
-        restored = true
+        val adjusted = start != originalStart && book.totalDurationMs > 0L
+        return CarSelection(
+            book = book,
+            speed = bookSpeed(book.id),
+            positionMs = if (adjusted) start else originalStart,
+            partIndex = if (adjusted) book.partIndexForPosition(start) else saved?.partIndex ?: 0,
+            partOffsetMs = if (adjusted) book.offsetInPart(start) else saved?.partPositionMs ?: 0L,
+        )
     }
 
     suspend fun playBook(

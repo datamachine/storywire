@@ -21,6 +21,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -103,6 +104,31 @@ class PlaybackService : MediaLibraryService() {
 
     private val carConnected = MutableStateFlow(false)
     private var dashboardJob: Job? = null
+
+    // Some hosts disable Play until the session has a current item.
+    private suspend fun prepareCarResume() {
+        if (recordingPlayer?.currentBook() != null) return
+        try {
+            val selection = dependencies.lastSelection() ?: return
+            transitionGuard.withTransition {
+                val player = recordingPlayer ?: return@withTransition
+                if (carConnected.value && player.currentBook() == null) {
+                    loadSelection(player, selection)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Leave browsing available if the previous source is unreachable.
+        }
+    }
+
+    private suspend fun loadSelection(player: RecordingPlayer, selection: CarSelection) {
+        loadBook(
+            player, selection.book, selection.partIndex, selection.partOffsetMs,
+            selection.speed, startPlaying = false,
+        )
+    }
 
     private fun updateDashboard() {
         dashboardJob?.cancel()
@@ -277,6 +303,7 @@ class PlaybackService : MediaLibraryService() {
             carConnected.collectLatest { connected ->
                 updateDashboard()
                 if (connected) {
+                    serviceScope.launch(Dispatchers.IO) { prepareCarResume() }
                     combine(dependencies.transportChanges(), carChapters, ::carButtons).collect { buttons ->
                         session.setMediaButtonPreferences(buttons)
                     }
@@ -435,21 +462,60 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> {
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             if (!canBrowse(session, browser) || page < 0 || pageSize <= 0) {
                 return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
             }
-            val result = SettableFuture.create<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>>()
-            serviceScope.launch {
+            return serviceScope.future {
                 val rows = if (parentId == carRoot.id) carFolders else {
                     val ready = withTimeoutOrNull(5_000L) { catalog.first { it.isNotEmpty() } }
                     ready?.get(parentId).orEmpty()
                 }
-                val start = (page.toLong() * pageSize).coerceAtMost(rows.size.toLong()).toInt()
-                val end = (start.toLong() + pageSize).coerceAtMost(rows.size.toLong()).toInt()
-                result.set(LibraryResult.ofItemList(rows.subList(start, end).map { it.mediaItem(artworkRoot) }, params))
+                pageResult(rows, page, pageSize, params)
             }
-            return result
+        }
+
+        private fun pageResult(
+            rows: List<CarEntry>,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): LibraryResult<ImmutableList<MediaItem>> {
+            val start = (page.toLong() * pageSize).coerceAtMost(rows.size.toLong()).toInt()
+            val end = (start.toLong() + pageSize).coerceAtMost(rows.size.toLong()).toInt()
+            return LibraryResult.ofItemList(rows.subList(start, end).map { it.mediaItem(artworkRoot) }, params)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            if (!canBrowse(session, browser)) {
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED))
+            }
+            return serviceScope.future {
+                val count = dependencies.carSearch(query).size
+                session.notifySearchResultChanged(browser, query, count, params)
+                LibraryResult.ofVoid(params)
+            }
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (!canBrowse(session, browser) || page < 0 || pageSize <= 0) {
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            }
+            return serviceScope.future {
+                pageResult(dependencies.carSearch(query), page, pageSize, params)
+            }
         }
 
         override fun onGetItem(
@@ -473,37 +539,69 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val id = mediaItems.singleOrNull()?.mediaId
-            if (!canBrowse(mediaSession, controller) || id == null || !id.startsWith("book/")) {
+            val item = mediaItems.singleOrNull()
+            if (!canBrowse(mediaSession, controller) || item == null) {
                 return Futures.immediateFailedFuture(IllegalArgumentException("Select one catalog book"))
             }
-            val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
-            serviceScope.launch(Dispatchers.IO) {
-                try {
-                    val selection = requireNotNull(dependencies.carSelection(id.removePrefix("book/")))
-                    val book = selection.book
-                    require(id == "book/${book.id}")
-                    val progress = book.progress?.takeUnless { it.isComplete }
-                    val position = progress?.positionMs ?: 0L
-                    transitionGuard.withTransition {
-                        if (recordingPlayer?.currentBook()?.id != book.id || book.progress?.isComplete == true) {
-                            loadBook(
-                                requireNotNull(recordingPlayer), book,
-                                progress?.partIndex ?: book.partIndexForPosition(position),
-                                progress?.partPositionMs ?: book.offsetInPart(position),
-                                selection.speed, startPlaying = false,
-                            )
-                            dependencies.onPlaybackStopped()
-                        }
+            val query = item.requestMetadata.searchQuery?.trim()
+            return selectBook(resume = query == "") {
+                val id = when {
+                    query == null -> item.mediaId
+                    query.isEmpty() -> return@selectBook dependencies.lastSelection()
+                    else -> {
+                        val matches = dependencies.carSearch(query)
+                        val match = matches.singleOrNull { it.title.equals(query, ignoreCase = true) }
+                            ?: matches.singleOrNull() ?: return@selectBook null
+                        match.id
                     }
-                    result.set(MediaSession.MediaItemsWithStartPosition(listOf(catalogPlayer.handledSelection), 0, 0L))
-                } catch (error: Exception) {
-                    result.setException(error)
                 }
+                require(id.startsWith("book/"))
+                dependencies.carSelection(id.removePrefix("book/"))?.takeIf { id == "book/${it.book.id}" }
             }
-            return result
         }
 
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            if (!canBrowse(mediaSession, controller) && !controller.isTrusted) {
+                return Futures.immediateFailedFuture(SecurityException())
+            }
+            return selectBook(resume = true, preview = !isForPlayback) { dependencies.lastSelection() }
+        }
+
+        private fun selectBook(
+            resume: Boolean,
+            preview: Boolean = false,
+            resolve: suspend () -> CarSelection?,
+        ) = serviceScope.future(Dispatchers.IO) {
+            try {
+                val selection = requireNotNull(resolve())
+                val book = selection.book
+                if (preview) {
+                    val entry = CarEntry("book/${book.id}", book.title, book.author, playable = true)
+                    return@future MediaSession.MediaItemsWithStartPosition(
+                        listOf(entry.mediaItem(artworkRoot)), 0, selection.positionMs,
+                    )
+                }
+                transitionGuard.withTransition {
+                    val player = requireNotNull(recordingPlayer)
+                    val current = player.currentBook()
+                    // A phone or car selection may have won the race during a cold resume.
+                    if (resume && current != null) return@withTransition
+                    if (current?.id != book.id || book.progress?.isComplete == true) {
+                        loadSelection(player, selection)
+                        dependencies.onPlaybackStopped()
+                    }
+                }
+                MediaSession.MediaItemsWithStartPosition(listOf(catalogPlayer.handledSelection), 0, 0L)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                throw IllegalStateException("Unable to prepare a catalog book")
+            }
+        }
 
         override fun onConnect(
             session: MediaSession,

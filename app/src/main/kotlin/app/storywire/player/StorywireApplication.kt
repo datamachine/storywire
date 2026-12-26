@@ -65,7 +65,13 @@ class StorywireApplication : Application(), PlaybackServiceDependencies {
         val book = container.libraryRepository.book(bookId)
             ?: entry.summary?.ref?.let { container.remoteConnectionRegistry.prepareBook(it).getOrNull() }
             ?: return null
-        return CarSelection(book, container.bookSpeed(bookId))
+        return container.resumeSelection(book)
+    }
+
+    override suspend fun lastSelection() = container.lastSelection()
+
+    override suspend fun carSearch(query: String) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        app.storywire.player.catalog.carSearch(carBooks.first(), query)
     }
 
     override fun remotePlaybackResolver(): RemotePlaybackResolver = container.remoteConnectionRegistry.playbackResolver

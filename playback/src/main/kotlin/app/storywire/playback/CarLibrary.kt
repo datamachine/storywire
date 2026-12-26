@@ -8,7 +8,13 @@ import androidx.media3.common.Player
 import app.storywire.model.Book
 
 data class CarEntry(val id: String, val title: String, val subtitle: String? = null, val playable: Boolean = false)
-data class CarSelection(val book: Book, val speed: Float)
+data class CarSelection(
+    val book: Book,
+    val speed: Float,
+    val positionMs: Long,
+    val partIndex: Int,
+    val partOffsetMs: Long,
+)
 
 internal fun CarEntry.mediaItem(artworkRoot: Uri): MediaItem = MediaItem.Builder()
     .setMediaId(id)

@@ -324,7 +324,12 @@ the player is no longer ready, press Play yourself.
 Android Auto offers Continue Listening, Downloads, Listen Later, Favorites,
 Recently Added, Authors and Series. Book lists and the player show cover art
 when available. If a cover is missing or unavailable, Storywire creates a
-jacket with the book title.
+jacket with the book title. Use **Search** to find a title, author or series
+across your visible library.
+
+On connection, Storywire keeps the current book. If the player is empty,
+it prepares the most recent available unfinished book at the saved position,
+respecting context rewind. Playback waits for a play request from you or the car.
 
 In the Maps dashboard and full player, the subtitle shows the time left in
 the whole book in audio minutes when the duration is known. The full player’s

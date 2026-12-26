@@ -11,6 +11,18 @@ import org.junit.Test
 
 class CarCatalogTest {
     @Test
+    fun searchMatchesSeriesAndAuthorAndKeepsDistinctPlayableIds() {
+        fun book(id: String) = ListeningBook(
+            LibraryTitle.Device(DeviceTitle(id, "North", "Jane Writer", "Coast", null, null)),
+        )
+        val books = listOf(book("a/item"), book("b/item"), book("hidden").copy(profile = BookProfile(hidden = true)))
+        val matches = carSearch(books, "coast writer")
+        assertEquals(listOf("book/a/item", "book/b/item"), matches.filter { it.playable }.map { it.id })
+        assertEquals(matches, carSearch(books, "NORTH"))
+        assertEquals(0, carSearch(books, " ").size)
+    }
+
+    @Test
     fun recentlyAddedInterleavesLocalImportsWithServerAdditionsNewestFirst() {
         fun local(id: String, addedAtMs: Long) = ListeningBook(
             item = LibraryTitle.Device(DeviceTitle(id, id, null, null, null, null)),
