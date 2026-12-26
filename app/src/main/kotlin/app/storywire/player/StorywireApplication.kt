@@ -76,6 +76,12 @@ class StorywireApplication : Application(), PlaybackServiceDependencies {
         app.storywire.player.catalog.carSearch(carBooks.first(), query)
     }
 
+    override fun carQueue(bookId: String) = carBooks.map {
+        app.storywire.player.catalog.carQueue(it, bookId)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    override fun showFinishTimes() = container.preferencesStore.showFinishTimes
+
     override fun remotePlaybackResolver(): RemotePlaybackResolver = container.remoteConnectionRegistry.playbackResolver
 
     override fun offlinePlaybackResolver(): OfflinePlaybackResolver = container.offlinePlaybackResolver

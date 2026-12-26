@@ -10,6 +10,13 @@ import org.junit.Test
 
 class CarTransportTest {
     @Test
+    fun nextBookOnlyAppearsWhenAnotherBookIsQueued() {
+        val buttons = carButtons(TransportSettings(), chapters = false, hasNextBook = true)
+        assertEquals(CarCommands.nextBook, buttons.last().sessionCommand)
+        assertEquals(CarCommands.bookmark, carButtons(TransportSettings(), chapters = false).last().sessionCommand)
+    }
+
+    @Test
     fun chapterActionsFollowTheTimedSkipsAndKeepBookmarkAvailable() {
         val buttons = carButtons(TransportSettings(), chapters = true)
         assertEquals(

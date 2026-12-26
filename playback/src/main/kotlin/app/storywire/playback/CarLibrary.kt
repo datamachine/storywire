@@ -22,7 +22,7 @@ internal fun CarEntry.mediaItem(artworkRoot: Uri): MediaItem = MediaItem.Builder
         MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(subtitle)
-            .setArtworkUri(if (playable) artworkRoot.buildUpon().appendPath(id.removePrefix("book/")).build() else null)
+            .setArtworkUri(if (playable && id.startsWith("book/")) artworkRoot.buildUpon().appendPath(id.removePrefix("book/")).build() else null)
             .setIsPlayable(playable)
             .setIsBrowsable(!playable)
             .setMediaType(if (playable) MediaMetadata.MEDIA_TYPE_AUDIO_BOOK else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
@@ -34,6 +34,9 @@ internal val carFolders = listOf(
     CarEntry("continue", "Continue Listening"),
     CarEntry("offline", "Downloads"),
     CarEntry("queue", "Listen Later"),
+    CarEntry("chapters", "Chapters"),
+    CarEntry("bookmarks", "Bookmarks"),
+    CarEntry("up-next", "Up Next"),
     CarEntry("favorites", "Favorites"),
     CarEntry("recent", "Recently Added"),
     CarEntry("authors", "Authors"),

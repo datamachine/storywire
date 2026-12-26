@@ -327,6 +327,18 @@ when available. If a cover is missing or unavailable, Storywire creates a
 jacket with the book title. Use **Search** to find a title, author or series
 across your visible library.
 
+Open **Chapters** to jump to a named chapter or file in the active book.
+**Bookmarks** lists its saved places, newest first. Selecting one starts
+playback there. Storywire hides bookmarks that no longer match the audio
+layout and keeps bookmark notes off the car display. Tap **Bookmark** in
+the player to save a position and see a brief confirmation.
+
+**Up Next** shows unfinished books after the current one in Listen Later
+order. If the current book is outside the queue, it starts at the first
+eligible book. Tap **Next book** to play the first entry immediately.
+This control appears only when another book is available. The car may put
+these lists under **More** and player actions in the overflow menu.
+
 On connection, Storywire keeps the current book. If the player is empty,
 it prepares the most recent available unfinished book at the saved position,
 respecting context rewind. Playback waits for a play request from you or the car.
@@ -334,6 +346,8 @@ respecting context rewind. Playback waits for a play request from you or the car
 In the Maps dashboard and full player, the subtitle shows the current chapter
 or track, its remaining listening time and, when space permits, time left in
 the book. Times account for playback speed and appear only for known durations.
+Enable **Settings → Playback → Show finish times** on the phone to see an
+estimated finish clock time. For long chapter names, the countdown comes first.
 The full player’s timeline shows the current file. Back and forward use your
 configured skip intervals, even across files. **Skip by time** still controls
 the headset keys independently.
@@ -341,8 +355,7 @@ the headset keys independently.
 The full player also offers **Previous chapter** and **Next chapter** for
 books with chapter markers or multiple files. Previous restarts the current
 chapter. Tap it again at the start or within the first second of playback
-to go back one chapter. Next moves to the next marker or file. Some hosts
-put chapter controls, **Playback speed** and **Bookmark** in the overflow menu.
+to go back one chapter. Next moves to the next marker or file.
 
 Tap **Playback speed** to cycle through 1×, 1.25×, 1.5×, 1.75× and 2×.
 The selection applies to the current book or its active bedtime speed

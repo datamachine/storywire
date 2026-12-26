@@ -11,6 +11,20 @@ import org.junit.Test
 
 class CarCatalogTest {
     @Test
+    fun upNextFollowsQueueOrderAndSkipsFinishedAndHiddenBooks() {
+        fun row(id: String, index: Int) = ListeningBook(
+            LibraryTitle.Device(DeviceTitle(id, id, null, null, null, null)),
+            state = ListeningState(id, 0L, 10L, isComplete = id == "done", started = true, downloaded = false),
+            queued = index,
+            profile = BookProfile(hidden = id == "hidden"),
+        )
+        val rows = listOf(row("last", 4), row("current", 1), row("done", 2), row("hidden", 3), row("first", 0))
+        assertEquals(listOf("last"), carQueue(rows, "current").map { it.title })
+        assertEquals(listOf("first", "current", "last"), carQueue(rows, "outside").map { it.title })
+        assertEquals(emptyList<String>(), carQueue(rows, "last").map { it.title })
+    }
+
+    @Test
     fun searchMatchesSeriesAndAuthorAndKeepsDistinctPlayableIds() {
         fun book(id: String) = ListeningBook(
             LibraryTitle.Device(DeviceTitle(id, "North", "Jane Writer", "Coast", null, null)),

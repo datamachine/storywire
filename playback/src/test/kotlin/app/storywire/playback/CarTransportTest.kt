@@ -1,6 +1,8 @@
 package app.storywire.playback
 
 import app.storywire.model.Book
+import app.storywire.model.records.Bookmark
+import app.storywire.model.records.SavedPosition
 import app.storywire.model.BookPart
 import app.storywire.model.Chapter
 import app.storywire.model.PlaybackResource
@@ -31,6 +33,48 @@ class CarTransportTest {
     )
 
     @Test
+    fun browserUsesAuthoredMarkersAndIncludesAudioBeforeFirstMarker() {
+        val marked = book.copy(chapters = listOf(
+            Chapter("p", "Prologue", 5_000L, 30_000L),
+            Chapter("c", "Chapter 1", 30_000L, 60_000L),
+        ))
+        val rows = marked.carChapters()
+        assertEquals(listOf("Introduction", "Prologue", "Chapter 1"), rows.map { it.entry.title })
+        assertEquals(listOf(0L, 5_000L, 30_000L), rows.map { it.target.positionMs })
+        assertEquals(PlayerSeek(30_000L), rows.last().target)
+        assertEquals(emptyList<CarJump>(), book.carChapters())
+    }
+
+    @Test
+    fun bookmarksRequireTheActiveRecordAndMatchingLayoutAndKeepFileCoordinates() {
+        val files = book.copy(parts = listOf(file.copy(durationMs = -1L), file.copy(id = "two", index = 1)))
+        val saved = SavedPosition("record", "two", 4_000L, null, files.mediaLayout().revision)
+        val mark = Bookmark("id", saved, "A clue", "Private note", 123L, 123L)
+        val marks = listOf(
+            mark,
+            mark.copy(position = saved.copy(layoutRevision = "old")),
+            mark.copy(position = saved.copy(offsetMs = 80_000L)),
+            mark.copy(position = saved.copy(recordBookId = "other")),
+        )
+        val jump = files.carBookmarks("record", marks).single()
+        assertEquals("A clue", jump.entry.title)
+        assertEquals(PlayerSeek(4_000L, 1), jump.target)
+        assertEquals(PlayerSeek(0L, 1), files.carChapters().last().target)
+    }
+
+    @Test
+    fun longTitlesKeepCountdownVisibleAndFinishEstimateUsesListeningSpeed() {
+        val name = "Chapter 1 — A very long chapter title"
+        val marked = book.copy(chapters = listOf(Chapter("one", name, 0L, 60_000L)))
+        val display = marked.carDisplay(0, 10_000L, 2f, finish = {
+            assertEquals(25_000L, it)
+            "9:30"
+        })
+        assertEquals("2× · <1m left · $name · Ends 9:30", display?.subtitle)
+        assertEquals("Bookmark saved · 1 min left", book.carDisplay(0, 0L, 1f, notice = "Bookmark saved")?.subtitle)
+    }
+
+    @Test
     fun fourthMarkerKeepsAuthoredNumberAndBothTimesFollowSpeed() {
         val marked = book.copy(
             totalDurationMs = 900_000L,
@@ -40,10 +84,10 @@ class CarTransportTest {
             },
         )
         assertEquals(
-            "1.5× · Chapter 1 · 2 min left · Book: 4 min left",
+            "1.5× · Chapter 1 · 2m left · Book 4m",
             marked.carDisplay(0, 540_000L, 1.5f)?.subtitle,
         )
-        assertEquals("Intro · <1 min left · Book: 6 min left", marked.carDisplay(0, 539_999L, 1f)?.subtitle)
+        assertEquals("Intro · <1m left · Book 6m", marked.carDisplay(0, 539_999L, 1f)?.subtitle)
     }
 
     @Test

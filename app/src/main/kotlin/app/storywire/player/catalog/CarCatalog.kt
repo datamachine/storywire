@@ -4,6 +4,11 @@ import app.storywire.playback.CarEntry
 
 internal fun carSearch(books: List<ListeningBook>, query: String) = entries(homeSearch(books, query))
 
+internal fun carQueue(books: List<ListeningBook>, current: String): List<CarEntry> {
+    val order = books.filter { it.queued != null }.sortedBy { it.queued }.map { it.item.id }
+    return entries(queueAfter(books, order, current))
+}
+
 private fun entries(rows: List<ListeningBook>) = rows.map {
     CarEntry("book/${it.item.id}", it.item.title, it.author, playable = true)
 }

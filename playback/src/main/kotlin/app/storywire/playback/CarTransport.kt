@@ -15,6 +15,7 @@ internal fun nextCarSpeed(current: Float) = playbackSpeedPresets.firstOrNull { i
     ?: playbackSpeedPresets.first()
 
 internal object CarCommands {
+    val nextBook = SessionCommand("app.storywire.CAR_NEXT_BOOK", Bundle.EMPTY)
     val speed = SessionCommand("app.storywire.CAR_SPEED", Bundle.EMPTY)
     val previous = SessionCommand("app.storywire.CAR_PREVIOUS_CHAPTER", Bundle.EMPTY)
     val next = SessionCommand("app.storywire.CAR_NEXT_CHAPTER", Bundle.EMPTY)
@@ -51,26 +52,46 @@ private fun Book.carSection(index: Int, offsetMs: Long): Pair<Int?, PlayerSectio
 
 internal data class CarDisplay(val title: String, val subtitle: String, val description: String?)
 
-internal fun Book.carDisplay(index: Int, offsetMs: Long, speed: Float): CarDisplay? {
+internal fun Book.carDisplay(
+    index: Int,
+    offsetMs: Long,
+    speed: Float,
+    finish: ((Long) -> String)? = null,
+    notice: String? = null,
+): CarDisplay? {
     if (index !in parts.indices) return null
     val rate = speed.takeIf { it.isFinite() && it > 0f } ?: 1f
-    val bookLeft = carTimeLeft(totalDurationMs, wholeBookPosition(index, offsetMs), rate)
+    val position = wholeBookPosition(index, offsetMs)
+    val bookLeft = carTimeLeft(totalDurationMs, position, rate)
+    val estimate = if (bookLeft != null && finish != null) {
+        "Ends " + finish(((totalDurationMs - position.coerceIn(0L, totalDurationMs)) / rate.toDouble()).toLong())
+    } else null
     val fields = buildList {
+        notice?.let { add(it) }
         if (rate != 1f) add("${rate.toString().removeSuffix(".0")}×")
         if (hasChapterNavigation() || chapters.isNotEmpty() && !hasFileChapters()) {
             val (marker, section) = carSection(index, offsetMs)
-            add(sectionTitle(index, marker))
-            carTimeLeft(section.durationMs, section.elapsedMs, rate)?.let { add(it) }
-            bookLeft?.let { add("Book: $it") }
+            val label = sectionTitle(index, marker)
+            val time = carTimeLeft(section.durationMs, section.elapsedMs, rate)?.replace(" min", "m")
+            // Keep the countdown visible even for long authored titles on the split dashboard.
+            if (label.length > 20 && time != null) add(time)
+            add(label)
+            if (label.length <= 20 && time != null) add(time)
+            if (estimate != null) add(estimate)
+            else bookLeft?.let { add("Book " + it.removeSuffix(" left").replace(" min", "m")) }
         } else {
             bookLeft?.let { add(it) }
-            author?.let { add(it) }
+            (estimate ?: author)?.let { add(it) }
         }
     }
     return CarDisplay(title, fields.joinToString(" · "), bookLeft)
 }
 
-internal fun carButtons(settings: TransportSettings, chapters: Boolean): List<CommandButton> {
+internal fun carButtons(
+    settings: TransportSettings,
+    chapters: Boolean,
+    hasNextBook: Boolean = false,
+): List<CommandButton> {
     fun skip(forward: Boolean, ms: Long): CommandButton {
         val icon = when (ms) {
             5_000L -> if (forward) CommandButton.ICON_SKIP_FORWARD_5 else CommandButton.ICON_SKIP_BACK_5
@@ -101,6 +122,7 @@ internal fun carButtons(settings: TransportSettings, chapters: Boolean): List<Co
         }
         add(extra(CommandButton.ICON_PLAYBACK_SPEED, "Playback speed", CarCommands.speed))
         add(extra(CommandButton.ICON_BOOKMARK_UNFILLED, "Bookmark", CarCommands.bookmark))
+        if (hasNextBook) add(extra(CommandButton.ICON_QUEUE_NEXT, "Next book", CarCommands.nextBook))
     }
 }
 

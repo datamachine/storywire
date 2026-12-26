@@ -26,10 +26,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import app.storywire.model.Book
-import app.storywire.model.BookMath
 import app.storywire.model.records.Bookmark
-import app.storywire.model.records.LayoutPart
-import app.storywire.model.records.MediaLayout
 import app.storywire.model.records.PositionResolution
 import app.storywire.model.records.PositionResolver
 import java.util.LinkedHashMap
@@ -92,14 +89,59 @@ class PlaybackService : MediaLibraryService() {
             playing = player.isPlaying,
             forward = forward,
         ) ?: return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+        return seekFromCar(player, book, target, "external_chapter")
+    }
+
+    private suspend fun seekFromCar(
+        player: RecordingPlayer,
+        book: Book,
+        target: PlayerSeek,
+        cause: String,
+    ): SessionResult {
         val request = RecordingSeekRequest.absolute(
             operationId = java.util.UUID.randomUUID().toString(),
             mediaItemIndex = target.partIndex ?: book.partIndexForPosition(target.positionMs),
             positionMs = if (target.partIndex != null) target.positionMs else book.offsetInPart(target.positionMs),
-            cause = "external_chapter",
+            cause = cause,
         )
         val result = player.recordedSeek(request) { activeCarBook(player) === book }
         return SessionResult(if (result.isSuccess) SessionResult.RESULT_SUCCESS else SessionError.ERROR_IO)
+    }
+
+    private val browserRows = CarBrowser()
+    private var showFinish = false
+    private var notice: String? = null
+    private var noticeJob: Job? = null
+
+    private fun showNotice(text: String) {
+        noticeJob?.cancel()
+        notice = text
+        updateDashboard()
+        noticeJob = serviceScope.launch {
+            delay(3_000L)
+            notice = null
+            updateDashboard()
+        }
+    }
+
+    private suspend fun nextCarBook(): SessionResult {
+        val player = recordingPlayer ?: return SessionResult(SessionError.ERROR_INVALID_STATE)
+        val active = activeCarBook(player) ?: return SessionResult(SessionError.ERROR_INVALID_STATE)
+        val id = browserRows.nextId(active) ?: return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+        val selection = withContext(Dispatchers.IO) { dependencies.carSelection(id) }
+            ?: return SessionResult(SessionError.ERROR_IO)
+        if (selection.book.id != id) return SessionResult(SessionError.ERROR_BAD_VALUE)
+        return withContext(Dispatchers.IO) {
+            transitionGuard.withTransition {
+                val valid = withContext(Dispatchers.Main.immediate) {
+                    activeCarBook(player) === active && browserRows.nextId(active) == id
+                }
+                if (!valid) return@withTransition SessionResult(SessionError.ERROR_INVALID_STATE)
+                loadBook(player, selection.book, selection.partIndex, selection.partOffsetMs, selection.speed, startPlaying = true)
+                dependencies.onPlaybackStopped()
+                SessionResult(SessionResult.RESULT_SUCCESS)
+            }
+        }
     }
 
     private val carConnected = MutableStateFlow(false)
@@ -136,13 +178,27 @@ class PlaybackService : MediaLibraryService() {
             do {
                 val player = recordingPlayer ?: return@launch
                 val book = if (carConnected.value) activeCarBook(player) else null
+                if (browserRows.book.value?.id != book?.id) {
+                    noticeJob?.cancel()
+                    notice = null
+                }
+                browserRows.book.value = book
                 carChapters.value = book?.hasChapterNavigation() == true
                 val display = book?.carDisplay(
                     player.currentMediaItemIndex, player.currentPosition, player.playbackParameters.speed,
+                    finish = if (showFinish) { remaining ->
+                        android.text.format.DateFormat.getTimeFormat(this@PlaybackService)
+                            .format(java.util.Date(System.currentTimeMillis() + remaining))
+                    } else null,
+                    notice = notice,
                 )
                 catalogPlayer.setDashboard(display)
-                if (display == null || !player.isPlaying) return@launch
-                delay(5_000L)
+                if (display == null) return@launch
+                when {
+                    player.isPlaying -> delay(5_000L)
+                    showFinish && book.totalDurationMs > 0 -> delay(60_000L)
+                    else -> return@launch
+                }
             } while (true)
         }
     }
@@ -297,11 +353,24 @@ class PlaybackService : MediaLibraryService() {
         val session = sessionBuilder.build()
         mediaSession = session
         serviceScope.launch {
+            browserRows.observe(dependencies) { folder, count ->
+                session.notifyChildrenChanged(folder, count, null)
+            }
+        }
+        serviceScope.launch {
+            dependencies.showFinishTimes().collect {
+                showFinish = it
+                if (carConnected.value) updateDashboard()
+            }
+        }
+        serviceScope.launch {
             carConnected.collectLatest { connected ->
                 updateDashboard()
                 if (connected) {
                     serviceScope.launch(Dispatchers.IO) { prepareCarResume() }
-                    combine(dependencies.transportChanges(), carChapters, ::carButtons).collect { buttons ->
+                    combine(
+                        dependencies.transportChanges(), carChapters, browserRows.hasNext, ::carButtons,
+                    ).collect { buttons ->
                         session.setMediaButtonPreferences(buttons)
                     }
                 } else {
@@ -465,7 +534,7 @@ class PlaybackService : MediaLibraryService() {
                 return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
             }
             return serviceScope.future {
-                val rows = if (parentId == carRoot.id) carFolders else {
+                val rows = if (parentId == carRoot.id) carFolders else browserRows.rows(parentId) ?: run {
                     val ready = withTimeoutOrNull(5_000L) { catalog.first { it.isNotEmpty() } }
                     ready?.get(parentId).orEmpty()
                 }
@@ -522,8 +591,9 @@ class PlaybackService : MediaLibraryService() {
             mediaId: String,
         ): ListenableFuture<LibraryResult<MediaItem>> {
             val row = if (!canBrowse(session, browser)) null else
-                (sequenceOf(carRoot) + carFolders.asSequence() + catalog.value.values.asSequence().flatten())
-                    .firstOrNull { it.id == mediaId }
+                browserRows.book.value?.let { browserRows.jump(mediaId, it)?.entry }
+                    ?: (sequenceOf(carRoot) + carFolders.asSequence() + catalog.value.values.asSequence().flatten())
+                        .firstOrNull { it.id == mediaId }
             return Futures.immediateFuture(
                 if (row == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
                 else LibraryResult.ofItem(row.mediaItem(artworkRoot), null),
@@ -542,6 +612,16 @@ class PlaybackService : MediaLibraryService() {
                 return Futures.immediateFailedFuture(IllegalArgumentException("Select one catalog book"))
             }
             val query = item.requestMetadata.searchQuery?.trim()
+            if (query == null && (item.mediaId.startsWith("chapter/") || item.mediaId.startsWith("bookmark/"))) {
+                return serviceScope.future {
+                    val player = requireNotNull(recordingPlayer)
+                    val book = requireNotNull(activeCarBook(player))
+                    val jump = requireNotNull(browserRows.jump(item.mediaId, book))
+                    val cause = if (item.mediaId.startsWith("chapter/")) "external_chapter" else "bookmark"
+                    check(seekFromCar(player, book, jump.target, cause).resultCode == SessionResult.RESULT_SUCCESS)
+                    MediaSession.MediaItemsWithStartPosition(listOf(catalogPlayer.handledSelection), 0, 0L)
+                }
+            }
             return selectBook(resume = query == "") {
                 val id = when {
                     query == null -> item.mediaId
@@ -625,6 +705,7 @@ class PlaybackService : MediaLibraryService() {
                 builder.setAvailablePlayerCommands(defaults.availablePlayerCommands.buildUpon()
                     .add(Player.COMMAND_SET_MEDIA_ITEM).remove(Player.COMMAND_CHANGE_MEDIA_ITEMS).build())
                 val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                    .add(CarCommands.nextBook)
                     .add(CarCommands.speed)
                     .add(CarCommands.bookmark)
                     .add(CarCommands.previous)
@@ -664,6 +745,15 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<SessionResult> {
             if (canBrowse(session, controller)) {
                 when (customCommand) {
+                    CarCommands.nextBook -> return serviceScope.future {
+                        try {
+                            nextCarBook()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            SessionResult(SessionError.ERROR_IO)
+                        }
+                    }
                     CarCommands.speed -> return serviceScope.future {
                         transitionGuard.withTransition {
                             val player = recordingPlayer ?: return@withTransition SessionResult(SessionError.ERROR_INVALID_STATE)
@@ -691,6 +781,7 @@ class PlaybackService : MediaLibraryService() {
                                 RecordingCommands.CAPTURE_BOOKMARK,
                                 RecordingCommands.captureBookmark(java.util.UUID.randomUUID().toString()),
                             )
+                            if (result.resultCode == SessionResult.RESULT_SUCCESS) showNotice("Bookmark saved")
                             SessionResult(result.resultCode)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -814,15 +905,7 @@ class PlaybackService : MediaLibraryService() {
                 ) {
                     return SessionResult(SessionError.ERROR_BAD_VALUE)
                 }
-                val layout = MediaLayout.fromParts(
-                    book.parts.map {
-                        LayoutPart(
-                            it.id,
-                            it.durationMs.takeUnless { duration -> duration == BookMath.UNKNOWN_DURATION_MS },
-                        )
-                    },
-                )
-                val resolved = PositionResolver.resolve(position, layout)
+                val resolved = PositionResolver.resolve(position, book.mediaLayout())
                 if (resolved !is PositionResolution.Resolved) {
                     return SessionResult(SessionError.ERROR_BAD_VALUE)
                 }
