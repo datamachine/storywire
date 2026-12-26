@@ -66,7 +66,7 @@ internal fun adjacentSpeedHundredths(current: Int, increase: Boolean): Int =
     if (increase) (current / SPEED_STEP + 1) * SPEED_STEP else (current - 1) / SPEED_STEP * SPEED_STEP
 
 internal val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2.0f)
-internal val SPEED_PRESETS = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+internal val SPEED_PRESETS = app.storywire.playback.playbackSpeedPresets
 internal val TIMER_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 60)
 
 internal fun chapterSheetInitialIndex(

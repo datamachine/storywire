@@ -9,7 +9,13 @@ import androidx.media3.session.SessionCommand
 import app.storywire.model.Book
 import app.storywire.model.TransportSettings
 
+val playbackSpeedPresets = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+
+internal fun nextCarSpeed(current: Float) = playbackSpeedPresets.firstOrNull { it > current }
+    ?: playbackSpeedPresets.first()
+
 internal object CarCommands {
+    val speed = SessionCommand("app.storywire.CAR_SPEED", Bundle.EMPTY)
     val previous = SessionCommand("app.storywire.CAR_PREVIOUS_CHAPTER", Bundle.EMPTY)
     val next = SessionCommand("app.storywire.CAR_NEXT_CHAPTER", Bundle.EMPTY)
     val bookmark = SessionCommand("app.storywire.CAR_BOOKMARK", Bundle.EMPTY)
@@ -22,6 +28,11 @@ internal fun Book.carChapterTarget(
     forward: Boolean,
 ): PlayerSeek? {
     if (!hasChapterNavigation() || index !in parts.indices) return null
+    val section = carSection(index, offsetMs).second
+    return if (forward) section.next else section.previousTarget(playing)
+}
+
+private fun Book.carSection(index: Int, offsetMs: Long): Pair<Int?, PlayerSection> {
     val position = wholeBookPosition(index, offsetMs)
     val state = PlaybackState.Idle.copy(
         currentPartIndex = index,
@@ -35,7 +46,28 @@ internal fun Book.carChapterTarget(
     } else {
         chapterSection(state, chapters)
     }
-    return if (forward) section.next else section.previousTarget(playing)
+    return state.currentChapterIndex to section
+}
+
+internal data class CarDisplay(val title: String, val subtitle: String, val description: String?)
+
+internal fun Book.carDisplay(index: Int, offsetMs: Long, speed: Float): CarDisplay? {
+    if (index !in parts.indices) return null
+    val rate = speed.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val bookLeft = carTimeLeft(totalDurationMs, wholeBookPosition(index, offsetMs), rate)
+    val fields = buildList {
+        if (rate != 1f) add("${rate.toString().removeSuffix(".0")}×")
+        if (hasChapterNavigation() || chapters.isNotEmpty() && !hasFileChapters()) {
+            val (marker, section) = carSection(index, offsetMs)
+            add(sectionTitle(index, marker))
+            carTimeLeft(section.durationMs, section.elapsedMs, rate)?.let { add(it) }
+            bookLeft?.let { add("Book: $it") }
+        } else {
+            bookLeft?.let { add(it) }
+            author?.let { add(it) }
+        }
+    }
+    return CarDisplay(title, fields.joinToString(" · "), bookLeft)
 }
 
 internal fun carButtons(settings: TransportSettings, chapters: Boolean): List<CommandButton> {
@@ -67,13 +99,14 @@ internal fun carButtons(settings: TransportSettings, chapters: Boolean): List<Co
             add(extra(CommandButton.ICON_PREVIOUS, "Previous chapter", CarCommands.previous))
             add(extra(CommandButton.ICON_NEXT, "Next chapter", CarCommands.next))
         }
+        add(extra(CommandButton.ICON_PLAYBACK_SPEED, "Playback speed", CarCommands.speed))
         add(extra(CommandButton.ICON_BOOKMARK_UNFILLED, "Bookmark", CarCommands.bookmark))
     }
 }
 
-internal fun carTimeLeft(durationMs: Long, positionMs: Long): String? {
+internal fun carTimeLeft(durationMs: Long, positionMs: Long, speed: Float = 1f): String? {
     if (durationMs <= 0L) return null
-    val remaining = durationMs - positionMs.coerceIn(0L, durationMs)
+    val remaining = ((durationMs - positionMs.coerceIn(0L, durationMs)) / speed.toDouble()).toLong()
     if (remaining == 0L) return "0 min left"
     if (remaining < 60_000L) return "<1 min left"
     val minutes = remaining / 60_000L

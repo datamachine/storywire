@@ -70,6 +70,8 @@ class StorywireApplication : Application(), PlaybackServiceDependencies {
 
     override suspend fun lastSelection() = container.lastSelection()
 
+    override suspend fun saveCarSpeed(bookId: String, speed: Float) = container.saveCarSpeed(bookId, speed)
+
     override suspend fun carSearch(query: String) = kotlinx.coroutines.withContext(Dispatchers.Default) {
         app.storywire.player.catalog.carSearch(carBooks.first(), query)
     }

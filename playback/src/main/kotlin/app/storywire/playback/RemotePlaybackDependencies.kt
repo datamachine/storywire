@@ -43,6 +43,7 @@ interface PlaybackServiceDependencies : PlaybackRecordDependencies {
     suspend fun carSelection(bookId: String): CarSelection? = null
     suspend fun lastSelection(): CarSelection? = null
     suspend fun carSearch(query: String): List<CarEntry> = emptyList()
+    suspend fun saveCarSpeed(bookId: String, speed: Float) {}
     fun transport(): TransportSettings = TransportSettings()
     fun transportChanges(): Flow<TransportSettings> = kotlinx.coroutines.flow.flowOf(transport())
     fun extendFromHeadset(): Boolean = false

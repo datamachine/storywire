@@ -137,14 +137,11 @@ class PlaybackService : MediaLibraryService() {
                 val player = recordingPlayer ?: return@launch
                 val book = if (carConnected.value) activeCarBook(player) else null
                 carChapters.value = book?.hasChapterNavigation() == true
-                val time = if (book != null) {
-                    carTimeLeft(
-                        durationMs = book.totalDurationMs,
-                        positionMs = book.wholeBookPosition(player.currentMediaItemIndex, player.currentPosition),
-                    )
-                } else null
-                catalogPlayer.setDashboardTime(time)
-                if (time == null || !player.isPlaying) return@launch
+                val display = book?.carDisplay(
+                    player.currentMediaItemIndex, player.currentPosition, player.playbackParameters.speed,
+                )
+                catalogPlayer.setDashboard(display)
+                if (display == null || !player.isPlaying) return@launch
                 delay(5_000L)
             } while (true)
         }
@@ -327,6 +324,7 @@ class PlaybackService : MediaLibraryService() {
                 if (!carConnected.value) return
                 val changed = events.containsAny(
                     Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
                     Player.EVENT_MEDIA_ITEM_TRANSITION,
                     Player.EVENT_POSITION_DISCONTINUITY,
                     Player.EVENT_MEDIA_METADATA_CHANGED,
@@ -627,6 +625,7 @@ class PlaybackService : MediaLibraryService() {
                 builder.setAvailablePlayerCommands(defaults.availablePlayerCommands.buildUpon()
                     .add(Player.COMMAND_SET_MEDIA_ITEM).remove(Player.COMMAND_CHANGE_MEDIA_ITEMS).build())
                 val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                    .add(CarCommands.speed)
                     .add(CarCommands.bookmark)
                     .add(CarCommands.previous)
                     .add(CarCommands.next)
@@ -665,6 +664,25 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<SessionResult> {
             if (canBrowse(session, controller)) {
                 when (customCommand) {
+                    CarCommands.speed -> return serviceScope.future {
+                        transitionGuard.withTransition {
+                            val player = recordingPlayer ?: return@withTransition SessionResult(SessionError.ERROR_INVALID_STATE)
+                            val book = activeCarBook(player) ?: return@withTransition SessionResult(SessionError.ERROR_INVALID_STATE)
+                            val speed = nextCarSpeed(player.playbackParameters.speed)
+                            try {
+                                dependencies.saveCarSpeed(book.id, speed)
+                                if (activeCarBook(player)?.id != book.id) {
+                                    return@withTransition SessionResult(SessionError.ERROR_INVALID_STATE)
+                                }
+                                player.setPlaybackSpeed(speed)
+                                SessionResult(SessionResult.RESULT_SUCCESS)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                SessionResult(SessionError.ERROR_IO)
+                            }
+                        }
+                    }
                     CarCommands.previous -> return serviceScope.future { moveChapter(forward = false) }
                     CarCommands.next -> return serviceScope.future { moveChapter(forward = true) }
                     CarCommands.bookmark -> return serviceScope.future {

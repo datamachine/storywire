@@ -331,9 +331,10 @@ On connection, Storywire keeps the current book. If the player is empty,
 it prepares the most recent available unfinished book at the saved position,
 respecting context rewind. Playback waits for a play request from you or the car.
 
-In the Maps dashboard and full player, the subtitle shows the time left in
-the whole book in audio minutes when the duration is known. The full player’s
-timeline shows the current file. The back and forward controls use your
+In the Maps dashboard and full player, the subtitle shows the current chapter
+or track, its remaining listening time and, when space permits, time left in
+the book. Times account for playback speed and appear only for known durations.
+The full player’s timeline shows the current file. Back and forward use your
 configured skip intervals, even across files. **Skip by time** still controls
 the headset keys independently.
 
@@ -341,7 +342,11 @@ The full player also offers **Previous chapter** and **Next chapter** for
 books with chapter markers or multiple files. Previous restarts the current
 chapter. Tap it again at the start or within the first second of playback
 to go back one chapter. Next moves to the next marker or file. Some hosts
-put chapter controls and **Bookmark** in the overflow menu.
+put chapter controls, **Playback speed** and **Bookmark** in the overflow menu.
+
+Tap **Playback speed** to cycle through 1×, 1.25×, 1.5×, 1.75× and 2×.
+The selection applies to the current book or its active bedtime speed
+override. The subtitle shows the rate when it differs from 1×.
 
 Voice search intents (`MEDIA_PLAY_FROM_SEARCH`)
 resume the last book when no query is given or start a unique matching title.

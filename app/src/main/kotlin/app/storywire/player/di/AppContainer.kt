@@ -412,13 +412,23 @@ class AppContainer(context: Context) {
         listening.settings.value.routine(id).takeIf { it.active() }?.speed
             ?: preferencesStore.books.speedOverride(id) ?: preferencesStore.defaultSpeed.first()
 
+    private fun updateRoutineSpeed(id: String, speed: Float?) {
+        listening.update { library ->
+            val controls = library.controls(id)
+            val routine = library.routine(id).copy(speed = speed)
+            library.changeBook(id) { it.copy(controls = controls.copy(routine = routine)) }
+        }
+    }
+
+    internal suspend fun saveCarSpeed(id: String, speed: Float) {
+        val routine = listening.settings.value.routine(id)
+        if (routine.active() && routine.speed != null) updateRoutineSpeed(id, speed)
+        else preferencesStore.books.setSpeed(id, speed)
+    }
+
     fun changeBookSpeed(id: String, speed: Float?) {
         if (bedtime.value?.speed != null) {
-            listening.update { library ->
-                val controls = library.controls(id)
-                val routine = library.routine(id).copy(speed = speed)
-                library.changeBook(id) { it.copy(controls = controls.copy(routine = routine)) }
-            }
+            updateRoutineSpeed(id, speed)
             return
         }
         updateBookPreferences {

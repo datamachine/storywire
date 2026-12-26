@@ -31,6 +31,39 @@ class CarTransportTest {
     )
 
     @Test
+    fun fourthMarkerKeepsAuthoredNumberAndBothTimesFollowSpeed() {
+        val marked = book.copy(
+            totalDurationMs = 900_000L,
+            parts = listOf(file.copy(durationMs = 900_000L)),
+            chapters = listOf("Prologue", "Author’s Note", "Intro", "Chapter 1", "Chapter 2").mapIndexed { i, name ->
+                Chapter("$i", name, i * 180_000L, (i + 1) * 180_000L)
+            },
+        )
+        assertEquals(
+            "1.5× · Chapter 1 · 2 min left · Book: 4 min left",
+            marked.carDisplay(0, 540_000L, 1.5f)?.subtitle,
+        )
+        assertEquals("Intro · <1 min left · Book: 6 min left", marked.carDisplay(0, 539_999L, 1f)?.subtitle)
+    }
+
+    @Test
+    fun unnamedFilesUseTrackNumbersAndDoNotGuessUnknownTime() {
+        val files = book.copy(
+            totalDurationMs = -1L,
+            parts = listOf(file, file.copy(id = "b", title = "02.mp3", index = 1, durationMs = -1L)),
+        )
+        assertEquals("Track 2 of 2", files.carDisplay(1, 100L, 1f)?.subtitle)
+        assertEquals("1 min left", book.carDisplay(0, 0L, 1f)?.subtitle)
+    }
+
+    @Test
+    fun speedCyclesFromCustomValuesAndWraps() {
+        assertEquals(1.25f, nextCarSpeed(1.1f))
+        assertEquals(1.5f, nextCarSpeed(1.25f))
+        assertEquals(1f, nextCarSpeed(2f))
+    }
+
+    @Test
     fun embeddedMarkersSupportRestartQuickPreviousAndNextWithoutWrapping() {
         val marked = book.copy(chapters = listOf(
             Chapter("a", "A", 0L, 12_000L),

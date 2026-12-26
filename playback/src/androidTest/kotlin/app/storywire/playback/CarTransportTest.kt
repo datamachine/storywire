@@ -13,7 +13,7 @@ class CarTransportTest {
     fun chapterActionsFollowTheTimedSkipsAndKeepBookmarkAvailable() {
         val buttons = carButtons(TransportSettings(), chapters = true)
         assertEquals(
-            listOf(CarCommands.previous, CarCommands.next, CarCommands.bookmark),
+            listOf(CarCommands.previous, CarCommands.next, CarCommands.speed, CarCommands.bookmark),
             buttons.drop(2).map { it.sessionCommand },
         )
         buttons.drop(2).forEach { assertEquals(CommandButton.SLOT_OVERFLOW, it.slots[0]) }
@@ -21,7 +21,7 @@ class CarTransportTest {
 
     @Test
     fun primaryButtonsSeekByConfiguredTimeEvenWhenHeadsetKeysChangeParts() {
-        val (back, forward, save) = carButtons(
+        val (back, forward, speed, save) = carButtons(
             TransportSettings(backMs = 15_000L, forwardMs = 30_000L, skipInsteadOfParts = false),
             chapters = false,
         )
@@ -31,6 +31,7 @@ class CarTransportTest {
         assertEquals(CommandButton.SLOT_FORWARD, forward.slots[0])
         assertEquals(Player.COMMAND_SEEK_FORWARD, forward.playerCommand)
         assertEquals(CommandButton.ICON_SKIP_FORWARD_30, forward.icon)
+        assertEquals(CarCommands.speed, speed.sessionCommand)
         assertEquals(CarCommands.bookmark, save.sessionCommand)
         assertEquals(CommandButton.SLOT_OVERFLOW, save.slots[0])
     }
