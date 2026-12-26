@@ -1,6 +1,6 @@
 package app.storywire.player.ui.player
 
-import app.storywire.player.ui.hasFileChapters
+import app.storywire.playback.hasFileChapters
 import app.storywire.player.ui.listeningChapters
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

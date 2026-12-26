@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import app.storywire.player.ui.components.PrimaryAction
 import app.storywire.player.ui.components.SecondaryAction
 import app.storywire.player.ui.formatTime
-import app.storywire.player.ui.hasFileChapters
+import app.storywire.playback.hasFileChapters
 import app.storywire.data.local.SleepPosition
 import app.storywire.data.local.SleepRecovery
 import app.storywire.model.BookMath

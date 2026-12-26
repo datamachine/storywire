@@ -264,10 +264,11 @@ fun PlayerScreen(
                     onRetry = container.playbackController::retry,
                     onPlayPause = container.playbackController::playPause,
                     onSeek = { target, cause ->
-                        if (target.partIndex == null) {
+                        val partIndex = target.partIndex
+                        if (partIndex == null) {
                             container.playbackController.seekTo(target.positionMs, cause)
                         } else {
-                            container.playbackController.seekToPart(target.partIndex, target.positionMs, cause)
+                            container.playbackController.seekToPart(partIndex, target.positionMs, cause)
                         }
                     },
                     onSkip = container.playbackController::skip,

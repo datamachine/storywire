@@ -2,20 +2,7 @@ package app.storywire.player.ui
 
 import app.storywire.model.Book
 import app.storywire.model.Chapter
-
-// File-backed chapters need direct index seeks even when earlier durations are unknown.
-internal fun Book.hasFileChapters(): Boolean {
-    if (chapters.isEmpty()) return true
-    if (parts.size < 2 || chapters.size != parts.size) return false
-    var start = 0L
-    return parts.indices.all { index ->
-        val part = parts[index]
-        val chapter = chapters[index]
-        val matches = chapter.startMs == start && chapter.title == part.title
-        start += part.durationMs.coerceAtLeast(0L)
-        matches
-    }
-}
+import app.storywire.playback.hasFileChapters
 
 internal val Book.hasChapterList: Boolean
     get() = (if (chapters.isEmpty()) parts.size else chapters.size) > 1

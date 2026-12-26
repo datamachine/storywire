@@ -1,5 +1,8 @@
 package app.storywire.player.ui.player
 
+import app.storywire.playback.PlayerSeek
+import app.storywire.playback.chapterSection
+import app.storywire.playback.partSection
 import app.storywire.model.Chapter
 import app.storywire.playback.PlaybackState
 import org.junit.Assert.assertEquals

@@ -1,7 +1,7 @@
 package app.storywire.player.ui.details
 
 import app.storywire.player.ui.hasChapterList
-import app.storywire.player.ui.hasFileChapters
+import app.storywire.playback.hasFileChapters
 import app.storywire.player.ui.listeningChapters
 import app.storywire.player.catalog.ListeningCatalog
 import app.storywire.player.catalog.BookView

@@ -1,7 +1,11 @@
 package app.storywire.player.ui.player
 
+import app.storywire.playback.PlayerSeek
+import app.storywire.playback.chapterSection
+import app.storywire.playback.partSection
+import app.storywire.playback.hasChapterNavigation
 import app.storywire.player.ui.hasChapterList
-import app.storywire.player.ui.hasFileChapters
+import app.storywire.playback.hasFileChapters
 import app.storywire.player.ui.listeningChapters
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
@@ -107,7 +111,7 @@ internal fun PlayerContent(
     var scrubPosition by remember(book.id, section.start) { mutableStateOf<Float?>(null) }
     val shownPosition = scrubPosition?.toLong() ?: section.elapsedMs
     val showChapters = book.hasChapterList
-    val showNavigation = showChapters || (book.chapters.firstOrNull()?.startMs ?: 0L) > 0L
+    val showNavigation = book.hasChapterNavigation()
     val unit = if (showNavigation) "Chapter" else "Book"
     val previousTarget = section.previousTarget(state.isPlaying)
     val locationLabel = if (!showChapters) "" else if (useParts) {

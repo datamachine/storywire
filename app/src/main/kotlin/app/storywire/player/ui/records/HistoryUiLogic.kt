@@ -2,7 +2,7 @@ package app.storywire.player.ui.records
 
 import app.storywire.player.ui.formatTime
 import app.storywire.model.Book
-import app.storywire.player.ui.hasFileChapters
+import app.storywire.playback.hasFileChapters
 import app.storywire.model.records.EventKind
 import app.storywire.model.records.HistoryEvent
 import app.storywire.model.records.HistorySession
