@@ -183,7 +183,7 @@ class PlaybackService : MediaLibraryService() {
         val renderers = NarrationRenderers(this)
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory)
-                .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(5)))
+                .setLoadErrorHandlingPolicy(StreamRetryPolicy { remotePlayback != null }))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
                 /* handleAudioFocus = */ true,
@@ -960,12 +960,6 @@ class PlaybackService : MediaLibraryService() {
         val expectedCatalogBookId = expected.catalogBookId ?: return
         val player = exoPlayer ?: return
         val recording = recordingPlayer ?: return
-        // The listener is invoked on the player's application looper, so capture these values
-        // before moving the transition body off that looper for teardown-safe cancellation.
-        val partIndex = player.currentMediaItemIndex.coerceAtLeast(0)
-        val partOffsetMs = player.currentPosition.coerceAtLeast(0L)
-        val speed = player.playbackParameters.speed
-        val startPlaying = player.playWhenReady
         serviceScope.launch {
             withContext(Dispatchers.IO) {
                 transitionGuard.withTransitionIfActive {
@@ -987,33 +981,43 @@ class PlaybackService : MediaLibraryService() {
                             return@withTransitionIfActive
                         }
                         val resolved = resolver.openBook(requireNotNull(book.sourceRef))
+                        openedSession = resolved
                         require(resolved.book == book.sourceRef) { "Remote playback returned a different book" }
                         require(resolved.parts.isNotEmpty()) { "Remote playback returned no parts" }
-                        openedSession = resolved
+                        // Respect pauses and seeks made while the remote session was reopening.
+                        val (snapshot, speed) = withContext(Dispatchers.Main.immediate) {
+                            requireNotNull(recording.captureSnapshot()) to player.playbackParameters.speed
+                        }
+                        require(snapshot.catalogBookId == expectedCatalogBookId)
                         transitionGuard.checkActive()
                         remotePlayback = RemoteSessionIdentity(resolver, resolved, book.id)
                         recording.replacePlaylist(
                             MediaItems.forResolvedSession(book.forMediaSession(), resolved),
-                            partIndex.coerceIn(0, resolved.parts.lastIndex),
-                            partOffsetMs,
+                            snapshot.mediaItemIndex.coerceIn(0, resolved.parts.lastIndex),
+                            snapshot.offsetMs,
                             speed,
-                            startPlaying,
+                            startPlaying = snapshot.playWhenReady,
                         )
                         transitionGuard.checkActive()
                         if (!expected.matchesCurrent(remotePlayback)) {
                             runCatching { resolver.closeSession(expected.session) }
                         }
                         openedSession = null
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
                         openedSession?.let { session ->
                             remotePlayback = expected
-                            runCatching { resolver.closeSession(session) }
+                            withContext(kotlinx.coroutines.NonCancellable) {
+                                runCatching { resolver.closeSession(session) }
+                            }
                         }
+                        if (error is CancellationException) throw error
                         // Keep the current identity and playlist in place; pause so the caller can
                         // retry recovery without ever installing a mismatched source.
                         if (!transitionGuard.isTeardownStarted()) {
                             Handler(player.applicationLooper).post {
-                                if (!transitionGuard.isTeardownStarted()) player.playWhenReady = false
+                                if (!transitionGuard.isTeardownStarted() && expected.matchesCurrent(remotePlayback)) {
+                                    player.playWhenReady = false
+                                }
                             }
                         }
                     } finally {

@@ -30,3 +30,4 @@ These checks need Android Auto support. Use a parked vehicle or a desktop head u
 - Launch Storywire from the car with the phone locked and offline. Browse downloaded books and resume the current title.
 - Pause, resume, and skip across a part boundary using car controls. Check the title, artwork, and elapsed position.
 - Disconnect and reconnect the head unit. Confirm the phone and car agree on the active book and position and only one player is audible.
+- Interrupt an undownloaded stream, seek past the buffer and restore connectivity. Check the position and speed. Repeat with a pause during the interruption and confirm playback stays paused.

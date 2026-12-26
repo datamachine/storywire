@@ -348,6 +348,10 @@ Tap **Playback speed** to cycle through 1×, 1.25×, 1.5×, 1.75× and 2×.
 The selection applies to the current book or its active bedtime speed
 override. The subtitle shows the rate when it differs from 1×.
 
+During short network interruptions, Storywire retries the current stream
+automatically. If the server stays unreachable, open **Downloads** to
+choose a verified offline copy.
+
 Voice search intents (`MEDIA_PLAY_FROM_SEARCH`)
 resume the last book when no query is given or start a unique matching title.
 The phone manages playback and downloads.
