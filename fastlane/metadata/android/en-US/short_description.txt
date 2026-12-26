@@ -1,1 +1,1 @@
-Listen to audiobooks from local files, Plex and Audiobookshelf
+Open-source offline audiobook player for local files, Plex & Audiobookshelf

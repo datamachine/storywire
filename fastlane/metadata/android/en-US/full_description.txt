@@ -1,9 +1,26 @@
-Storywire is a full-featured audiobook player for Android. Bring together the books on your phone and the ones on your own Plex or Audiobookshelf server in one library.
+Storywire is a private, local-first, open-source audiobook player for Android. Bring your audiobooks together from your phone, a Plex server, and an Audiobookshelf server in one library, keep listening offline, and keep your progress, notes, and history on your device.
 
-Start with a folder on your device, no account required. If you host your own collection, stream books from your server or download them for offline listening. You can use both sources side by side.
+Your books, one library
+• Local files: open MP3, M4A, M4B, AAC, OGG, OPUS, FLAC, or WAV files or folders directly from your device. No account required.
+• Plex: connect your Plex account, choose the music libraries that hold your audiobooks, and stream or download from your own server.
+• Audiobookshelf: sign in to your self-hosted server and browse your libraries.
+Search across every source by title, author, narrator, series, genre, collection, tag, or year. Browse by directory, author, narrator, or series, create smart shelves, compare editions, and let Home suggest your next listen.
 
-Browse by author, narrator or series, and explore your next read while the current one plays. Adjust the narration speed, jump between chapters, save favorite passages and set a sleep timer. Storywire remembers where you left off in each book.
+Made for long listening
+• Seamless whole-book playback across file and chapter boundaries, with embedded M4B and ID3 chapter markers.
+• Adjust speed from 0.25× to 4× in fine steps, with per-book overrides and finish-time estimates.
+• Shape the sound with listening profiles for bedtime, driving, study, and one-earbud listening: speech clarity, volume leveling, silence shortening, mono downmix, and gain control.
+• Fall asleep with a sleep timer that can stop at the end of a chapter or after a set time, extend by shaking your phone, and resume within 30 seconds. Bedtime defaults can lower brightness, volume, and speed on a schedule.
+• Recover your place with instant Undo after a skip, automatic context rewind after a break, saved positions, and 12-second previews from your listening history.
+• Keep a spoiler-safe story notebook: anchor character, place, and plot notes to a time, jump back to them, and hide notes from later in the book until you choose to reveal them.
 
-Your bookmarks, notes and listening history stay on your device. You can export them for backup and choose whether to sync playback progress with Audiobookshelf.
+Offline when you need it
+Download books while connected, track transfer progress, and listen without a network. Downloads wait for Wi-Fi by default, resume after interruptions, and are verified with SHA-256 checksums so you know every part is ready. If a download finishes while you are streaming, playback hands off to the local files at the same position without a restart. Use Check travel readiness to see verified listening time, storage use, chapter and cover availability, and repair damaged downloads in one tap. Queue books in Listen Later, download ahead automatically, set an offline storage budget, and clean up finished downloads when you choose.
+
+Listen your way
+Connect headsets and use Android Auto with Continue Listening, Downloads, Listen Later, Favorites, and more. Add the home-screen widget for playback, bookmarks, and a quick sleep timer. Resume on Bluetooth when your audio device reconnects.
+
+Private, portable, and open source
+No Storywire account, no ads, and no cloud service. Your listening positions, bookmarks, story notes, shelves, ratings, reviews, listening history, and profiles stay on your device. Server credentials are encrypted with Android Keystore and are never included in backups or playback URLs. Back up or move your records with a full ZIP backup or a portable JSON export. For Audiobookshelf connections, you can opt in to two-way progress sync with your own server; Storywire asks before moving a conflicting position. Storywire is open source under the Apache 2.0 license, and release builds are reproducible so you can verify that published binaries match the source code.
 
 Plex is an optional proprietary service.
