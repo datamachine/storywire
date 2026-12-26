@@ -1,0 +1,3 @@
+Android Auto now lets you search your library, browse chapters and bookmarks, change speed, and play the next book in Listen Later. See cover art, chapter time remaining and optional finish times. Resume your last book when you reconnect.
+
+Storywire keeps chapter names as written, even when an introduction comes before Chapter 1. Recently Added includes local imports, and streaming recovers more reliably after brief network interruptions.
