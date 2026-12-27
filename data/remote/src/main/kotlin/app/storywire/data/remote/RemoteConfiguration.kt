@@ -26,6 +26,7 @@ data class RemoteConnectionConfig(
     val enabledLibraryIds: Set<String> = emptySet(),
     val cleartextAcknowledged: Boolean = false,
     val syncProgress: Boolean = false,
+    val plexConnections: List<PlexServerConnection> = emptyList(),
 )
 
 /** The single versioned document persisted by [ConnectionStore]. */

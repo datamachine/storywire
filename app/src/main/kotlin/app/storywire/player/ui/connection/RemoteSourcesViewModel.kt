@@ -2,6 +2,7 @@ package app.storywire.player.ui.connection
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.storywire.data.remote.secureConnections
 import app.storywire.player.di.RemoteConnectionAuthState
 import app.storywire.player.di.RemoteConnectionState
 import app.storywire.player.di.RemoteConnectionStatus
@@ -24,7 +25,7 @@ private class NoPlexServers : Exception()
 
 data class PlexAuthorizationRequest(val url: String)
 
-data class PlexSourceServer(val name: String, val machineIdentifier: String, val endpoint: String)
+data class PlexSourceServer(val name: String, val machineIdentifier: String)
 
 interface RemoteSourcesGateway {
     val connections: StateFlow<RemoteConnectionState>
@@ -61,17 +62,15 @@ class RegistryRemoteSourcesGateway(private val registry: RemoteConnectionRegistr
     override suspend fun completePlexAuthorization(): Result<List<PlexSourceServer>> =
         registry.completePlexAuthorization().mapCatching { servers ->
             if (servers == null) return@mapCatching emptyList()
-            servers.mapNotNull { server ->
-                server.connections.firstOrNull { !it.relay }?.let { endpoint ->
-                    PlexSourceServer(server.name, server.machineIdentifier, endpoint.uri)
-                }
+            servers.filter { it.secureConnections.isNotEmpty() }.map { server ->
+                PlexSourceServer(server.name, server.machineIdentifier)
             }.ifEmpty { throw NoPlexServers() }
         }
 
     override suspend fun cancelPlexAuthorization(): Result<Unit> = registry.cancelPlexAuthorization()
 
     override suspend fun selectPlexServer(server: PlexSourceServer): Result<Unit> =
-        registry.addPlexServer(server.machineIdentifier, server.endpoint)
+        registry.addPlexServer(server.machineIdentifier)
 
     override suspend fun setLibraryEnabled(connectionId: String, libraryId: String, enabled: Boolean): Result<Unit> {
         val status = registry.state.value.connections.firstOrNull { it.config.connectionId == connectionId }
@@ -175,7 +174,7 @@ class RemoteSourcesViewModel(
                         _state.value = _state.value.copy(
                             addMode = null,
                             errorMessage = if (error is NoPlexServers) {
-                                "Signed in, but no directly accessible Plex servers were found."
+                                "Signed in, but no Plex servers with a secure address were found."
                             } else "Plex sign-in could not finish. Tap Add Plex to try again.",
                         )
                         gateway.cancelPlexAuthorization()

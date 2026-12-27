@@ -265,6 +265,10 @@ class ConnectionStore(
                 require(connection.provider != RemoteProvider.PLEX || !connection.serverIdentity.isNullOrBlank()) {
                     "Plex server identity must not be blank"
                 }
+                connection.plexConnections.forEach { endpoint ->
+                    require(connection.provider == RemoteProvider.PLEX)
+                    require(!ServerAddress.parse(endpoint.uri).isCleartext)
+                }
                 ServerAddress.parse(connection.address)
                     .requireCleartextAcknowledgement(connection.cleartextAcknowledged)
             }

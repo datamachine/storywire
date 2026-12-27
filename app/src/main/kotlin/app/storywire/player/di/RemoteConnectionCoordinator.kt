@@ -8,8 +8,11 @@ import app.storywire.data.remote.RemoteUnsupportedPlaybackException
 import java.io.IOException
 import javax.net.ssl.SSLException
 
+internal class PlexAddressUnavailable : Exception()
+
 /** User-safe messages shared by independently managed remote connections. */
 internal fun remoteConnectionErrorMessage(error: Throwable?): String = when (error) {
+    is PlexAddressUnavailable -> "Couldn’t reach the saved Plex address. Tap Add Plex and select the same server to update its addresses."
     is NotAuthenticatedException -> "We couldn't sign you in. Check your username and password."
     is RemoteHttpException -> when (error.statusCode) {
         401, 403 -> "We couldn't sign you in. Check your username and password."

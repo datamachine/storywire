@@ -25,7 +25,10 @@ import app.storywire.data.remote.ServerAddress
 import app.storywire.data.remote.TokenCoordinator
 import app.storywire.data.remote.createPlexAdapterEntry
 import app.storywire.data.remote.credentialAvailability
+import app.storywire.data.remote.discoverLibraries
+import app.storywire.data.remote.discoverPlexLibraries
 import app.storywire.data.remote.savePlexAccessToken
+import app.storywire.data.remote.secureConnections
 import app.storywire.model.Book
 import app.storywire.model.records.RecordsRepository
 import app.storywire.model.source.RemoteLibraryKey
@@ -213,38 +216,38 @@ class RemoteConnectionRegistry(
         }
     }
 
-    suspend fun addPlexServer(machineIdentifier: String, endpoint: String): Result<Unit> = operations.withLock {
-        val pending = pendingPlex ?: return@withLock Result.failure(IllegalStateException("Authorize Plex before selecting a server"))
-        val server = pending.servers.firstOrNull { it.machineIdentifier == machineIdentifier }
-            ?: return@withLock Result.failure(IllegalArgumentException("Selected Plex server is no longer available"))
-        if (endpoint !in server.connections.map { it.uri }) return@withLock Result.failure(IllegalArgumentException("Selected Plex endpoint is not trusted"))
-        try {
-            val address = ServerAddress.parse(endpoint)
-            val existing = _state.value.connections.map { it.config }.firstOrNull {
-                it.provider == RemoteProvider.PLEX && it.serverIdentity == server.machineIdentifier
-            }
-            val id = existing?.connectionId ?: UUID.randomUUID().toString()
-            val ref = existing?.credentialRef ?: "credential:$id"
-            savePlexAccessToken(credentials, ref, server.accessToken)
-            val config = RemoteConnectionConfig(
-                connectionId = id,
-                provider = RemoteProvider.PLEX,
-                displayName = existing?.displayName ?: server.name,
-                address = address.baseUrl,
-                userId = "plex:${server.machineIdentifier}",
-                enabledLibraryIds = existing?.enabledLibraryIds.orEmpty(),
-                serverIdentity = server.machineIdentifier,
-                credentialRef = ref,
-            )
-            store.upsert(config)
-            install(config)
-            onAuthenticated(SourceAccount(config.connectionId, config.userId))
-            val found = libraries(config.connectionId).getOrThrow()
-            val initial = initialPlexLibrary(existing != null, found)
-            if (initial != null) {
-                val enabled = config.copy(enabledLibraryIds = setOf(initial.id))
-                store.upsert(enabled)
-                updateStatus(id) { it.copy(config = enabled) }
+    suspend fun addPlexServer(machineIdentifier: String): Result<Unit> {
+        fun existingServer() = state.value.connections.firstOrNull {
+            it.config.provider == RemoteProvider.PLEX && it.config.serverIdentity == machineIdentifier
+        }
+        val (pending, previous) = operations.withLock { pendingPlex to existingServer() }
+        val server = pending?.servers?.firstOrNull { it.machineIdentifier == machineIdentifier }
+            ?: return Result.failure(IllegalArgumentException("Selected Plex server is no longer available"))
+        return try {
+            val discovery = server.discoverLibraries(plexClientIdentifier())
+            operations.withLock {
+                check(pendingPlex === pending && existingServer() === previous) { "Plex selection changed during discovery" }
+                val existing = previous?.config
+                val id = existing?.connectionId ?: UUID.randomUUID().toString()
+                val ref = existing?.credentialRef ?: "credential:$id"
+                check(id !in retiring) { "Remote connection is retiring" }
+                val initial = initialPlexLibrary(existing != null, discovery.libraries)
+                savePlexAccessToken(credentials, ref, server.accessToken)
+                val config = RemoteConnectionConfig(
+                    connectionId = id,
+                    provider = RemoteProvider.PLEX,
+                    displayName = existing?.displayName ?: server.name,
+                    address = discovery.address,
+                    plexConnections = server.secureConnections,
+                    userId = "plex:${server.machineIdentifier}",
+                    enabledLibraryIds = existing?.enabledLibraryIds ?: setOfNotNull(initial?.id),
+                    serverIdentity = server.machineIdentifier,
+                    credentialRef = ref,
+                )
+                store.upsert(config)
+                install(config, libraries = discovery.libraries)
+                onAuthenticated(SourceAccount(config.connectionId, config.userId))
+                pendingPlex = null
             }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
@@ -270,19 +273,65 @@ class RemoteConnectionRegistry(
         } catch (error: Exception) { Result.failure(error) }
     }
 
-    suspend fun reconnect(connectionId: String): Result<Unit> = operations.withLock {
-        if (connectionId in retiring) return@withLock Result.failure(IllegalStateException("Remote connection is retiring"))
-        val config = _state.value.connections.firstOrNull { it.config.connectionId == connectionId }?.config
-            ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
-        try {
-            install(config)
-            libraries(connectionId)
-            Result.success(Unit)
+    suspend fun reconnect(connectionId: String): Result<Unit> {
+        val status = state.value.connections.firstOrNull { it.config.connectionId == connectionId }
+            ?: return Result.failure(IllegalArgumentException("Unknown remote connection"))
+        if (status.config.provider == RemoteProvider.PLEX) {
+            return discoverPlex(status, reconnect = true).map { }
+        }
+        return operations.withLock {
+            val config = state.value.connections.firstOrNull { it.config.connectionId == connectionId }?.config
+                ?: return@withLock Result.failure(IllegalArgumentException("Unknown remote connection"))
+            if (connectionId in retiring) return@withLock Result.failure(IllegalStateException("Remote connection is retiring"))
+            try {
+                install(config)
+                libraries(connectionId)
+                Result.success(Unit)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                updateStatus(connectionId) { it.copy(authState = RemoteConnectionAuthState.ERROR, lastError = error.safeMessage()) }
+                Result.failure(error)
+            }
+        }
+    }
+
+    private suspend fun discoverPlex(
+        status: RemoteConnectionStatus,
+        reconnect: Boolean,
+    ): Result<List<SourceLibrary>> {
+        val config = status.config
+        val id = config.connectionId
+        fun isCurrent() = id !in retiring && state.value.connections.any { it === status }
+        return try {
+            val credential = operations.withLock {
+                check(isCurrent()) { "Remote connection changed before discovery" }
+                credentials.read(config.credentialRef)
+            }
+            val discovery = config.discoverPlexLibraries(credential, plexClientIdentifier())
+            operations.withLock {
+                check(isCurrent()) { "Remote connection changed during discovery" }
+                val updated = config.copy(address = discovery.address)
+                if (updated != config) store.upsert(updated)
+                if (updated != config || reconnect) {
+                    install(updated, libraries = discovery.libraries)
+                } else {
+                    updateStatus(id) { it.copy(discoveredLibraries = discovery.libraries) }
+                }
+            }
+            Result.success(discovery.libraries)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            updateStatus(connectionId) { it.copy(authState = RemoteConnectionAuthState.ERROR, lastError = error.safeMessage()) }
-            Result.failure(error)
+            val failure = if (config.plexConnections.isEmpty() && error is java.io.IOException) {
+                PlexAddressUnavailable()
+            } else error
+            operations.withLock {
+                if (reconnect && isCurrent()) {
+                    updateStatus(id) { it.copy(authState = RemoteConnectionAuthState.ERROR, lastError = failure.safeMessage()) }
+                }
+            }
+            Result.failure(failure)
         }
     }
 
@@ -475,8 +524,14 @@ class RemoteConnectionRegistry(
         }
     }
 
-    override suspend fun libraries(connectionId: String): Result<List<SourceLibrary>> = router.libraries(connectionId).also { result ->
-        result.getOrNull()?.let { libraries -> updateStatus(connectionId) { it.copy(discoveredLibraries = libraries) } }
+    override suspend fun libraries(connectionId: String): Result<List<SourceLibrary>> {
+        val status = state.value.connections.firstOrNull { it.config.connectionId == connectionId }
+        if (status != null && status.config.provider == RemoteProvider.PLEX) {
+            return discoverPlex(status, reconnect = false)
+        }
+        return router.libraries(connectionId).also { result ->
+            result.getOrNull()?.let { libraries -> updateStatus(connectionId) { it.copy(discoveredLibraries = libraries) } }
+        }
     }
     override suspend fun books(account: SourceAccount, libraryId: String, page: Int): Result<SourcePage> = router.books(account, libraryId, page)
     override suspend fun cover(ref: SourceBookRef): Result<String?> {
@@ -543,7 +598,11 @@ class RemoteConnectionRegistry(
         }
     }
 
-    private suspend fun install(config: RemoteConnectionConfig, credential: ProviderCredential? = null) {
+    private suspend fun install(
+        config: RemoteConnectionConfig,
+        credential: ProviderCredential? = null,
+        libraries: List<SourceLibrary> = emptyList(),
+    ) {
         check(config.connectionId !in retiring) { "Remote connection is retiring" }
         val built = buildAdapter(config, credential)
         val adapter = built.adapter
@@ -557,7 +616,7 @@ class RemoteConnectionRegistry(
         router.install(adapter, lifecycleJob)
         entries[config.connectionId] = RegistryEntry(config, adapter, lifecycleJob, built.cleanup)
         val retained = _state.value.connections.filterNot { it.config.connectionId == config.connectionId }
-        publish(retained + RemoteConnectionStatus(config, RemoteConnectionAuthState.CONNECTED))
+        publish(retained + RemoteConnectionStatus(config, RemoteConnectionAuthState.CONNECTED, discoveredLibraries = libraries))
         allowRefreshesForAccount(config.connectionId)
     }
 

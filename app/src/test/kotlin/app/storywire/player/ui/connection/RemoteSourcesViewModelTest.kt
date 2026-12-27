@@ -127,7 +127,7 @@ class RemoteSourcesViewModelTest {
     @Test
     fun selectingOneServerClosesPickerAndShowsLibrarySelection() = runTest {
         val gateway = FakeGateway(connectedState())
-        val servers = listOf(PlexSourceServer("First", "1", "https://one"), PlexSourceServer("Second", "2", "https://two"))
+        val servers = listOf(PlexSourceServer("First", "1"), PlexSourceServer("Second", "2"))
         gateway.servers = servers
         val vm = RemoteSourcesViewModel(gateway, FakePlexAuthorizationLauncher())
         vm.startPlex()

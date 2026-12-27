@@ -18,6 +18,13 @@ automatically. Plex music albums represent books and tracks represent audio file
 You can enable more than one server. The source name distinguishes titles with
 the same name.
 
+When you select a Plex server, Storywire checks its secure addresses for a
+library response. It tries local and direct connections first and can use a
+Plex relay. After changing networks, use **Reconnect** in **Manage remote
+sources** to try the saved addresses again. If you connected with an older
+version or the server address changed, choose **Add Plex** and select the same
+server to update its addresses. Your enabled libraries stay selected.
+
 If a library appears empty, check the account, server and enabled libraries.
 Clear search, select **Titles** and reset the playback filter to **All books**.
 Use Refresh while connected. A server address must be reachable from the phone.

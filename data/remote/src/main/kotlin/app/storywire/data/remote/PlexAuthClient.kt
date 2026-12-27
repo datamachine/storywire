@@ -34,6 +34,7 @@ class PlexServerResource(
     override fun toString() = "PlexServerResource(name=$name, machineIdentifier=$machineIdentifier, accessToken=<redacted>)"
 }
 
+@Serializable
 data class PlexServerConnection(val uri: String, val local: Boolean, val relay: Boolean)
 
 /** Traditional strong-PIN flow documented by Plex; the account token never visits server resources. */

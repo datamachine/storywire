@@ -40,7 +40,7 @@ data class PlexTrack(
     val mediaPartId: String,
 )
 
-@Serializable internal data class PlexEnvelope(val MediaContainer: PlexContainer = PlexContainer())
+@Serializable internal data class PlexEnvelope(val MediaContainer: PlexContainer)
 @Serializable internal data class PlexContainer(
     val size: Int? = null,
     val totalSize: Int? = null,
