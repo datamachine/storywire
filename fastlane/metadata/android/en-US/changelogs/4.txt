@@ -1,0 +1,3 @@
+Storywire now checks secure local, remote and relay addresses when connecting to Plex. Reconnect tries the saved addresses again when you change networks and reports when none work.
+
+If you set up Plex in an earlier version and cannot reach it away from home, choose Add Plex and select the same server once to update its addresses. Your enabled libraries stay selected.
