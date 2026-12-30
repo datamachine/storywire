@@ -59,6 +59,8 @@ class LocalLibraryRepository(
     fun observeSourceBookIds(connectionId: String): Flow<Set<String>> =
         dao.observeSourceBookIds(connectionId).map { it.toSet() }
 
+    suspend fun coverUri(bookId: String): String? = dao.coverUri(bookId)
+
     suspend fun book(bookId: String): Book? =
         dao.bookWithRelations(bookId)?.let(CatalogMapper::toDomain)
 

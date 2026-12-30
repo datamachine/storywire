@@ -140,6 +140,9 @@ interface CatalogDao {
     @Query("SELECT * FROM books ORDER BY addedAtMs DESC")
     fun observeBooksWithRelations(): Flow<List<BookWithRelations>>
 
+    @Query("SELECT coverUri FROM books WHERE id = :bookId")
+    suspend fun coverUri(bookId: String): String?
+
     @Transaction
     @Query("SELECT * FROM books WHERE id = :bookId")
     suspend fun bookWithRelations(bookId: String): BookWithRelations?

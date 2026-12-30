@@ -30,6 +30,7 @@ class ProgressPersistenceTest {
         override fun listeningEvents(since: Long): Flow<List<ListeningEvent>> = flowOf(emptyList())
         override fun listeningStates(): Flow<List<ListeningState>> = flowOf(emptyList())
         override fun observeBooksWithRelations(): Flow<List<BookWithRelations>> = flowOf(emptyList())
+        override suspend fun coverUri(bookId: String): String? = null
         override suspend fun bookWithRelations(bookId: String): BookWithRelations? = null
         override suspend fun upsertBook(book: BookEntity) = Unit
         override suspend fun upsertParts(parts: List<BookPartEntity>) = Unit

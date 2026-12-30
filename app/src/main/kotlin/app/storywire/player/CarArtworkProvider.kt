@@ -57,16 +57,21 @@ class CarArtworkProvider : ContentProvider() {
 
     private suspend fun loadCover(app: StorywireApplication, row: ListeningBook): Bitmap? =
         withTimeoutOrNull(5_000L) {
-            val source = row.device?.coverUri ?: row.summary?.ref?.let {
-                app.container.remoteConnectionRegistry.cover(it).getOrNull()
-            }
-            val cover = source?.let(Uri::parse) ?: return@withTimeoutOrNull null
-            if (cover.scheme != "content" || cover.authority != "${app.packageName}.fileprovider") {
-                return@withTimeoutOrNull null
-            }
-            val request = ImageRequest.Builder(app).data(cover).size(512).allowHardware(false).build()
-            app.imageLoader.execute(request).image?.toBitmap()
+            // Indexed rows omit the phone player's saved cover. Read it before a
+            // server refresh can exhaust the car's request timeout.
+            val saved = row.device?.coverUri ?: app.container.libraryRepository.coverUri(row.item.id)
+            saved?.let { decodeCover(app, it) }?.let { return@withTimeoutOrNull it }
+            val ref = row.summary?.ref ?: return@withTimeoutOrNull null
+            val source = app.container.remoteConnectionRegistry.cover(ref).getOrNull()
+            source?.let { decodeCover(app, it) }
         }
+
+    private suspend fun decodeCover(app: StorywireApplication, source: String): Bitmap? {
+        val cover = Uri.parse(source)
+        if (cover.scheme != "content" || cover.authority != "${app.packageName}.fileprovider") return null
+        val request = ImageRequest.Builder(app).data(cover).size(512).allowHardware(false).build()
+        return app.imageLoader.execute(request).image?.toBitmap()
+    }
 
     override fun query(
         uri: Uri,
