@@ -14,6 +14,8 @@ val playbackSpeedPresets = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 internal fun nextCarSpeed(current: Float) = playbackSpeedPresets.firstOrNull { it > current }
     ?: playbackSpeedPresets.first()
 
+internal fun carSpeedLabel(rate: Float) = "${rate.toString().removeSuffix(".0")}×"
+
 internal object CarCommands {
     val nextBook = SessionCommand("app.storywire.CAR_NEXT_BOOK", Bundle.EMPTY)
     val speed = SessionCommand("app.storywire.CAR_SPEED", Bundle.EMPTY)
@@ -52,6 +54,32 @@ private fun Book.carSection(index: Int, offsetMs: Long): Pair<Int?, PlayerSectio
 
 internal data class CarDisplay(val title: String, val subtitle: String, val description: String?)
 
+private val trackLabel = Regex("""(Track \d+) of \d+""")
+private val chapterLabel = Regex(
+    """Chapter\s+(\d+|[a-z]+(?:[ -][a-z]+)?)(?:\s*(?:[:–—]|\s-)\s*(\S.*))?""",
+    RegexOption.IGNORE_CASE,
+)
+private val chapterNumbers = buildMap {
+    val small = listOf(
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+    )
+    small.forEachIndexed { number, word -> put(word, number) }
+    val tens = listOf("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+    tens.forEachIndexed { index, word ->
+        val base = (index + 2) * 10
+        put(word, base)
+        for (unit in 1..9) put("$word ${small[unit]}", base + unit)
+    }
+}
+
+internal fun compactCarLabel(label: String): String {
+    trackLabel.matchEntire(label)?.let { return it.groupValues[1] }
+    val (prefix, name) = chapterLabel.matchEntire(label)?.destructured ?: return label
+    val number = prefix.toIntOrNull() ?: chapterNumbers[prefix.lowercase().replace('-', ' ')] ?: return label
+    return name.ifEmpty { "Ch. $number" }
+}
+
 internal fun Book.carDisplay(
     index: Int,
     offsetMs: Long,
@@ -68,21 +96,20 @@ internal fun Book.carDisplay(
     } else null
     val fields = buildList {
         notice?.let { add(it) }
-        if (rate != 1f) add("${rate.toString().removeSuffix(".0")}×")
         if (hasChapterNavigation() || chapters.isNotEmpty() && !hasFileChapters()) {
             val (marker, section) = carSection(index, offsetMs)
-            val label = sectionTitle(index, marker)
+            val label = compactCarLabel(sectionTitle(index, marker))
             val time = carTimeLeft(section.durationMs, section.elapsedMs, rate)?.replace(" min", "m")
-            // Keep the countdown visible even for long authored titles on the split dashboard.
-            if (label.length > 20 && time != null) add(time)
+            // The split dashboard may truncate the subtitle after only a few words.
+            time?.let { add(it) }
             add(label)
-            if (label.length <= 20 && time != null) add(time)
             if (estimate != null) add(estimate)
             else bookLeft?.let { add("Book " + it.removeSuffix(" left").replace(" min", "m")) }
         } else {
             bookLeft?.let { add(it) }
             (estimate ?: author)?.let { add(it) }
         }
+        if (rate != 1f && notice != carSpeedLabel(rate)) add(carSpeedLabel(rate))
     }
     return CarDisplay(title, fields.joinToString(" · "), bookLeft)
 }

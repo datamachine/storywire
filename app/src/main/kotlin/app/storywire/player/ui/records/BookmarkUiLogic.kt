@@ -25,9 +25,11 @@ internal fun bookmarkPositionLabel(
     bookmark: Bookmark,
     catalogBook: Book?,
     recordBook: RecordBook?,
+    timeFirst: Boolean = false,
 ): String {
     val location = historyLocationLabel(bookmark.position, catalogBook, recordBook?.layout)
-    return "$location · ${formatTime(bookmark.position.offsetMs)}"
+    val time = formatTime(bookmark.position.offsetMs)
+    return if (timeFirst) "$time · $location" else "$location · $time"
 }
 
 /** Hidden bookmark feedback collapses so the player does not show an empty panel. */

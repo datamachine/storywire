@@ -7,6 +7,8 @@ import app.storywire.model.records.LayoutPart
 import app.storywire.model.records.MediaLayout
 import app.storywire.model.records.PositionResolution
 import app.storywire.model.records.PositionResolver
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 internal data class CarJump(val entry: CarEntry, val target: PlayerSeek)
@@ -46,17 +48,19 @@ internal fun Book.carChapters(): List<CarJump> {
 
 internal fun Book.carBookmarks(recordId: String, marks: List<Bookmark>): List<CarJump> {
     val layout = mediaLayout()
+    val savedAt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
     return marks.sortedByDescending { it.createdAtMs }.mapNotNull { mark ->
         if (mark.position.recordBookId != recordId) return@mapNotNull null
         val target = PositionResolver.resolve(mark.position, layout) as? PositionResolution.Resolved
             ?: return@mapNotNull null
         val position = wholeBookPosition(target.partIndex, target.offsetMs)
         val marker = chapters.indexOfLast { it.startMs <= position }.takeIf { it >= 0 }
-        val name = mark.title?.takeIf { it.isNotBlank() }
-            ?: if (hasChapterNavigation()) sectionTitle(target.partIndex, marker) else "Bookmark"
-        val time = if (totalDurationMs > 0) timestamp(position)
-            else "Track ${target.partIndex + 1} · ${timestamp(target.offsetMs)}"
-        val entry = CarEntry("bookmark/${mark.id}/$id", name, time, playable = true)
+        val name = mark.title?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (hasChapterNavigation()) compactCarLabel(sectionTitle(target.partIndex, marker)) else null
+        val track = if (totalDurationMs > 0) null else "Track ${target.partIndex + 1}"
+        val time = timestamp(if (track == null) position else target.offsetMs)
+        val title = listOfNotNull(track, time, name?.takeUnless { it == track }).joinToString(" · ")
+        val entry = CarEntry("bookmark/${mark.id}/$id", title, savedAt.format(Date(mark.createdAtMs)), playable = true)
         CarJump(entry, PlayerSeek(target.offsetMs, target.partIndex))
     }
 }

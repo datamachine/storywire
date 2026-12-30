@@ -49,7 +49,7 @@ class CarTransportTest {
     fun bookmarksRequireTheActiveRecordAndMatchingLayoutAndKeepFileCoordinates() {
         val files = book.copy(parts = listOf(file.copy(durationMs = -1L), file.copy(id = "two", index = 1)))
         val saved = SavedPosition("record", "two", 4_000L, null, files.mediaLayout().revision)
-        val mark = Bookmark("id", saved, "A clue", "Private note", 123L, 123L)
+        val mark = Bookmark("id", saved, "A clue", "Private note", 123L, 123_456_789L)
         val marks = listOf(
             mark,
             mark.copy(position = saved.copy(layoutRevision = "old")),
@@ -57,8 +57,13 @@ class CarTransportTest {
             mark.copy(position = saved.copy(recordBookId = "other")),
         )
         val jump = files.carBookmarks("record", marks).single()
-        assertEquals("A clue", jump.entry.title)
+        assertEquals("0:00:04 · A clue", jump.entry.title)
+        val formatter = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+        assertEquals(formatter.format(java.util.Date(mark.createdAtMs)), jump.entry.subtitle)
         assertEquals(PlayerSeek(4_000L, 1), jump.target)
+        val unknown = files.copy(totalDurationMs = -1L, parts = files.parts.map { it.copy(title = "") })
+        val untitled = mark.copy(title = null)
+        assertEquals("Track 2 · 0:00:04", unknown.carBookmarks("record", listOf(untitled)).single().entry.title)
         assertEquals(PlayerSeek(0L, 1), files.carChapters().last().target)
     }
 
@@ -70,8 +75,32 @@ class CarTransportTest {
             assertEquals(25_000L, it)
             "9:30"
         })
-        assertEquals("2× · <1m left · $name · Ends 9:30", display?.subtitle)
+        assertEquals("<1m left · A very long chapter title · Ends 9:30 · 2×", display?.subtitle)
         assertEquals("Bookmark saved · 1 min left", book.carDisplay(0, 0L, 1f, notice = "Bookmark saved")?.subtitle)
+    }
+
+    @Test
+    fun compactSubtitlesPreserveNamedChaptersAndLeaveBrowserTitlesIntact() {
+        val labels = mapOf(
+            "Chapter Twelve" to "Ch. 12",
+            "Chapter 12" to "Ch. 12",
+            "Chapter 12 – The Discovery" to "The Discovery",
+            "Chapter Twenty-One: A New Start" to "A New Start",
+            "CHAPTER TWENTY ONE" to "Ch. 21",
+            "The Discovery" to "The Discovery",
+            "Prologue" to "Prologue",
+            "Chapter One More Time" to "Chapter One More Time",
+            "Chapter House – The Discovery" to "Chapter House – The Discovery",
+        )
+        for ((title, label) in labels) {
+            val marked = book.copy(chapters = listOf(
+                Chapter("a", title, 0L, 30_000L),
+                Chapter("b", "Afterword", 30_000L, 60_000L),
+            ))
+            assertEquals(title, "<1m left · $label · Book 1m", marked.carDisplay(0, 0L, 1f)?.subtitle)
+            assertEquals(title, marked.carChapters().first().entry.title)
+            assertEquals(title, marked.sectionTitle(0, 0))
+        }
     }
 
     @Test
@@ -84,10 +113,10 @@ class CarTransportTest {
             },
         )
         assertEquals(
-            "1.5× · Chapter 1 · 2m left · Book 4m",
+            "2m left · Ch. 1 · Book 4m · 1.5×",
             marked.carDisplay(0, 540_000L, 1.5f)?.subtitle,
         )
-        assertEquals("Intro · <1m left · Book 6m", marked.carDisplay(0, 539_999L, 1f)?.subtitle)
+        assertEquals("<1m left · Intro · Book 6m", marked.carDisplay(0, 539_999L, 1f)?.subtitle)
     }
 
     @Test
@@ -96,8 +125,17 @@ class CarTransportTest {
             totalDurationMs = -1L,
             parts = listOf(file, file.copy(id = "b", title = "02.mp3", index = 1, durationMs = -1L)),
         )
-        assertEquals("Track 2 of 2", files.carDisplay(1, 100L, 1f)?.subtitle)
+        assertEquals("Track 2", files.carDisplay(1, 100L, 1f)?.subtitle)
         assertEquals("1 min left", book.carDisplay(0, 0L, 1f)?.subtitle)
+    }
+
+    @Test
+    fun speedOnlyLeadsDuringConfirmationAndAppearsOnce() {
+        val marked = book.copy(chapters = listOf(Chapter("one", "Chapter Twelve", 0L, 60_000L)))
+        val speed = 1.25f
+        val notice = carSpeedLabel(speed)
+        assertEquals("1.25× · <1m left · Ch. 12 · Book <1m", marked.carDisplay(0, 0L, speed, notice = notice)?.subtitle)
+        assertEquals("<1m left · Ch. 12 · Book <1m · 1.25×", marked.carDisplay(0, 0L, speed)?.subtitle)
     }
 
     @Test

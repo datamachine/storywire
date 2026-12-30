@@ -199,6 +199,10 @@ rewinding, using sleep recovery or seeking from external controls, a temporary
 position and playback state. The bar stays visible longer if Android
 accessibility timeouts are extended.
 
+In **Bookmarks**, each row shows the saved position and the local date and
+time you created the bookmark. Tap **Go** to return to that position. Tap
+the pencil to read the full note or edit it. Edits keep the original timestamp.
+
 For older moves, open **Now Playing options → Listening history**.
 **Saved positions** opens first. When the latest position change can be
 reversed, the **Previous position** card shows where you moved from and to.
@@ -330,12 +334,14 @@ the player is no longer ready, press Play yourself.
 
 Android Auto offers Continue Listening, Downloads, Listen Later, Favorites,
 Recently Added, Authors and Series. Book lists and the player show cover art
-when available. If a cover is missing or unavailable, Storywire creates a
-jacket with the book title. Use **Search** to find a title, author or series
-across your visible library.
+when available. Storywire checks the cover saved with the book before asking
+the server, so downloaded books can show their art offline. If neither copy
+is available, Storywire creates a jacket with the book title. Use **Search**
+to find a title, author or series across your visible library.
 
 Open **Chapters** to jump to a named chapter or file in the active book.
-**Bookmarks** lists its saved places, newest first. Selecting one starts
+**Bookmarks** lists saved places newest first, with the playback position
+and the date and time each bookmark was created. Selecting one starts
 playback there. Storywire hides bookmarks that no longer match the audio
 layout and keeps bookmark notes off the car display. Tap **Bookmark** in
 the player to save a position and see a brief confirmation.
@@ -350,11 +356,13 @@ On connection, Storywire keeps the current book. If the player is empty,
 it prepares the most recent available unfinished book at the saved position,
 respecting context rewind. Playback waits for a play request from you or the car.
 
-In the Maps dashboard and full player, the subtitle shows the current chapter
-or track, its remaining listening time and, when space permits, time left in
+In the Maps dashboard and full player, the subtitle starts with the time left
+in the chapter or track, followed by its name and, when space permits, time left in
 the book. Times account for playback speed and appear only for known durations.
+The subtitle shortens “Chapter Twelve” to “Ch. 12” and shows “Chapter 12 –
+The Discovery” as “The Discovery”. The chapter browser keeps the full title.
 Enable **Settings → Playback → Show finish times** on the phone to see an
-estimated finish clock time. For long chapter names, the countdown comes first.
+estimated finish clock time.
 The full player’s timeline shows the current file. Back and forward use your
 configured skip intervals, even across files. **Skip by time** still controls
 the headset keys independently.
@@ -366,7 +374,8 @@ to go back one chapter. Next moves to the next marker or file.
 
 Tap **Playback speed** to cycle through 1×, 1.25×, 1.5×, 1.75× and 2×.
 The selection applies to the current book or its active bedtime speed
-override. The subtitle shows the rate when it differs from 1×.
+override. The new speed appears first for three seconds. After that, speeds
+other than 1× appear at the end of the subtitle when space permits.
 
 During short network interruptions, Storywire retries the current stream
 automatically. If the server stays unreachable, open **Downloads** to

@@ -52,6 +52,7 @@ class BookmarkUiLogicTest {
         )
 
         assertEquals("Track 2 of 2 · 0:01", bookmarkPositionLabel(bookmark, null, record))
+        assertEquals("0:01 · Track 2 of 2", bookmarkPositionLabel(bookmark, null, record, timeFirst = true))
     }
 
     @Test

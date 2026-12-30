@@ -765,6 +765,7 @@ class PlaybackService : MediaLibraryService() {
                                     return@withTransition SessionResult(SessionError.ERROR_INVALID_STATE)
                                 }
                                 player.setPlaybackSpeed(speed)
+                                showNotice(carSpeedLabel(speed))
                                 SessionResult(SessionResult.RESULT_SUCCESS)
                             } catch (cancelled: CancellationException) {
                                 throw cancelled

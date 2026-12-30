@@ -10,15 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -47,6 +45,7 @@ import app.storywire.model.Book
 import app.storywire.model.records.Bookmark
 import app.storywire.model.records.RecordBook
 import app.storywire.model.records.SavedPosition
+import java.util.Date
 import kotlinx.coroutines.launch
 
 /** Lists personal bookmarks for either a stable catalog ID or an already-known record ID. */
@@ -208,7 +207,7 @@ private fun BookmarksContent(
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(bookmarks, key = { it.id }) { bookmark ->
                     BookmarkRow(
@@ -271,50 +270,50 @@ internal fun BookmarkRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val context = bookmarkPositionLabel(bookmark, catalogBook, recordBook)
+    val context = LocalContext.current
+    val position = bookmarkPositionLabel(bookmark, catalogBook, recordBook, timeFirst = true)
+    val saved = Date(bookmark.createdAtMs)
+    val date = android.text.format.DateFormat.getDateFormat(context).format(saved)
+    val time = android.text.format.DateFormat.getTimeFormat(context).format(saved)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Outlined.BookmarkBorder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val hasTitle = !bookmark.title.isNullOrBlank()
+        Row(
+            Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (!bookmark.title.isNullOrBlank()) {
                     Text(
-                        if (hasTitle) bookmarkDisplayTitle(bookmark) else context,
-                        style = MaterialTheme.typography.titleMedium,
+                        bookmarkDisplayTitle(bookmark),
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (hasTitle) Text(context, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    position,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text("$date · $time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                bookmark.note?.takeIf { it.isNotBlank() }?.let {
+                    Text(it.trim(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            bookmark.note?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            TextButton(
+                onClick = onJump,
+                enabled = playbackEnabled,
+                modifier = Modifier.semantics { contentDescription = "${bookmarkPositionActionLabel(playbackEnabled)} · $position" },
+            ) { Text("Go") }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Filled.Edit, "Edit bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    onClick = onJump,
-                    enabled = playbackEnabled,
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "Go to bookmark position at $context" },
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.Restore, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(bookmarkPositionActionLabel(playbackEnabled), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Filled.Edit, "Edit bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, "Delete bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Filled.Delete, "Delete bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
