@@ -1,0 +1,5 @@
+Android Auto and your phone’s media controls now use the cover saved with your book, even when the server is offline.
+
+Android Auto shows time left in the chapter first. Numbered chapters use shorter labels, and named chapters keep their titles. When you change playback speed, the new rate appears up front for three seconds.
+
+Compact bookmark lists on your phone and Android Auto show when you saved each place.
