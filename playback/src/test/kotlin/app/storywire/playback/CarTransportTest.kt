@@ -104,6 +104,35 @@ class CarTransportTest {
     }
 
     @Test
+    fun phoneCardUsesBookTitleAndChapterElapsedTimeWithSpeedAdjustedRemaining() {
+        val marked = book.copy(
+            author = "Author",
+            parts = listOf(file.copy(title = "Author - Book", durationMs = 900_000L)),
+            totalDurationMs = 900_000L,
+            chapters = listOf(
+                Chapter("a", "Opening", 0L, 60_000L),
+                Chapter("b", "Chapter Twelve", 60_000L, 900_000L),
+            ),
+        )
+        assertEquals("Opening · 0:59 · <1m left", marked.phoneDisplay(0, 59_000L, 1f)?.subtitle)
+        assertEquals(
+            SessionDisplay("Book", "Ch. 12 · 2:00 · 6m left", null),
+            marked.phoneDisplay(0, 180_000L, 2f),
+        )
+    }
+
+    @Test
+    fun phoneCardHandlesHourLongPositionsAndUnknownTrackDurations() {
+        val files = book.copy(
+            totalDurationMs = -1L,
+            parts = listOf(file, file.copy(id = "two", index = 1, title = "02.mp3", durationMs = -1L)),
+        )
+        assertEquals("Track 2 · 1:02:03", files.phoneDisplay(1, 3_723_000L, 1f)?.subtitle)
+        assertEquals("0:00 · 1m left", book.phoneDisplay(0, 0L, 1f)?.subtitle)
+        assertNull(files.phoneDisplay(-1, 0L, 1f))
+    }
+
+    @Test
     fun fourthMarkerKeepsAuthoredNumberAndBothTimesFollowSpeed() {
         val marked = book.copy(
             totalDurationMs = 900_000L,

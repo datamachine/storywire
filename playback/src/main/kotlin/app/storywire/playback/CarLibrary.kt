@@ -47,7 +47,7 @@ internal val carFolders = listOf(
 @androidx.media3.common.util.UnstableApi
 internal class CatalogPlayer(player: RecordingPlayer) : androidx.media3.common.ForwardingPlayer(player) {
     private val metadataListeners = mutableSetOf<Player.Listener>()
-    private var dashboard: CarDisplay? = null
+    private var dashboard: SessionDisplay? = null
 
     override fun addListener(listener: Player.Listener) {
         super.addListener(listener)
@@ -63,15 +63,17 @@ internal class CatalogPlayer(player: RecordingPlayer) : androidx.media3.common.F
         val metadata = super.getMediaMetadata()
         val display = dashboard ?: return metadata
         return metadata.buildUpon()
+            // Android's media card uses the artist even when displaySubtitle is present.
+            .setAlbumArtist(metadata.albumArtist ?: metadata.artist)
+            .setArtist(display.subtitle)
             .setDisplayTitle(display.title)
             .setSubtitle(display.subtitle)
             .setDescription(display.description)
             .build()
     }
 
-    // The compact car dashboard omits the numeric timeline. Update the session only,
-    // without replacing playlist items or changing the underlying book metadata.
-    fun setDashboard(display: CarDisplay?) {
+    // Update phone and car controls without replacing playlist items or changing stored metadata.
+    fun setDashboard(display: SessionDisplay?) {
         if (dashboard == display) return
         dashboard = display
         val metadata = mediaMetadata

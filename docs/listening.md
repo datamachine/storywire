@@ -322,6 +322,12 @@ downloads can remain separate. Removing a connection leaves the server's files i
 
 ## Headsets, Android Auto and the home screen
 
+The phone’s media card shows the book title, then the chapter or track,
+elapsed position and listening time left in that section. The countdown
+accounts for playback speed and appears only when the duration is known.
+For a single file without chapters, both times refer to the whole book.
+While Android Auto is connected, the phone shares the car’s countdown-first layout.
+
 Set **Skip back** and **Skip forward** separately in **Settings → Playback**.
 Enable **Skip by time** to use headset next and previous buttons for those
 intervals instead of file changes. The context rewind setting also applies

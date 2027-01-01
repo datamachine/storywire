@@ -17,8 +17,9 @@ internal fun Book.mediaLayout() = MediaLayout.fromParts(parts.map {
     LayoutPart(it.id, it.durationMs.takeUnless { duration -> duration == BookMath.UNKNOWN_DURATION_MS })
 })
 
-private fun timestamp(ms: Long): String {
+internal fun timestamp(ms: Long, compact: Boolean = false): String {
     val seconds = ms.coerceAtLeast(0L) / 1000
+    if (compact && seconds < 3600) return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
     return String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
 

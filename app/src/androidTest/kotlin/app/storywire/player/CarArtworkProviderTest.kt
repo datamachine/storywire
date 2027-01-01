@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import app.storywire.model.Book
 import app.storywire.model.BookPart
+import app.storywire.model.Chapter
 import app.storywire.model.OfflineDownloadState
 import app.storywire.model.OfflineNetworkPolicy
 import app.storywire.model.PlaybackResource
@@ -51,10 +52,11 @@ class CarArtworkProviderTest {
             file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val cover = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
             val book = Book(
-                id = id, title = "Offline cover", author = null, seriesName = null, seriesPosition = null,
+                id = id, title = "Offline cover", author = "Test Author", seriesName = null, seriesPosition = null,
                 description = null, cover = cover, totalDurationMs = 8_000L,
                 parts = listOf(BookPart(SourceIdentity.partId(part), "Part", 0, 8_000L, PlaybackResource.Source(part))),
-                chapters = emptyList(), progress = null, addedAtMs = 1L, lastPlayedAtMs = null, sourceRef = ref,
+                chapters = listOf(Chapter("chapter", "Chapter Twelve", 0L, 8_000L)),
+                progress = null, addedAtMs = 1L, lastPlayedAtMs = null, sourceRef = ref,
             )
             library.saveSourceBook(book)
             index.replaceLibraryMetadata(account, SourceLibrary(ref.libraryId, "Books"), "Test", enabled = true)
@@ -101,6 +103,11 @@ class CarArtworkProviderTest {
                         val art = metadata?.description?.iconBitmap
                         if (metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) == book.title && art != null) {
                             assertEquals(Color.GREEN, art.getPixel(art.width / 2, art.height / 2))
+                            assertEquals(book.title, metadata.description.title.toString())
+                            val subtitle = metadata.description.subtitle.toString()
+                            assertEquals(subtitle, metadata.getString(MediaMetadata.METADATA_KEY_ARTIST))
+                            assertEquals(book.author, metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))
+                            org.junit.Assert.assertTrue(subtitle.matches(Regex("""Ch\. 12 · 0:0[0-7] · <1m left""")))
                             break
                         }
                         delay(100)

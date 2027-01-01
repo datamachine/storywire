@@ -31,11 +31,11 @@ internal fun Book.carChapterTarget(
     forward: Boolean,
 ): PlayerSeek? {
     if (!hasChapterNavigation() || index !in parts.indices) return null
-    val section = carSection(index, offsetMs).second
+    val section = playbackSection(index, offsetMs).second
     return if (forward) section.next else section.previousTarget(playing)
 }
 
-private fun Book.carSection(index: Int, offsetMs: Long): Pair<Int?, PlayerSection> {
+private fun Book.playbackSection(index: Int, offsetMs: Long): Pair<Int?, PlayerSection> {
     val position = wholeBookPosition(index, offsetMs)
     val state = PlaybackState.Idle.copy(
         currentPartIndex = index,
@@ -52,7 +52,7 @@ private fun Book.carSection(index: Int, offsetMs: Long): Pair<Int?, PlayerSectio
     return state.currentChapterIndex to section
 }
 
-internal data class CarDisplay(val title: String, val subtitle: String, val description: String?)
+internal data class SessionDisplay(val title: String, val subtitle: String, val description: String?)
 
 private val trackLabel = Regex("""(Track \d+) of \d+""")
 private val chapterLabel = Regex(
@@ -80,13 +80,29 @@ internal fun compactCarLabel(label: String): String {
     return name.ifEmpty { "Ch. $number" }
 }
 
+internal fun Book.phoneDisplay(index: Int, offsetMs: Long, speed: Float): SessionDisplay? {
+    if (index !in parts.indices) return null
+    val (marker, section) = playbackSection(index, offsetMs)
+    val rate = speed.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val remaining = carTimeLeft(section.durationMs, section.elapsedMs, rate)?.replace(" min", "m")
+    val elapsed = timestamp(section.elapsedMs, compact = true)
+    val label = if (chapters.isNotEmpty() || parts.size > 1) {
+        val name = compactCarLabel(sectionTitle(index, marker))
+        // Reserve space for both times on narrow phone cards.
+        if (name.codePointCount(0, name.length) > 12) name.substring(0, name.offsetByCodePoints(0, 11)).trimEnd() + "…"
+        else name
+    } else null
+    val subtitle = listOfNotNull(label, elapsed, remaining).joinToString(" · ")
+    return SessionDisplay(title, subtitle, null)
+}
+
 internal fun Book.carDisplay(
     index: Int,
     offsetMs: Long,
     speed: Float,
     finish: ((Long) -> String)? = null,
     notice: String? = null,
-): CarDisplay? {
+): SessionDisplay? {
     if (index !in parts.indices) return null
     val rate = speed.takeIf { it.isFinite() && it > 0f } ?: 1f
     val position = wholeBookPosition(index, offsetMs)
@@ -97,7 +113,7 @@ internal fun Book.carDisplay(
     val fields = buildList {
         notice?.let { add(it) }
         if (hasChapterNavigation() || chapters.isNotEmpty() && !hasFileChapters()) {
-            val (marker, section) = carSection(index, offsetMs)
+            val (marker, section) = playbackSection(index, offsetMs)
             val label = compactCarLabel(sectionTitle(index, marker))
             val time = carTimeLeft(section.durationMs, section.elapsedMs, rate)?.replace(" min", "m")
             // The split dashboard may truncate the subtitle after only a few words.
@@ -111,7 +127,7 @@ internal fun Book.carDisplay(
         }
         if (rate != 1f && notice != carSpeedLabel(rate)) add(carSpeedLabel(rate))
     }
-    return CarDisplay(title, fields.joinToString(" · "), bookLeft)
+    return SessionDisplay(title, fields.joinToString(" · "), bookLeft)
 }
 
 internal fun carButtons(
