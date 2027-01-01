@@ -1,0 +1,5 @@
+Your phone’s media card now shows the book title, current chapter, elapsed time and time left at your playback speed.
+
+Android Auto puts the chapter countdown first and shortens numbered chapter labels. Both the car and phone media controls use saved cover art when you’re offline.
+
+Compact bookmark lists show the date and time you saved each place. On your phone, tap the pencil to read the full note.
